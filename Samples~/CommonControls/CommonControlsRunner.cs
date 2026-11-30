@@ -8,7 +8,7 @@ using UnityEngine;
 namespace PromptUGUI.Samples.CommonControls
 {
     /// <summary>
-    /// 全控件橱窗：TabBar 五页演示所有内置控件 + 内置模态 / Toast / UI.Tutorial 新手引导 + 行虚拟化的聊天列表。
+    /// 全控件橱窗：TabBar 六页演示所有内置控件 + 内置模态 / Toast / UI.Tutorial 新手引导 + 行虚拟化的聊天列表 + 虚拟网格的背包。
     /// 使用步骤：
     ///   1. 场景里建空 GameObject，挂本组件
     ///   2. 把 FarmSpriteSet.asset 拖到 Inspector 的 Sprite Sets 字段
@@ -57,6 +57,7 @@ namespace PromptUGUI.Samples.CommonControls
             BindChatPage(screen);
             BindChatInput(screen);
             BindChatFind(screen);
+            BindBagPage(screen);
 
             screen.Get<Btn>("tutorialBtn").OnClick
                   .Subscribe(_ => RunTutorial(screen)).AddTo(screen);
@@ -378,10 +379,94 @@ namespace PromptUGUI.Samples.CommonControls
         // 每秒来一条。停在底部 → 跟着走；往上翻着看 → 画面不动，连裁掉最老那条也不动。
         void Update()
         {
+            UpdateBagCount();
             if (_chatList == null || Time.time < _chatNextAt) return;
             _chatNextAt = Time.time + 1f;
             AddChat();
             PushChat();
+        }
+
+        // ⑥ 背包：<ScrollList virtualize="true" columns="6" columns.portrait="4">。1000 件物品只为视口附近的几行建格子，
+        // 带 key 只 BindItems 一次：洗牌 = 同一批 key 换顺序（格子跟着物品走，锚住的那件不动）；只看稀有 = 筛选后 ScrollToStart ——
+        // 新列表要不要从头看是宿主的决定。点格子选中；点击订阅挂在格子上（.AddTo(card)），因为格子会被回收给别的项。
+        const int BagSize = 1000;   // 作物图用上面候选列表那份 Crops
+        readonly List<BagItem> _bag = new();
+        readonly Subject<IReadOnlyList<BagItem>> _bagFeed = new();
+        ScrollList _bagList;
+        Text _bagCount;
+        bool _bagRareOnly;
+        int _bagSelected = -1;
+        int _bagShownItems = -1;
+        int _bagShownCells = -1;
+
+        sealed class BagItem
+        {
+            public readonly int Id;
+            public readonly string Crop;
+            public readonly int Count;
+            public readonly bool Rare;
+
+            public BagItem(int id)
+            {
+                Id = id;
+                Crop = Crops[id % Crops.Length];
+                Count = 1 + id * 37 % 99;
+                Rare = id % 7 == 0;
+            }
+        }
+
+        void BindBagPage(IScreen screen)
+        {
+            for (var i = 0; i < BagSize; i++) _bag.Add(new BagItem(i));
+            _bagList = screen.Get<ScrollList>("bag");
+            _bagCount = screen.Get<Text>("bagCount");
+            _bagList.BindItems(_bagFeed, (IControl card, BagItem it) =>
+            {
+                // 每一样都写：这个格子上一次可能显示的是别的物品
+                card.Get<Image>("crop").Sprite = "farm:" + it.Crop;
+                card.Get<Text>("count").TextValue = "×" + it.Count;
+                card.Get<Text>("name").TextValue = "#" + it.Id;
+                card.Get<Frame>("rare").Hidden = !it.Rare;
+                card.Get<Frame>("sel").Hidden = it.Id != _bagSelected;
+                if (card is Btn btn)
+                    btn.OnClick.Subscribe(_ =>
+                    {
+                        _bagSelected = it.Id;
+                        PushBag();
+                    }).AddTo(card);
+            }, key: it => it.Id).AddTo(screen);
+            PushBag();
+
+            screen.Get<Btn>("bagShuffle").OnClick.Subscribe(_ =>
+            {
+                var rng = new System.Random();
+                for (var i = _bag.Count - 1; i > 0; i--)
+                {
+                    var j = rng.Next(i + 1);
+                    (_bag[i], _bag[j]) = (_bag[j], _bag[i]);
+                }
+                PushBag();
+            }).AddTo(screen);
+            screen.Get<Toggle>("bagRare").OnValueChanged.Subscribe(on =>
+            {
+                _bagRareOnly = on;
+                PushBag();
+                _bagList.ScrollToStart();
+            }).AddTo(screen);
+        }
+
+        void PushBag() => _bagFeed.OnNext(_bagRareOnly ? _bag.FindAll(it => it.Rare) : _bag);
+
+        // 「N 件 · 只建了 M 格」：一个隐藏的列表只存数据，页签切过来、它同步之后 SlotCount 才是真的，所以每帧看一眼、变了才写
+        void UpdateBagCount()
+        {
+            if (_bagList == null) return;
+            var items = _bagList.ItemCount;
+            var cells = _bagList.SlotCount;
+            if (items == _bagShownItems && cells == _bagShownCells) return;
+            _bagShownItems = items;
+            _bagShownCells = cells;
+            _bagCount.TextValue = string.Format(UI.Tr("{0} 件 · 只建了 {1} 格"), items, cells);
         }
 
         void AddChat(string body = null)
