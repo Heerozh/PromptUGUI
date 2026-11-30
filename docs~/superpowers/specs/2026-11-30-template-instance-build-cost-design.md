@@ -1,6 +1,6 @@
 # 模板实例的建造成本
 
-> 状态：**已对齐**（2026-11-30 作者同意三项全做，跳过 plan 直接实现）。分支 `perf/template-instance-build`。
+> 状态：**已实现**（2026-11-30 作者同意三项全做，跳过 plan 直接实现；实施记录见 §7）。分支 `perf/template-instance-build`。
 > 相关：`2026-11-30-scrolllist-grid-virtualization-design.md`（§11 把「降低每格实例化成本」留作非目标——虚拟化之后它只影响首个窗口）；
 > `2026-06-24-btn-press-offset-design.md`（`pressedOffset` 的承载层）；`2026-09-17-common-attr-runtime-state-design.md`（根节点的 `hidden`）；
 > `Controls/Internal/TmpPrimer.cs`（未激活时建的 TMP）。
@@ -101,4 +101,38 @@
 
 ## 7. 实施记录
 
-（实施后补。）
+分支 `perf/template-instance-build`，跳过 plan：spec → 基准 → D3 → D2 → 对照测试 → D1，每项先红后绿、各一个提交。
+
+### 7.1 基准
+
+`TemplateInstanceBuildBenchmark`（13 个节点的卡、`Screen.Instantiate` ×48、9 轮取中位数，编辑器 EditMode）。前后对比把 `Runtime/` 在 main
+与本分支之间来回切、各自重编、交替跑两轮（测试与基准文件不动），去掉机器状态漂移：
+
+| 每个实例（ms） | 第 1 轮 | 第 2 轮 |
+|---|---|---|
+| 建造，main | 3.425 | 3.189 |
+| 建造，本分支 | 2.164 | 2.083 |
+| 之后的画布更新，main / 本分支 | 0.093 / 0.082 | 0.082 / 0.085 |
+
+建造少约三分之一；画布更新不变——激活推迟没有把活挪到下一帧。单独跑一次的波动可以到 50%（某几轮整体变慢），所以只认交替跑。
+
+### 7.2 与设计的偏差
+
+- **整屏不是在未激活时应用属性。** 初稿 §3.1 写「整屏本来就这样」，不对：`Screen.Open` 先激活、再应用属性；真在未激活时应用的只有隐藏页里的行、
+  `<Show>` 块、隐藏宿主下的 Add 块。已改正文，并因此加了对照测试（`RuntimeSubtreeParityTests`），先在 D1 之前的代码上确认两条路径结果一致，
+  再在 D1 之后跑。
+- **对照要比两次。** D1 之后第一次跑就抓到一处：`hidden` 节点上的 `ProceduralPanel` 要到第一次显示才 `Awake`，在那之前 `raycastTarget` 还是
+  uGUI 的默认 true（随屏建的那份在激活时已经 `Awake` 过）。节点隐藏时收不到点击，显示时 `Awake` 照旧改回去，所以行为一样；但只比「建好时」
+  会把这类推迟的初始化漏掉或误报。改成两段：建好时只比在激活树里的节点（不在的只比激活与矩形），再把两边所有隐藏节点都显示出来比一次。
+- **样本取舍**：`<Popover>` 根两条路径本来就不一样（关着的面板里 TMP 的 `Awake` 时机不同，尺寸 100×100 对 200×50，与本改动无关）；`<Show>`
+  不在 Btn / Tab / Toggle 里是硬错误。这两种根本来就不停用，改由 `RuntimeSubtreeBuiltInactiveTests` 直接比它们和随屏建的孪生节点。
+- **承载层先建时要先挪控件自己的部件。** Toggle 在 `OnAttached` 里先建 Background 等节点；只提前建承载层的话，XML 子节点会排到它们前面、
+  画在底下。`EnsureHolder` 先把它们挪进去，顺序与今天一致（`A_toggles_own_parts_still_come_before_the_authored_children` 钉住）。
+- **`ReMerge` 每次 Open / ReSolve 都跑。** 一跑就清记录的话，转屏一次 lint 缓存就全没了；改成先算新属性包、和旧的逐项比，变了才清。
+
+### 7.3 测试
+
+新增 `RuntimeLintOncePerNodeTests`（5）、`OffsetHolderBeforeChildrenTests`（6）、`RuntimeSubtreeParityTests`（11 个样本 × 两段）、
+`RuntimeSubtreeBuiltInactiveTests`（8）。整套 `PromptUGUI.Tests.EditMode` 6045 条只红 `ClipRectRenderTests.Every_shader_honours_the_masks_softness`
+（main 上就红）；`EditorOnly` 482 条、`PlayMode` 363 条全绿。`dotnet format --verify-no-changes --severity warn` 对改动的文件干净；`UIXmlLint`
+CLI 照常编译运行（`Core/IR` 新增的 `RuntimeLintPass` 是纯 C#）。在宿主工程中跑通。
