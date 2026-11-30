@@ -1,7 +1,7 @@
 # `<ScrollList virtualize columns>` —— 网格虚拟化
 
-> 状态：**已定**（2026-11-30，作者同意 §12 的全部建议；分支 `feat/scrolllist-grid-virtualization`；计划见
-> `docs~/superpowers/plans/2026-11-30-scrolllist-grid-virtualization.md`）。
+> 状态：**已实现**（2026-11-30，作者同意 §12 的全部建议；分支 `feat/scrolllist-grid-virtualization`；计划见
+> `docs~/superpowers/plans/2026-11-30-scrolllist-grid-virtualization.md`；实现期的偏差与基准数字见 §15）。
 > 需求来源：宿主工程的卡片网格（物品栏 / 卡牌库这一类，多列、等大的格子，项数可以上千）。
 > 相关：
 > `2026-09-29-scrolllist-virtualization-design.md`（行虚拟化；本文兑现它 §11 非目标的第一条「网格的虚拟化。网格格子等高，最容易」与
@@ -308,3 +308,57 @@ Content 下的格子数：虚拟网格 N = 100 / 1000 / 10000，非虚拟网格 
 - **M1 核心**：`VirtualGridModel` + `WindowedGridLayoutGroup` + `ScrollList` 的网格窗口（形态定型、`Columns` setter、几何接口、对账、bind 前套
   `cellSize`、池的组型、隐藏格子）+ EditMode / PlayMode 测试 + 改期望的既有用例。
 - **M2 收尾**：lint 条件与用例、三份 SKILL / `virtualize.md` / `AGENTS.md`、演示第 6 个页签、基准补齐虚拟网格的数字写进实施记录。
+
+## 15. 实施记录（2026-11-30）
+
+提交：`5587c41b` spec + plan；`5aa8823b` M0 基准；`827d2b81` 几何两件（`VirtualGridModel` / `WindowedGridLayoutGroup` / `IVirtualGeometry`）；
+`5dccf442` 接进 `ScrollList`；`a6897643` 非虚拟网格 bind 前套 `cellSize`；`dd325521` lint；`2fb03302` SKILL；`96ee2140` 演示；本节。
+里程碑没有按三步提交，按任务拆成了上面这些提交。
+
+### 15.1 与上文不同、或上文没写到的
+
+1. **ReSolve 之前先记锚点**（§5.4 补）：虚拟网格在 `OnBeforeApply`（列表自己的属性开始重放之前）记下第一个看得见的格子作为待用锚点，
+   下一次同步用它。只在下一个 `LateUpdate` 取锚的话，Canvas 布局一旦先跑，按下标绝对定位的格子已经挪到新网格上，锚点就跟着格子走了，
+   不再是用户刚才看着的位置。用例 `A_columns_variant_regrids_the_window_and_keeps_the_anchor_item_in_place` 在切变体之后先
+   `Canvas.ForceUpdateCanvases()` 再 tick，钉住这一点。
+2. **同步的形状**（开放问题 3）：`Sync` 留着共用的外壳（模板变化、兑现锚点、收尾、重入、异常），窗口计算拆成 `SyncColumnWindow`（原来的多轮量高）
+   与 `SyncGridWindow`（一轮）；锚点 / 滚动经 `IVirtualGeometry` 取几何，`VirtualLayoutModel` 只是加上接口，行为不变。滚动没有跨出已实现的行时
+   网格同步直接返回，不强制布局。
+3. **余量一行够用**（开放问题 1）：PlayMode 甩动用例（每帧 8000 的初速度）每一帧窗口都盖满视口。`ForceRebuildLayoutImmediate(Content)` 留着
+   （开放问题 2）：只有一窗格子，成本可以忽略，锚点与 `ScrollIntoView` 读的就是它排出来的 rect。
+4. **窗口在起点时少一行**：起点上方没有余量行，首推之后的格子数比滚到中间后少一行。用例按「先滚到中间、窗口长满再比」来断言复用。
+5. **非虚拟网格 bind 时的尺寸**比 §5.6 写的还离谱：新格子量到的是自由定位回落出来的 (253, 0)，不是 100×100（用例
+   `A_new_cell_is_cellSize_when_its_bind_callback_runs`）。
+6. **lint 按名整体合并**：节点上只写 `columns.portrait` 会把 class 里的 `columns` 整个盖掉（运行时的样式合并同样如此），那份文档处处是单列，
+   不算混用；用例 `Columns_through_a_class_count_for_the_mixed_shape` 正反各钉一条。
+7. **演示**：竖屏页签没有统一收到 90 —— 四字标签竖排约 106 高，会裁字。改成两字的两个页签（聊天 / 背包）各 60、四字的照旧 108，
+   4 × 108 + 2 × 60 + 5 × 4 = 572 ≤ 588。`Samples~` 不在任何宿主的编译范围里：runner 临时拷进宿主工程编过一次（查出新数组和候选列表的
+   `Crops` 重名，改为复用那份）后删掉。
+
+### 15.2 基准
+
+`ScrollListVirtualGridBenchmark`（`PromptUGUI.Tests.Perf`，按测试全名跑；EditMode，桌面编辑器）：4 列 60×80 的卡片格子（十来个节点、三个 Text），
+列表 270×360、带 key。open = 首推 + tick + `Canvas.ForceUpdateCanvases()`（每个 N 重开 Screen，取中位数）；re-push = 同一批项再推一次；
+scroll = 往下滚一行 + tick + 更新画布（从顶上起连滚 10 / 30 行）。中位数，单位 ms。
+
+| N | 普通网格：open | re-push | scroll | 格子数 | 虚拟网格：open | re-push | scroll | 格子数 |
+|---|---|---|---|---|---|---|---|---|
+| 100 | 444.4 | 0.66 | 0.05 | 100 | 80.0 | 0.92 | 1.67 | 4 |
+| 1000 | 9172.9 | 25.75 | 0.43 | 1000 | 79.9 | 0.64 | 1.66 | 28 |
+| 10000 | — | — | — | — | 82.9 | 2.41 | 1.63 | 28 |
+
+- **打开与推送与 N 无关**：虚拟网格的 open 在三个 N 上都是约 80 ms，即一窗格子（28 张）的实例化；普通网格 N = 1000 要 9.2 s，比项数涨得更快
+  （堆越大每次 GC 越贵）。re-push 在 N = 10000 时到 2.4 ms，多出来的是按 key 比对与拷贝的 O(N)。
+- **scroll 这一列两种网格不可比**：虚拟网格每滚一行要重绑进窗的 4 格并重建它们的网格；普通网格在这里只是挪位置。普通网格真正的滚动成本在
+  渲染时的合批与裁剪，不在 `Canvas.ForceUpdateCanvases()` 里，EditMode 量不到 —— Play 模式下宿主实测的每帧 UI 开销才是可比的数（结论：
+  虚拟网格与项数无关，普通网格随项数线性增长）。
+- N = 100 的虚拟网格「格子数 4」是滚过了头：100 项只有 25 行，连滚 30 行之后视口在末尾之外，窗口只剩最后一行。
+
+### 15.3 回归
+
+- `PromptUGUI.Tests.EditMode` 全量 6005 条，红 1 条：`ClipRectRenderTests.Every_shader_honours_the_masks_softness`（`<fx>` 那一行在遮罩软边处的裁剪）。
+  这条在 `main` 上同样红、报错一字不差，与本分支无关（本分支没碰 shader 与 `FxImage`）。
+- `PromptUGUI.Tests.EditorOnly` 全量 482 条、`PromptUGUI.Tests.PlayMode` 全量 363 条全绿。
+- `ScrollList*` 的 EditMode（262 条）、lint（73 条）、`ScrollListVirtualPlayTests`（14 条）全绿；`dotnet format --verify-no-changes --severity warn` 通过；
+  改过的 `.ui.xml`（演示）过 UIXmlLint。
+- 在宿主工程里接上四个卡片网格跑通（只写结论，数字留在宿主那边）。
