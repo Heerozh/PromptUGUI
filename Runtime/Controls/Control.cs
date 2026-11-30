@@ -66,34 +66,54 @@ namespace PromptUGUI.Controls
 
         public virtual bool Interactable
         {
-            get => CanvasGroup.interactable;
+            get => PeekInteractable;
             // Only flips interactable, NOT blocksRaycasts: a disabled control must still SWALLOW the
             // pointer (standard Unity disabled-Selectable behaviour), else the click leaks through to
             // whatever sits behind it — e.g. a modal backdrop whose OnPointerDown cancels (clicking a
             // disabled CenteredSlideBox button used to close the window). Toast-style click-through
             // overlays set blocksRaycasts=false directly on their own CanvasGroup instead.
-            set => CanvasGroup.interactable = value;
-        }
-
-        // Found before it is added: a control whose GameObject already carries a CanvasGroup (a
-        // <Suggestions> panel's, which its popup core fades) must not get a second one. An explicit
-        // null check, not `??`: in the Editor a missing component comes back as a fake null object.
-        private CanvasGroup CanvasGroup
-        {
-            get
+            //
+            // No group reads as interactable, so `true` on a control without one adds nothing. The
+            // undeclared attribute is written as true on every pass and most controls are never
+            // disabled: a group on each would be a component per control and one more raycast filter
+            // per level of every hit test (spec 2026-09-17-common-attr-runtime-state-design §14).
+            // Once there it stays — enabling again writes true on it.
+            set
             {
-                if (_canvasGroup != null) return _canvasGroup;
-                _canvasGroup = GameObject.GetComponent<CanvasGroup>();
-                if (_canvasGroup == null) _canvasGroup = GameObject.AddComponent<CanvasGroup>();
-                return _canvasGroup;
+                var group = FindGroup();
+                if (group == null)
+                {
+                    if (value) return;
+                    group = _canvasGroup = GameObject.AddComponent<CanvasGroup>();
+                }
+                group.interactable = value;
             }
         }
 
+        // The group the state lives on: this control's, or one another part already put on the
+        // GameObject (a <Suggestions> panel's, which its popup core fades; an <Animation>'s fade
+        // group) — never a second one. Looked up again while there is none, so a group added after
+        // the first pass is still the one disabling uses. TryGetComponent, not GetComponent: in the
+        // Editor a missing component comes back as an allocated fake null, on every read of a control
+        // that has none.
+        private CanvasGroup FindGroup()
+        {
+            if (_canvasGroup == null && GameObject != null) GameObject.TryGetComponent(out _canvasGroup);
+            return _canvasGroup;
+        }
+
         /// <summary>
-        /// <see cref="Interactable"/> without the side effect: the getter lazily ADDS a CanvasGroup,
-        /// which a hit test over every row of a list must not do. No group means nobody ever disabled it.
+        /// The base <see cref="Interactable"/>, without virtual dispatch — what the last pass or code
+        /// wrote. No group means nobody ever disabled it. Never adds a group.
         /// </summary>
-        internal bool PeekInteractable => _canvasGroup == null || _canvasGroup.interactable;
+        internal bool PeekInteractable
+        {
+            get
+            {
+                var group = FindGroup();
+                return group == null || group.interactable;
+            }
+        }
 
         internal void AttachTo(GameObject go)
         {

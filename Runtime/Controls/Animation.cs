@@ -55,8 +55,8 @@ namespace PromptUGUI.Controls
             _offsetProxy.offsetMin = Vector2.zero;
             _offsetProxy.offsetMax = Vector2.zero;
             _offsetProxy.pivot = new Vector2(0.5f, 0.5f);
-            // Note: CanvasGroup is added by the base Control.Interactable setter during ApplyCommon.
-            // We retrieve it in OnAfterApply (after ApplyCommon has run) to avoid duplicate-component error.
+            // The fade CanvasGroup is put on in OnAfterApply, after ApplyCommon: an interactable="false"
+            // node already has one from Control.Interactable, and the two share it.
         }
 
         internal override void OnAfterApply()
@@ -67,7 +67,7 @@ namespace PromptUGUI.Controls
             {
                 _animSpec.LoopMode = PromptUGUI.Controls.Internal.LoopMode.Yoyo;
             }
-            // Retrieve the CanvasGroup that ApplyCommon already added via Control.Interactable.
+            // Reuse the group a disabled node already has (Control.Interactable adds one only to write false).
             _cg = GameObject.GetComponent<CanvasGroup>();
             if (_cg == null) _cg = GameObject.AddComponent<CanvasGroup>();
             _animSpec.Validate();

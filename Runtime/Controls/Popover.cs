@@ -486,7 +486,7 @@ namespace PromptUGUI.Controls
             return true;
         }
 
-        // Not IControl.Interactable: that getter adds a CanvasGroup (spec §4.6).
+        // A Selectable answers for the CanvasGroups above it too; anything else, by its own state (spec §4.6).
         private static bool AnchorInteractable(IControl anchor)
         {
             var go = anchor.GameObject;

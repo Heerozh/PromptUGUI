@@ -22,6 +22,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private static RectTransform Card(Carousel car, int i)
             => (RectTransform)car.GameObject.transform.Find("Viewport/Strip").GetChild(i);
 
+        // A card that was never faded (nor disabled) has no CanvasGroup: it shows fully opaque.
+        private static float AlphaOf(RectTransform card)
+        {
+            var cg = card.GetComponent<CanvasGroup>();
+            return cg == null ? 1f : cg.alpha;
+        }
+
         [Test]
         public void Peek_Honors_Card_Size_Not_Viewport()
         {
@@ -84,9 +91,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var car = Open("<Carousel id='car' size='400x100' fill='false' edgeAlpha='0.4' loop='true'>" +
                            "<Frame size='120x80'/><Frame size='120x80'/><Frame size='120x80'/></Carousel>");
-            var cg = Card(car, 0).GetComponent<CanvasGroup>();
-            Assert.IsTrue(cg != null, "card carries a CanvasGroup");
-            Assert.AreEqual(1f, cg.alpha, 0.001f, "focus card fully opaque");
+            Assert.AreEqual(1f, AlphaOf(Card(car, 0)), 0.001f, "focus card fully opaque");
         }
 
         [Test]
@@ -94,10 +99,8 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             // fill=true, no edgeAlpha attr → _edgeAlpha=1f → Lerp(1,1,t)=1 for all t → alpha stays 1
             var car = Open("<Carousel id='car' size='200x100'><Image/><Image/></Carousel>");
-            var cg0 = Card(car, 0).GetComponent<CanvasGroup>();
-            var cg1 = Card(car, 1).GetComponent<CanvasGroup>();
-            Assert.AreEqual(1f, cg0.alpha, 0.001f, "fill-mode focus card alpha is 1 (edgeAlpha inert)");
-            Assert.AreEqual(1f, cg1.alpha, 0.001f, "fill-mode neighbour card alpha is 1 (edgeAlpha inert)");
+            Assert.AreEqual(1f, AlphaOf(Card(car, 0)), 0.001f, "fill-mode focus card alpha is 1 (edgeAlpha inert)");
+            Assert.AreEqual(1f, AlphaOf(Card(car, 1)), 0.001f, "fill-mode neighbour card alpha is 1 (edgeAlpha inert)");
         }
 
         [Test]
