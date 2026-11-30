@@ -15,11 +15,24 @@ namespace PromptUGUI.Controls.Internal
         {
             if (!offsets.HasAny && existing == null) return null;   // never authored → no holder
 
-            var holder = existing != null ? existing : CreateHolder(go);
-            SweepDirectChildrenInto(go, holder);
+            var holder = EnsureHolder(go, existing);
             var ctrl = holder.GetComponent<PressOffsetController>()
                        ?? holder.gameObject.AddComponent<PressOffsetController>();
             ctrl.Configure(offsets);
+            return holder;
+        }
+
+        /// <summary>
+        /// The holder without the controller: what a control that DECLARES an offset makes before its children are
+        /// built, so they are built straight into it instead of being moved there after the pass (spec 2026-11-30
+        /// template-instance-build-cost §3.2). What the control already put on its node — a Toggle's own parts — moves
+        /// in first, so the order is today's; <see cref="Install"/> later sweeps in what the pass adds and wires the
+        /// controller.
+        /// </summary>
+        internal static RectTransform EnsureHolder(GameObject go, RectTransform existing)
+        {
+            var holder = existing != null ? existing : CreateHolder(go);
+            SweepDirectChildrenInto(go, holder);
             return holder;
         }
 

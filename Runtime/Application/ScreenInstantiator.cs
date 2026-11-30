@@ -106,25 +106,59 @@ namespace PromptUGUI.Application
             var parentIsLayoutGroup = parent.GetComponent<UnityEngine.UI.LayoutGroup>() != null;
 
             int prevChildCount = parent.childCount;
-            InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap);
+            var held = new HeldInactive();
+            try
+            {
+                InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap, held: held);
 
-            // InstantiateRecursive 把子树根追加到 parent 末尾；取它对应的 Control。
-            if (parent.childCount <= prevChildCount) return null;
-            var rootGo = parent.GetChild(prevChildCount).gameObject;
-            Control rootControl = null;
-            foreach (var kv in nodeMap)
-                if (kv.Value.HostGameObject == rootGo) { rootControl = kv.Value; break; }
-            if (rootControl == null) return null;
+                // InstantiateRecursive 把子树根追加到 parent 末尾；取它对应的 Control。
+                if (parent.childCount <= prevChildCount) return null;
+                var rootGo = parent.GetChild(prevChildCount).gameObject;
+                Control rootControl = null;
+                foreach (var kv in nodeMap)
+                    if (kv.Value.HostGameObject == rootGo) { rootControl = kv.Value; break; }
+                if (rootControl == null) return null;
 
-            // 无论节点是否标了 IsTemplateInstanceRoot，对外把整个 scope 接到根；
-            // 让 caller (ScrollList BindItems 回调) 能 root.Get<T>("id") 命中子节点。
-            // 若根本身的 id 出现在 scope 中（与自己同名场景），不影响——ScopedIds 是 IControl 的查询面。
-            rootControl.ReplaceScopedIds(scope);
-            // 动态子树登记到 owner Screen：scale（尤其 Nx / <r>r 依赖 canvasFactor）由
-            // Screen.ApplyScales 统一应用，并参与 resize / Variant ReSolve 重算。
-            // owner 为 null（裸用 instantiator 的调用方）时跳过，scale 不生效。
-            owner?.RegisterDynamicSubtree(rootControl, nodeMap);
-            return rootControl;
+                // 无论节点是否标了 IsTemplateInstanceRoot，对外把整个 scope 接到根；
+                // 让 caller (ScrollList BindItems 回调) 能 root.Get<T>("id") 命中子节点。
+                // 若根本身的 id 出现在 scope 中（与自己同名场景），不影响——ScopedIds 是 IControl 的查询面。
+                rootControl.ReplaceScopedIds(scope);
+                // 动态子树登记到 owner Screen：scale（尤其 Nx / <r>r 依赖 canvasFactor）由
+                // Screen.ApplyScales 统一应用，并参与 resize / Variant ReSolve 重算。
+                // owner 为 null（裸用 instantiator 的调用方）时跳过，scale 不生效。
+                owner?.RegisterDynamicSubtree(rootControl, nodeMap);
+                return rootControl;
+            }
+            finally
+            {
+                // Before the caller sees the subtree, and before ExitBuild runs what waited for the build (a Trigger's
+                // @id, a Popover's anchor) — both see it as they always did. Also when the build threw: a half-built
+                // subtree stays where it is, active, as before.
+                held.Release();
+            }
+        }
+
+        /// <summary>
+        /// The root of a runtime subtree, held inactive while the subtree is built and its attributes applied, and
+        /// activated once at the end (spec 2026-11-30 template-instance-build-cost §3.1): no component gets its Awake /
+        /// OnEnable, or marks its layout dirty, while the rest of the subtree is still being written. What a row bound
+        /// into a hidden page already goes through — TmpPrimer measures text without the Awake.
+        /// </summary>
+        internal sealed class HeldInactive
+        {
+            internal GameObject Root;
+            internal Control Control;
+
+            internal void Release()
+            {
+                if (Root == null) return;
+                // The root's own hidden= wins: the pass that applied it set activeSelf through Control.Hidden. Judged by
+                // what the pass wrote, not by activeSelf, which is ours at this point. A wrapper host takes hidden
+                // itself, and the node inside it is simply let go.
+                if (Control != null && ReferenceEquals(Control.HostGameObject, Root) && Control._lastAppliedHidden == true)
+                    return;
+                Root.SetActive(true);
+            }
         }
 
         /// <param name="deferApply">
@@ -258,11 +292,20 @@ namespace PromptUGUI.Application
                                            Dictionary<string, IControl> controls,
                                            Dictionary<ElementNode, Control> nodeMap,
                                            Control parentControl = null,
-                                           List<ElementNode> applyOrder = null)
+                                           List<ElementNode> applyOrder = null,
+                                           HeldInactive held = null)
         {
+            // Runtime lint runs once per node (spec 2026-11-30 template-instance-build-cost §3.3): every instance of a
+            // template is built from the same expanded nodes and gets the same answers. Only the layout-group rule
+            // depends on where the node is put, so it is recorded per kind of parent.
+            var placed = parentIsLayoutGroup ? RuntimeLintPass.AsLayoutChild : RuntimeLintPass.AsFreeChild;
             if (node.Tag == PromptUGUI.Lint.PopoverRules.Tag)
             {
                 // In no flow: the parent's layout checks do not apply (spec 2026-10-19 §7).
+            }
+            else if ((node.RuntimeLint & placed) != 0)
+            {
+                // Checked in this kind of parent already.
             }
             else if (parentIsLayoutGroup)
             {
@@ -275,8 +318,196 @@ namespace PromptUGUI.Application
                 foreach (var issue in LayoutGroupChildRules.CheckNonLayoutChild(node))
                     UILog.Warn(node, issue);
             }
+            node.RuntimeLint |= placed;
 
-            // Per-tag self-checks (mirror of IRWalker dispatch; runtime warns)
+            if ((node.RuntimeLint & RuntimeLintPass.Self) == 0)
+            {
+                LintSelf(node);
+                node.RuntimeLint |= RuntimeLintPass.Self;
+            }
+
+            var entry = _registry.Resolve(node.Tag);
+
+            GameObject go;
+            Control control;
+
+            if (entry.Prefab != null)
+            {
+                go = Object.Instantiate(entry.Prefab, parent);
+                control = (Control)System.Activator.CreateInstance(entry.ControlType);
+            }
+            else
+            {
+                go = new GameObject(node.Id ?? node.Tag, typeof(RectTransform));
+                go.transform.SetParent(parent, worldPositionStays: false);
+                control = (Control)System.Activator.CreateInstance(entry.ControlType);
+            }
+
+            if (!string.IsNullOrEmpty(node.Id))
+                go.name = node.Id;
+
+            control.Id = node.Id;
+            control.SourceNode = node;
+            if (entry.Prefab != null)
+                BindFields(control, go);
+            // The root of a runtime subtree: inactive until the whole subtree is built (see HeldInactive) — before
+            // AttachTo, so even its own components wait. Not a root that shows and hides itself: a <Popover> (open or
+            // closed is its own state) and a <Show> (its state source decides); activating either at the end would
+            // override it.
+            if (held != null && !(control is Controls.Popover) && !(control is Controls.Show))
+            {
+                go.SetActive(false);
+                held.Root = go;
+                held.Control = control;
+            }
+            control.AttachTo(go);
+            // STW-D8: V/HStack 直下声明了 scale 的 <Text> → 插 wrapper + 布局桥，让
+            // LayoutGroup 量到 "TMP preferred × s"（半密度渲染 + 整行宽换行 + 行高随内容）。
+            // 条件 3 看 base 或任意 variant 覆盖——variant 运行期才激活而 GO 永不重建，
+            // 创建期必须备好；scale 未解析时桥 ×1 透传（≡ 裸 TMP）。Grid 不在内
+            // （GetComponent<HorizontalOrVerticalLayoutGroup> 对 GridLayoutGroup 返回 null）。
+            // flow="false"（且没有 variant 能翻回流内）的 Text 不被 LayoutGroup 量算，
+            // wrapper 反而会变成一个没人定位的中间层（自由定位写的是内层 RT）—— 跳过。
+            if (control is Text textControl
+                && parent.GetComponent<UnityEngine.UI.HorizontalOrVerticalLayoutGroup>() != null
+                && !LayoutGroupChildRules.AlwaysOutOfFlow(node)
+                && (node.Attributes.ContainsKey("scale")
+                    || node.VariantOverrides.ContainsKey("scale")))
+            {
+                var wrapperGo = new GameObject(
+                    (node.Id ?? node.Tag) + " [scale-host]", typeof(RectTransform));
+                var wrapperRt = (RectTransform)wrapperGo.transform;
+                wrapperRt.SetParent(parent, worldPositionStays: false);
+                // go 此前是 parent 的末位 child；移入 wrapper 后 wrapper 顶上同一末位，
+                // 兄弟顺序不变（ApplyAddBlock 的 SetSiblingIndex 流程因此无需感知 wrapper）。
+                go.transform.SetParent(wrapperRt, worldPositionStays: false);
+                wrapperGo.AddComponent<ScaledTextLayoutBridge>()
+                         .Configure(textControl.TmpComponent, control.RectTransform);
+                control.LayoutHost = wrapperRt;
+            }
+            // Drag and drop (spec 2026-11-16-drag-drop §7.3): a declared source / target gets its component now, in
+            // ANY variant — the hooks inside it resolve during this build's DFS post-order apply, before its own
+            // setters have run, and walk up the GameObjects to find it.
+            if (DragDropRules.Declares(node, "drag")) control.EnsureDragSource();
+            if (DragDropRules.Declares(node, "drop")) control.EnsureDropTarget();
+            parentControl?.AddChild(control);
+
+            if (!string.IsNullOrEmpty(node.Id))
+            {
+                controls[node.Id] = control;
+                parentControl?.AddScopedId(node.Id, control);
+            }
+            nodeMap[node] = control;
+
+            // 子节点的 id 作用域（在递归之前建好，让子节点能把自身 id 注入正确的 scope）
+            Dictionary<string, IControl> childScope = controls;
+            if (node.IsTemplateInstanceRoot)
+            {
+                childScope = new Dictionary<string, IControl>();
+                control.ReplaceScopedIds(childScope);
+            }
+
+            // A <ScrollList> hosts its children in Content, whose layout group depends on the list's
+            // OWN attributes — and this apply pass is DFS post-order, so those attributes have not
+            // been applied yet. Push the structural ones (direction, columns, virtualize) down now so a
+            // child measures against the group it will actually live under (see ScrollList.PreConfigureContent).
+            if (control is Controls.ScrollList scrollList)
+                scrollList.PreConfigureContent(
+                    VariantResolver.ResolveAttribute(node, "direction", _variants),
+                    VariantResolver.ResolveAttribute(node, "columns", _variants),
+                    VariantResolver.ResolveAttribute(node, "virtualize", _variants));
+
+            // Same reason for a tab group's allowSwitchOff: the tabs apply isOn before the group's own
+            // attributes, and a group that still forbids switch-off makes uGUI force a tab on underneath them.
+            if (control is Controls.TabBar tabBar)
+                tabBar.PreConfigureGroup(VariantResolver.ResolveAttribute(node, "allowSwitchOff", _variants));
+            else if (control is Controls.TabMenu tabMenu)
+                tabMenu.PreConfigureGroup(VariantResolver.ResolveAttribute(node, "allowSwitchOff", _variants));
+
+            // A press / select offset moves the content in a holder (StateOffsetInstaller). Made now, before the children
+            // exist, so they are built straight into it instead of being moved there one by one after the pass (spec
+            // 2026-11-30 template-instance-build-cost §3.2). Declared, not resolved, like drag= / drop= above.
+            if (control is Controls.Internal.IStateOffsetHost offsetHost
+                && (Declares(node, "pressedOffset") || Declares(node, "selectedOffset")))
+                offsetHost.EnsureOffsetHolder();
+
+            var selfIsLayoutGroup = node.Tag is "VStack" or "HStack" or "Grid" or "TabBar" or "TabMenu"
+                                             or "Carousel" or "Collapsible" or "ScrollList" or "Popover";
+            // The node / child rules below look only at the template's own structure: once per node, like the rest.
+            var lintChildren = (node.RuntimeLint & RuntimeLintPass.Children) == 0;
+            foreach (var c in node.Children)
+            {
+                // <Header> is not a control: it names which children make up the header bar. Its
+                // subtree goes to the bar's own host (free-positioning — the bar is not the body
+                // column), and the <Header> node itself never becomes a GameObject.
+                if (c.Tag == "Header" && control is Controls.Collapsible collapsible)
+                {
+                    foreach (var hc in c.Children)
+                        InstantiateRecursive(hc, collapsible.HeaderHost, parentIsLayoutGroup: false,
+                                             childScope, nodeMap,
+                                             parentControl: control, applyOrder: applyOrder);
+                    continue;
+                }
+                // <Suggestions> is a part element of <InputField>: it is built under the field like any
+                // child (a press in the panel then walks up to the field), and the field adopts it.
+                if (c.Tag == PromptUGUI.Lint.SuggestionsRules.Tag)
+                {
+                    if (control is Controls.InputField field)
+                    {
+                        InstantiateRecursive(c, control.ChildHostTransform, parentIsLayoutGroup: false,
+                                             childScope, nodeMap,
+                                             parentControl: control, applyOrder: applyOrder);
+                        if (nodeMap.TryGetValue(c, out var made) && made is Controls.Suggestions list)
+                            field.AdoptSuggestions(list);
+                        continue;
+                    }
+                    if (lintChildren)
+                        foreach (var issue in PromptUGUI.Lint.SuggestionsRules.CheckOutside(node, c))
+                            UILog.Warn(c, issue);
+                }
+                // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
+                // expand mode needs it to be a DIRECT child of that transform), never into Content,
+                // and the host wires it up the moment it exists. Same shape as <Header> above.
+                if (c.Tag == PromptUGUI.Lint.ScrollbarRules.Tag)
+                {
+                    if (control is Controls.Internal.IScrollbarHost scrollHost)
+                    {
+                        InstantiateRecursive(c, scrollHost.ScrollbarHost, parentIsLayoutGroup: false,
+                                             childScope, nodeMap,
+                                             parentControl: control, applyOrder: applyOrder);
+                        if (nodeMap.TryGetValue(c, out var adopted) && adopted is Controls.Scrollbar bar)
+                            scrollHost.AdoptScrollbar(bar);
+                        continue;
+                    }
+                    if (lintChildren)
+                        foreach (var issue in PromptUGUI.Lint.ScrollbarRules.CheckOutside(node, c))
+                            UILog.Warn(c, issue);
+                }
+                if (lintChildren && selfIsLayoutGroup && c.Tag != PromptUGUI.Lint.PopoverRules.Tag)
+                    foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugStretchChild(node, c))
+                        UILog.Warn(c, issue);
+                if (lintChildren && node.Tag == "Carousel")
+                    foreach (var issue in PromptUGUI.Lint.CarouselRules.CheckCard(node, c))
+                        UILog.Warn(c, issue);
+                InstantiateRecursive(c, control.ChildHostTransform, selfIsLayoutGroup, childScope, nodeMap,
+                                     parentControl: control, applyOrder: applyOrder);
+            }
+            node.RuntimeLint |= RuntimeLintPass.Children;
+
+            // Apply 放在子树递归之后：OnAfterApply（如 Trigger.SubscribeClick）可以安全访问
+            // 已完全实例化的子节点（通过 ScopedIds / GetComponentsInChildren 等）。
+            // applyOrder != null：延迟 Apply —— 调用方会先 SetActive(true) 让组件 Awake，
+            // 再按这里收集的 DFS 后序统一 Apply（GetNativeSize 的 TMP 测量需要 Awake）。
+            if (applyOrder != null)
+                applyOrder.Add(node);
+            else
+                ControlAttributeApplier.Apply(node, control, entry, _variants);
+        }
+
+        // The per-tag and universal rules on the node itself (mirror of IRWalker dispatch; runtime warns). Run once per
+        // node — see RuntimeLintPass.
+        private static void LintSelf(ElementNode node)
+        {
             if (node.Tag == "Frame")
                 foreach (var issue in MaskAttributeRules.CheckFrame(node))
                     UILog.Warn(node, issue);
@@ -386,162 +617,10 @@ namespace PromptUGUI.Application
             // hard-throws in ExplicitNavigationResolver for missing ids.
             foreach (var issue in NavTargetRules.CheckNav(node))
                 UILog.Warn(node, issue);
-
-            var entry = _registry.Resolve(node.Tag);
-
-            GameObject go;
-            Control control;
-
-            if (entry.Prefab != null)
-            {
-                go = Object.Instantiate(entry.Prefab, parent);
-                control = (Control)System.Activator.CreateInstance(entry.ControlType);
-            }
-            else
-            {
-                go = new GameObject(node.Id ?? node.Tag, typeof(RectTransform));
-                go.transform.SetParent(parent, worldPositionStays: false);
-                control = (Control)System.Activator.CreateInstance(entry.ControlType);
-            }
-
-            if (!string.IsNullOrEmpty(node.Id))
-                go.name = node.Id;
-
-            control.Id = node.Id;
-            control.SourceNode = node;
-            if (entry.Prefab != null)
-                BindFields(control, go);
-            control.AttachTo(go);
-            // STW-D8: V/HStack 直下声明了 scale 的 <Text> → 插 wrapper + 布局桥，让
-            // LayoutGroup 量到 "TMP preferred × s"（半密度渲染 + 整行宽换行 + 行高随内容）。
-            // 条件 3 看 base 或任意 variant 覆盖——variant 运行期才激活而 GO 永不重建，
-            // 创建期必须备好；scale 未解析时桥 ×1 透传（≡ 裸 TMP）。Grid 不在内
-            // （GetComponent<HorizontalOrVerticalLayoutGroup> 对 GridLayoutGroup 返回 null）。
-            // flow="false"（且没有 variant 能翻回流内）的 Text 不被 LayoutGroup 量算，
-            // wrapper 反而会变成一个没人定位的中间层（自由定位写的是内层 RT）—— 跳过。
-            if (control is Text textControl
-                && parent.GetComponent<UnityEngine.UI.HorizontalOrVerticalLayoutGroup>() != null
-                && !LayoutGroupChildRules.AlwaysOutOfFlow(node)
-                && (node.Attributes.ContainsKey("scale")
-                    || node.VariantOverrides.ContainsKey("scale")))
-            {
-                var wrapperGo = new GameObject(
-                    (node.Id ?? node.Tag) + " [scale-host]", typeof(RectTransform));
-                var wrapperRt = (RectTransform)wrapperGo.transform;
-                wrapperRt.SetParent(parent, worldPositionStays: false);
-                // go 此前是 parent 的末位 child；移入 wrapper 后 wrapper 顶上同一末位，
-                // 兄弟顺序不变（ApplyAddBlock 的 SetSiblingIndex 流程因此无需感知 wrapper）。
-                go.transform.SetParent(wrapperRt, worldPositionStays: false);
-                wrapperGo.AddComponent<ScaledTextLayoutBridge>()
-                         .Configure(textControl.TmpComponent, control.RectTransform);
-                control.LayoutHost = wrapperRt;
-            }
-            // Drag and drop (spec 2026-11-16-drag-drop §7.3): a declared source / target gets its component now, in
-            // ANY variant — the hooks inside it resolve during this build's DFS post-order apply, before its own
-            // setters have run, and walk up the GameObjects to find it.
-            if (DragDropRules.Declares(node, "drag")) control.EnsureDragSource();
-            if (DragDropRules.Declares(node, "drop")) control.EnsureDropTarget();
-            parentControl?.AddChild(control);
-
-            if (!string.IsNullOrEmpty(node.Id))
-            {
-                controls[node.Id] = control;
-                parentControl?.AddScopedId(node.Id, control);
-            }
-            nodeMap[node] = control;
-
-            // 子节点的 id 作用域（在递归之前建好，让子节点能把自身 id 注入正确的 scope）
-            Dictionary<string, IControl> childScope = controls;
-            if (node.IsTemplateInstanceRoot)
-            {
-                childScope = new Dictionary<string, IControl>();
-                control.ReplaceScopedIds(childScope);
-            }
-
-            // A <ScrollList> hosts its children in Content, whose layout group depends on the list's
-            // OWN attributes — and this apply pass is DFS post-order, so those attributes have not
-            // been applied yet. Push the structural ones (direction, columns, virtualize) down now so a
-            // child measures against the group it will actually live under (see ScrollList.PreConfigureContent).
-            if (control is Controls.ScrollList scrollList)
-                scrollList.PreConfigureContent(
-                    VariantResolver.ResolveAttribute(node, "direction", _variants),
-                    VariantResolver.ResolveAttribute(node, "columns", _variants),
-                    VariantResolver.ResolveAttribute(node, "virtualize", _variants));
-
-            // Same reason for a tab group's allowSwitchOff: the tabs apply isOn before the group's own
-            // attributes, and a group that still forbids switch-off makes uGUI force a tab on underneath them.
-            if (control is Controls.TabBar tabBar)
-                tabBar.PreConfigureGroup(VariantResolver.ResolveAttribute(node, "allowSwitchOff", _variants));
-            else if (control is Controls.TabMenu tabMenu)
-                tabMenu.PreConfigureGroup(VariantResolver.ResolveAttribute(node, "allowSwitchOff", _variants));
-
-            var selfIsLayoutGroup = node.Tag is "VStack" or "HStack" or "Grid" or "TabBar" or "TabMenu"
-                                             or "Carousel" or "Collapsible" or "ScrollList" or "Popover";
-            foreach (var c in node.Children)
-            {
-                // <Header> is not a control: it names which children make up the header bar. Its
-                // subtree goes to the bar's own host (free-positioning — the bar is not the body
-                // column), and the <Header> node itself never becomes a GameObject.
-                if (c.Tag == "Header" && control is Controls.Collapsible collapsible)
-                {
-                    foreach (var hc in c.Children)
-                        InstantiateRecursive(hc, collapsible.HeaderHost, parentIsLayoutGroup: false,
-                                             childScope, nodeMap,
-                                             parentControl: control, applyOrder: applyOrder);
-                    continue;
-                }
-                // <Suggestions> is a part element of <InputField>: it is built under the field like any
-                // child (a press in the panel then walks up to the field), and the field adopts it.
-                if (c.Tag == PromptUGUI.Lint.SuggestionsRules.Tag)
-                {
-                    if (control is Controls.InputField field)
-                    {
-                        InstantiateRecursive(c, control.ChildHostTransform, parentIsLayoutGroup: false,
-                                             childScope, nodeMap,
-                                             parentControl: control, applyOrder: applyOrder);
-                        if (nodeMap.TryGetValue(c, out var made) && made is Controls.Suggestions list)
-                            field.AdoptSuggestions(list);
-                        continue;
-                    }
-                    foreach (var issue in PromptUGUI.Lint.SuggestionsRules.CheckOutside(node, c))
-                        UILog.Warn(c, issue);
-                }
-                // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
-                // expand mode needs it to be a DIRECT child of that transform), never into Content,
-                // and the host wires it up the moment it exists. Same shape as <Header> above.
-                if (c.Tag == PromptUGUI.Lint.ScrollbarRules.Tag)
-                {
-                    if (control is Controls.Internal.IScrollbarHost scrollHost)
-                    {
-                        InstantiateRecursive(c, scrollHost.ScrollbarHost, parentIsLayoutGroup: false,
-                                             childScope, nodeMap,
-                                             parentControl: control, applyOrder: applyOrder);
-                        if (nodeMap.TryGetValue(c, out var adopted) && adopted is Controls.Scrollbar bar)
-                            scrollHost.AdoptScrollbar(bar);
-                        continue;
-                    }
-                    foreach (var issue in PromptUGUI.Lint.ScrollbarRules.CheckOutside(node, c))
-                        UILog.Warn(c, issue);
-                }
-                if (selfIsLayoutGroup && c.Tag != PromptUGUI.Lint.PopoverRules.Tag)
-                    foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugStretchChild(node, c))
-                        UILog.Warn(c, issue);
-                if (node.Tag == "Carousel")
-                    foreach (var issue in PromptUGUI.Lint.CarouselRules.CheckCard(node, c))
-                        UILog.Warn(c, issue);
-                InstantiateRecursive(c, control.ChildHostTransform, selfIsLayoutGroup, childScope, nodeMap,
-                                     parentControl: control, applyOrder: applyOrder);
-            }
-
-            // Apply 放在子树递归之后：OnAfterApply（如 Trigger.SubscribeClick）可以安全访问
-            // 已完全实例化的子节点（通过 ScopedIds / GetComponentsInChildren 等）。
-            // applyOrder != null：延迟 Apply —— 调用方会先 SetActive(true) 让组件 Awake，
-            // 再按这里收集的 DFS 后序统一 Apply（GetNativeSize 的 TMP 测量需要 Awake）。
-            if (applyOrder != null)
-                applyOrder.Add(node);
-            else
-                ControlAttributeApplier.Apply(node, control, entry, _variants);
         }
+
+        private static bool Declares(ElementNode node, string attr)
+            => node.Attributes.ContainsKey(attr) || node.VariantOverrides.ContainsKey(attr);
 
         private static void BindFields(Control control, GameObject prefabRoot)
         {

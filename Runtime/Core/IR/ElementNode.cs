@@ -44,6 +44,15 @@ namespace PromptUGUI.IR
         public System.Collections.Generic.HashSet<string> InvocationAttrNames { get; set; }
 
         /// <summary>
+        /// Which runtime lint passes have already run on this node (spec 2026-11-30 template-instance-build-cost
+        /// §3.3). Every instance of a template is built from the same expanded nodes and gets the same answers, so a
+        /// pass runs once per node: the instance after it neither checks nor warns again. Cleared by
+        /// <c>StyleMerger.ReMerge</c> when a theme rewrites the node's pack — the only in-place change a node sees
+        /// after expansion.
+        /// </summary>
+        internal RuntimeLintPass RuntimeLint;
+
+        /// <summary>
         /// 1-based line in <see cref="OriginSrc"/> where this node's opening tag starts; 0 when
         /// unknown (a synthesised node, or a caller that parsed without line info). Travels with
         /// <see cref="OriginSrc"/> through expansion so a lint finding can name a place, not a file.

@@ -9,7 +9,7 @@ using UnityImage = UnityEngine.UI.Image;
 
 namespace PromptUGUI.Controls
 {
-    public sealed class Toggle : ProceduralControl, Internal.IToggleSource, ISfxActivationSink
+    public sealed class Toggle : ProceduralControl, Internal.IToggleSource, ISfxActivationSink, Internal.IStateOffsetHost
     {
         private UnityImage _bg;
         private readonly SfxActivation _sfx = new();
@@ -346,6 +346,9 @@ namespace PromptUGUI.Controls
 
         protected internal override Transform ChildHostTransform
             => _offsetHolder != null ? _offsetHolder : RectTransform;
+
+        void Internal.IStateOffsetHost.EnsureOffsetHolder()
+            => _offsetHolder = StateOffsetInstaller.EnsureHolder(GameObject, _offsetHolder);
 
         internal override void OnAfterApply()
         {
