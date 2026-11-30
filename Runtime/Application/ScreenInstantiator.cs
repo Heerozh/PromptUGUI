@@ -379,6 +379,13 @@ namespace PromptUGUI.Application
             else if (control is Controls.TabMenu tabMenu)
                 tabMenu.PreConfigureGroup(VariantResolver.ResolveAttribute(node, "allowSwitchOff", _variants));
 
+            // A press / select offset moves the content in a holder (StateOffsetInstaller). Made now, before the children
+            // exist, so they are built straight into it instead of being moved there one by one after the pass (spec
+            // 2026-11-30 template-instance-build-cost §3.2). Declared, not resolved, like drag= / drop= above.
+            if (control is Controls.Internal.IStateOffsetHost offsetHost
+                && (Declares(node, "pressedOffset") || Declares(node, "selectedOffset")))
+                offsetHost.EnsureOffsetHolder();
+
             var selfIsLayoutGroup = node.Tag is "VStack" or "HStack" or "Grid" or "TabBar" or "TabMenu"
                                              or "Carousel" or "Collapsible" or "ScrollList" or "Popover";
             // The node / child rules below look only at the template's own structure: once per node, like the rest.
@@ -566,6 +573,9 @@ namespace PromptUGUI.Application
             foreach (var issue in NavTargetRules.CheckNav(node))
                 UILog.Warn(node, issue);
         }
+
+        private static bool Declares(ElementNode node, string attr)
+            => node.Attributes.ContainsKey(attr) || node.VariantOverrides.ContainsKey(attr);
 
         private static void BindFields(Control control, GameObject prefabRoot)
         {

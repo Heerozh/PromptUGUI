@@ -9,7 +9,7 @@ using UnityImage = UnityEngine.UI.Image;
 
 namespace PromptUGUI.Controls
 {
-    public sealed class Btn : ProceduralControl, IPointerEventSource, ISfxActivationSink
+    public sealed class Btn : ProceduralControl, IPointerEventSource, ISfxActivationSink, Internal.IStateOffsetHost
     {
         private UnityImage _bg;
         private PuiButton _btn;
@@ -82,6 +82,9 @@ namespace PromptUGUI.Controls
         // else directly onto this GO (identical to the default Control behaviour — no holder, no cost).
         protected internal override Transform ChildHostTransform
             => _offsetHolder != null ? _offsetHolder : RectTransform;
+
+        void Internal.IStateOffsetHost.EnsureOffsetHolder()
+            => _offsetHolder = StateOffsetInstaller.EnsureHolder(GameObject, _offsetHolder);
 
         /// <summary>
         /// Runtime override so setting <see cref="Interactable"/> from code (e.g. a modal
