@@ -37,8 +37,10 @@
 
 - `InstantiateNode` 建根节点时，在 `AttachTo` 之前把它 `SetActive(false)`；整棵子树就在未激活状态下挂组件、应用属性、登记到 Screen
   （`RegisterDynamicSubtree`：pixel snap、scale），最后在 `InstantiateNodeCore` 返回前激活一次。组件的 `Awake` / `OnEnable` 都推到这一刻。
-- **这不是新路径。** 整屏本来就在未激活的根下建；绑进隐藏页的行、`<Show>` 块、隐藏宿主下的 Add 块，也都是未激活时应用属性——`TmpPrimer`
-  就是为此而设（不等 Awake 就能量字）。库里的组件代码因此不依赖「应用属性时已经 Awake」，这一条只是让运行期子树统一走它。
+- **路径不新，但用得少。** 整屏是在未激活的根下**建**结构，`SetActive(true)` 一次性激活，**然后**才应用属性——`Screen.Open` 这样排，
+  是为了量字时 TMP 已经初始化、每个控件都在激活状态下量内容。今天真在未激活状态下应用属性的，只有绑进隐藏页的行、`<Show>` 块、
+  隐藏宿主下的 Add 块；`TmpPrimer`（不等 Awake 也能量字）就是为它们设的。这一条把所有运行期子树——包括看得见的列表行——都挪到这条路径上，
+  所以不能只拿一张卡验：§5 的对照测试覆盖各类控件，拿整屏路径（激活后再应用）当参照，逐节点比对最终状态。
 - **根节点的 `hidden`**：本 pass 写了根的 `hidden`（`Control.Hidden` → `SetActive`），结束时就以它为准——写的是 `true` 就保持不激活；没写或写的是
   `false` 就激活。判据是本 pass 有没有写（运行期接管的基线 `_lastAppliedHidden`），不是 `activeSelf`，因为后者此刻是我们自己停的。
 - **有 scale 包装层**（V/HStack 下声明了 `scale` 的 `<Text>`）时，停用的是控件自己的节点，`hidden` 落在包装层上，两者不相干：内层照常激活。
@@ -69,9 +71,9 @@
 
 ## 4. 行为变化
 
-1. **自定义控件**：运行期子树里，`OnAttached`、`[UIAttr]` setter、`OnAfterApply` 都在未激活状态下运行（整屏本来就是这样），组件的 `Awake` /
-   `OnEnable` 在整个实例建完时才跑。依赖 `activeInHierarchy`、在这些阶段启动协程、或用不带 `includeInactive` 的 `GetComponentInParent`
-   找实例内部祖先的代码要改。C# skill 的 Custom controls 一节补这一条。
+1. **自定义控件**：运行期子树里，`OnAttached`、`[UIAttr]` setter、`OnAfterApply` 都在未激活状态下运行，组件的 `Awake` / `OnEnable` 在整个实例
+   建完时才跑——今天绑进隐藏页的行就是这样，现在所有运行期子树都这样；整屏打开不变（先激活、再应用属性）。依赖 `activeInHierarchy`、
+   在这些阶段启动协程、或用不带 `includeInactive` 的 `GetComponentInParent` 找实例内部祖先的代码要改。C# skill 的 Custom controls 一节补这一条。
 2. **模板节点的运行期 lint 警告每节点只打一次**，不再每个实例一次。
 
 ## 5. 测试
@@ -82,6 +84,10 @@
 - **承载层**：声明 `pressedOffset` 的 Btn，XML 子节点建的时候父级就已经是承载层；只在 variant 里声明也一样；Tab 的 `selectedOffset`、Toggle；
   没声明就不建；`__Surface` 排第 0、承载层第 1；子节点顺序不变；Btn 的自动 Label 仍在承载层里。
 - **lint**：同一模板实例化两次，同一条警告只打一次；两种父级上下文分开查；换主题后重查；硬错误第一次照样抛。
+- **对照测试**（第 1 项的主要防线）：一组覆盖各类控件的模板（自动尺寸的 Btn、hug 的 Text、原生尺寸的 Image、Toggle、Slider、Dropdown、
+  InputField、Progress、TabBar / Tab、Collapsible、嵌套 ScrollList、Carousel、Animation、Show、状态色与偏移……），同一份内容一份写进整屏随屏打开、
+  一份运行期实例化，画布更新之后逐节点比对（矩形、激活、组件启用、颜色与 CanvasRenderer 颜色、材质、文字与字号、LayoutElement、Selectable
+  状态）。先在第 1 项之前的代码上确认两边一致——证明对照本身可靠——再在第 1 项之后跑。
 - **基准**：`Tests/Perf/TemplateInstanceBuildBenchmark`（不进回归，按全名跑），改动前后各跑一次。
 
 ## 6. 提交
