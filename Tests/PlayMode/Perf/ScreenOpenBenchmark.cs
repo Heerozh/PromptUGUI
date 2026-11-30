@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using NUnit.Framework;
@@ -6,10 +7,11 @@ using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Debug = UnityEngine.Debug;
 using Text = PromptUGUI.Controls.Text;
 
-namespace PromptUGUI.Tests.Perf
+namespace PromptUGUI.Tests.PlayMode.Perf
 {
     /// <summary>
     /// Opening a large, styled Screen: an inventory-and-details panel of a few hundred nodes — a virtual card grid on the
@@ -17,7 +19,9 @@ namespace PromptUGUI.Tests.Perf
     /// skinned through <c>&lt;Style&gt;</c> classes and templates. Per round: parse + expand the document, open the
     /// Screen, push 100 items into the grid (its first window of cards), and the canvas update after it; then the same
     /// Screen closed and opened again from the already-loaded document. Logs medians.
-    /// <para>Its own assembly, like the other benchmarks: run it by its full name.</para>
+    /// <para>Play mode, not Edit Mode: outside Play mode the editor adds work of its own to a first layout of nested
+    /// layout groups (twenty HStack rows of text in a VStack: about 50 ms there, 1.3 ms in Play mode), which buried the
+    /// library's costs (spec 2026-11-30 screen-open-cost §3.5). Explicit: run it by its full name.</para>
     /// </summary>
     [Explicit, Category("Perf")]
     public class ScreenOpenBenchmark
@@ -141,8 +145,8 @@ namespace PromptUGUI.Tests.Perf
             card.Get<Frame>("halo").Hidden = it.Id % 5 != 0;
         }
 
-        [Test, Timeout(600000)]
-        public void Open_a_large_styled_screen()
+        [UnityTest, Timeout(600000)]
+        public IEnumerator Open_a_large_styled_screen()
         {
             const int rounds = 9;
             var items = new List<Item>();
@@ -156,6 +160,7 @@ namespace PromptUGUI.Tests.Perf
             var watch = new Stopwatch();
             for (var r = 0; r < rounds; r++)
             {
+                yield return null;   // each round on a frame of its own, after the last one's destroys
                 UI.ResetForTests();
                 System.GC.Collect();
                 watch.Restart();
@@ -191,7 +196,8 @@ namespace PromptUGUI.Tests.Perf
             Debug.Log($"Large styled screen ({nodes} transforms incl. {cards} cards) — median of {rounds} rounds, ms\n"
                       + $"load (parse + expand) {Median(load):F2} | open {Median(open):F2} | first push of 100 items {Median(push):F2}"
                       + $" | canvas update {Median(canvas):F2} | reopen {Median(reopen):F2}\n"
-                      + "opens: " + string.Join(" ", System.Array.ConvertAll(open, v => v.ToString("F1"))));
+                      + "opens: " + string.Join(" ", System.Array.ConvertAll(open, v => v.ToString("F1")))
+                      + "\ncanvas updates: " + string.Join(" ", System.Array.ConvertAll(canvas, v => v.ToString("F1"))));
         }
 
         private static readonly Unity.Profiling.ProfilerMarker s_load = new("Bench.Load");
@@ -200,9 +206,10 @@ namespace PromptUGUI.Tests.Perf
         private static readonly Unity.Profiling.ProfilerMarker s_canvas = new("Bench.Canvas");
 
         /// <summary>One warm-up round, then one round with each stage in its own profiler marker — for a profiler capture.</summary>
-        [Test, Timeout(600000)]
-        public void One_marked_round_for_the_profiler()
+        [UnityTest, Timeout(600000)]
+        public IEnumerator One_marked_round_for_the_profiler()
         {
+            yield return null;
             var items = new List<Item>();
             for (var i = 0; i < 100; i++) items.Add(new Item(i));
             for (var r = 0; r < 2; r++)
