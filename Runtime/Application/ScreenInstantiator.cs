@@ -106,25 +106,59 @@ namespace PromptUGUI.Application
             var parentIsLayoutGroup = parent.GetComponent<UnityEngine.UI.LayoutGroup>() != null;
 
             int prevChildCount = parent.childCount;
-            InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap);
+            var held = new HeldInactive();
+            try
+            {
+                InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap, held: held);
 
-            // InstantiateRecursive 把子树根追加到 parent 末尾；取它对应的 Control。
-            if (parent.childCount <= prevChildCount) return null;
-            var rootGo = parent.GetChild(prevChildCount).gameObject;
-            Control rootControl = null;
-            foreach (var kv in nodeMap)
-                if (kv.Value.HostGameObject == rootGo) { rootControl = kv.Value; break; }
-            if (rootControl == null) return null;
+                // InstantiateRecursive 把子树根追加到 parent 末尾；取它对应的 Control。
+                if (parent.childCount <= prevChildCount) return null;
+                var rootGo = parent.GetChild(prevChildCount).gameObject;
+                Control rootControl = null;
+                foreach (var kv in nodeMap)
+                    if (kv.Value.HostGameObject == rootGo) { rootControl = kv.Value; break; }
+                if (rootControl == null) return null;
 
-            // 无论节点是否标了 IsTemplateInstanceRoot，对外把整个 scope 接到根；
-            // 让 caller (ScrollList BindItems 回调) 能 root.Get<T>("id") 命中子节点。
-            // 若根本身的 id 出现在 scope 中（与自己同名场景），不影响——ScopedIds 是 IControl 的查询面。
-            rootControl.ReplaceScopedIds(scope);
-            // 动态子树登记到 owner Screen：scale（尤其 Nx / <r>r 依赖 canvasFactor）由
-            // Screen.ApplyScales 统一应用，并参与 resize / Variant ReSolve 重算。
-            // owner 为 null（裸用 instantiator 的调用方）时跳过，scale 不生效。
-            owner?.RegisterDynamicSubtree(rootControl, nodeMap);
-            return rootControl;
+                // 无论节点是否标了 IsTemplateInstanceRoot，对外把整个 scope 接到根；
+                // 让 caller (ScrollList BindItems 回调) 能 root.Get<T>("id") 命中子节点。
+                // 若根本身的 id 出现在 scope 中（与自己同名场景），不影响——ScopedIds 是 IControl 的查询面。
+                rootControl.ReplaceScopedIds(scope);
+                // 动态子树登记到 owner Screen：scale（尤其 Nx / <r>r 依赖 canvasFactor）由
+                // Screen.ApplyScales 统一应用，并参与 resize / Variant ReSolve 重算。
+                // owner 为 null（裸用 instantiator 的调用方）时跳过，scale 不生效。
+                owner?.RegisterDynamicSubtree(rootControl, nodeMap);
+                return rootControl;
+            }
+            finally
+            {
+                // Before the caller sees the subtree, and before ExitBuild runs what waited for the build (a Trigger's
+                // @id, a Popover's anchor) — both see it as they always did. Also when the build threw: a half-built
+                // subtree stays where it is, active, as before.
+                held.Release();
+            }
+        }
+
+        /// <summary>
+        /// The root of a runtime subtree, held inactive while the subtree is built and its attributes applied, and
+        /// activated once at the end (spec 2026-11-30 template-instance-build-cost §3.1): no component gets its Awake /
+        /// OnEnable, or marks its layout dirty, while the rest of the subtree is still being written. What a row bound
+        /// into a hidden page already goes through — TmpPrimer measures text without the Awake.
+        /// </summary>
+        internal sealed class HeldInactive
+        {
+            internal GameObject Root;
+            internal Control Control;
+
+            internal void Release()
+            {
+                if (Root == null) return;
+                // The root's own hidden= wins: the pass that applied it set activeSelf through Control.Hidden. Judged by
+                // what the pass wrote, not by activeSelf, which is ours at this point. A wrapper host takes hidden
+                // itself, and the node inside it is simply let go.
+                if (Control != null && ReferenceEquals(Control.HostGameObject, Root) && Control._lastAppliedHidden == true)
+                    return;
+                Root.SetActive(true);
+            }
         }
 
         /// <param name="deferApply">
@@ -258,7 +292,8 @@ namespace PromptUGUI.Application
                                            Dictionary<string, IControl> controls,
                                            Dictionary<ElementNode, Control> nodeMap,
                                            Control parentControl = null,
-                                           List<ElementNode> applyOrder = null)
+                                           List<ElementNode> applyOrder = null,
+                                           HeldInactive held = null)
         {
             // Runtime lint runs once per node (spec 2026-11-30 template-instance-build-cost §3.3): every instance of a
             // template is built from the same expanded nodes and gets the same answers. Only the layout-group rule
@@ -315,6 +350,16 @@ namespace PromptUGUI.Application
             control.SourceNode = node;
             if (entry.Prefab != null)
                 BindFields(control, go);
+            // The root of a runtime subtree: inactive until the whole subtree is built (see HeldInactive) — before
+            // AttachTo, so even its own components wait. Not a root that shows and hides itself: a <Popover> (open or
+            // closed is its own state) and a <Show> (its state source decides); activating either at the end would
+            // override it.
+            if (held != null && !(control is Controls.Popover) && !(control is Controls.Show))
+            {
+                go.SetActive(false);
+                held.Root = go;
+                held.Control = control;
+            }
             control.AttachTo(go);
             // STW-D8: V/HStack 直下声明了 scale 的 <Text> → 插 wrapper + 布局桥，让
             // LayoutGroup 量到 "TMP preferred × s"（半密度渲染 + 整行宽换行 + 行高随内容）。

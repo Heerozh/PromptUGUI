@@ -15,6 +15,9 @@ namespace PromptUGUI.Tests.EditMode.Application
     /// whole tree is activated, a runtime subtree (an itemTemplate row, <c>Screen.Instantiate</c>) applies them while it
     /// is being built — so this compares what they leave behind, node by node, for a spread of controls: rects,
     /// activation, components, colours, materials, text and its measured size, layout elements, selectable state.
+    /// <para>Twice: as built, where a node that is not in the active hierarchy shows nothing yet and only its activation
+    /// and rect count; then with every hidden node shown, which is when a component that has been waiting for its
+    /// Awake gets it — what the player sees once the code shows it.</para>
     /// </summary>
     public class RuntimeSubtreeParityTests
     {
@@ -69,19 +72,37 @@ namespace PromptUGUI.Tests.EditMode.Application
                                  + "</Screen></PromptUGUI>");
             var s = UI.Open("S");
             s.Instantiate("T", s.Get("host"));
+            var screenBuilt = s.Get("ref").GameObject.transform.GetChild(0);
+            var runtimeBuilt = s.Get("host").GameObject.transform.GetChild(0);
             Canvas.ForceUpdateCanvases();
             Canvas.ForceUpdateCanvases();
+            var diffs = Compare("as built", Describe(screenBuilt), Describe(runtimeBuilt));
 
-            var reference = Describe(s.Get("ref").GameObject.transform.GetChild(0));
-            var runtime = Describe(s.Get("host").GameObject.transform.GetChild(0));
+            ShowEverything(screenBuilt);
+            ShowEverything(runtimeBuilt);
+            Canvas.ForceUpdateCanvases();
+            Canvas.ForceUpdateCanvases();
+            diffs.AddRange(Compare("all shown", Describe(screenBuilt), Describe(runtimeBuilt)));
 
-            var diffs = new List<string>();
-            if (reference.Count != runtime.Count)
-                diffs.Add($"line count: screen-built {reference.Count}, runtime {runtime.Count}");
-            for (var i = 0; i < Mathf.Min(reference.Count, runtime.Count); i++)
-                if (reference[i] != runtime[i])
-                    diffs.Add("screen-built: " + reference[i] + "\n      runtime: " + runtime[i]);
             Assert.IsEmpty(diffs, string.Join("\n", diffs.Take(12)));
+        }
+
+        private static List<string> Compare(string phase, List<string> screenBuilt, List<string> runtime)
+        {
+            var diffs = new List<string>();
+            if (screenBuilt.Count != runtime.Count)
+                diffs.Add($"{phase}: line count: screen-built {screenBuilt.Count}, runtime {runtime.Count}");
+            for (var i = 0; i < Mathf.Min(screenBuilt.Count, runtime.Count); i++)
+                if (screenBuilt[i] != runtime[i])
+                    diffs.Add($"{phase}:\n  screen-built: {screenBuilt[i]}\n       runtime: {runtime[i]}");
+            return diffs;
+        }
+
+        // The same on both sides, as a bind callback would: every node switched on.
+        private static void ShowEverything(Transform root)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
         }
 
         // ── snapshot ────────────────────────────────────────────────────────────────────
@@ -104,6 +125,8 @@ namespace PromptUGUI.Tests.EditMode.Application
                           + $" rot={F(r.localEulerAngles.z)}");
             var comps = t.GetComponents<Component>();
             lines.Add($"{path} components={string.Join(",", comps.Select(c => c == null ? "null" : c.GetType().Name))}");
+            // Not in the active hierarchy: nothing on it is drawn, hit or laid out yet.
+            if (!t.gameObject.activeInHierarchy) return;
             foreach (var c in comps)
             {
                 if (c == null) continue;

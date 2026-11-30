@@ -7,6 +7,6 @@ namespace PromptUGUI.Controls.Internal
     /// </summary>
     internal interface IStateOffsetHost
     {
-        void EnsureOffsetHolder();
+        public void EnsureOffsetHolder();
     }
 }
