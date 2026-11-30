@@ -10,7 +10,7 @@ namespace PromptUGUI.Controls.Internal
     /// <para>Spacing and padding are handed in at every sync (<see cref="SetMetrics"/>): the list's layout group
     /// is rewritten on every ReSolve in attribute order, so the model never keeps its own idea of them.</para>
     /// </summary>
-    internal sealed class VirtualLayoutModel
+    internal sealed class VirtualLayoutModel : IVirtualGeometry
     {
         private enum State : byte
         {
