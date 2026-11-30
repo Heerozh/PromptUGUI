@@ -38,6 +38,13 @@ namespace PromptUGUI.Application
 
         public IReadOnlyCollection<string> Available => _themes.Keys;
 
+        /// <summary>
+        /// Bumped by every change to what the store holds — a theme registered, replaced or dropped, the base links
+        /// resolved again. Whatever was derived from the store (<c>UI.Theme.ResolveSpec</c>'s cache) is stale once it
+        /// moves.
+        /// </summary>
+        public int Version { get; private set; }
+
         /// <summary>Colour-only overload: a theme that declares no style packs.</summary>
         public void Register(string name, string baseName,
                              IReadOnlyDictionary<string, ColorSpec> colors, string src)
@@ -86,6 +93,7 @@ namespace PromptUGUI.Application
                 Src = src,
                 Block = block,
             };
+            Version++;
             return outcome;
         }
 
@@ -112,6 +120,7 @@ namespace PromptUGUI.Application
             foreach (var kv in _themes)
                 if (kv.Value.Src == src) toRemove.Add(kv.Key);
             foreach (var k in toRemove) _themes.Remove(k);
+            Version++;
             foreach (var b in blocks)
                 Register(b.name, b.baseName, b.colors, b.styles, src);
             ResolveBases();
@@ -119,6 +128,7 @@ namespace PromptUGUI.Application
 
         public void ResolveBases()
         {
+            Version++;
             foreach (var e in _themes.Values)
             {
                 if (string.IsNullOrEmpty(e.BaseName)) { e.ResolvedBase = null; continue; }
@@ -190,6 +200,10 @@ namespace PromptUGUI.Application
             return null;
         }
 
-        public void Clear() => _themes.Clear();
+        public void Clear()
+        {
+            _themes.Clear();
+            Version++;
+        }
     }
 }
