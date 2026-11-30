@@ -61,23 +61,27 @@ namespace PromptUGUI.Controls
         private int _itemCount;
         private int[] _remap = new int[16];
         private readonly List<IControl> _prevSlots = new();
-        // Retired rows wait here until their deferred Destroy. Inactive, and it carries a DISABLED
-        // VerticalLayoutGroup: Control.ApplyCommon asks the parent for a LayoutGroup (a disabled one
-        // counts), so a ReSolve that replays a row sitting here takes the layout-group branch — on the
-        // free-positioning branch a width="stretch" row root would throw.
+        // Retired rows wait here until their deferred Destroy. Inactive, and it carries a DISABLED layout
+        // group of Content's kind (a grid's for a grid): Control.ApplyCommon asks the parent for a LayoutGroup
+        // (a disabled one counts), so a ReSolve that replays a row sitting here takes the branch it takes in
+        // Content — on the free-positioning branch a width="stretch" row root would throw.
         private RectTransform _pool;
         private bool _disposed;
 
         // virtualize= (spec 2026-09-29 §4.1): asked for, and fixed, when the list is built
-        // (PreConfigureContent); granted unless the layout cannot be a single vertical column.
+        // (PreConfigureContent); granted unless the list runs horizontally. Whether a virtual list is a grid
+        // (columns ≥ 1, spec 2026-11-30-scrolllist-grid-virtualization) or one column is fixed at the same time.
         private bool _virtualAsked;
         private bool _virtual;
+        private bool _virtualGrid;
         private bool _reuseItems = true;
         private HashSet<string> _warnedCodes;
 
         // Virtual mode (§5). _slots[j] shows item _slotIndex[j]: contiguous after a sync, possibly not after
         // a push to an inactive list until it shows again.
         private readonly VirtualLayoutModel _model = new();
+        // A virtual grid's geometry (spec 2026-11-30 §5.1): exact, nothing measured.
+        private readonly VirtualGridModel _grid = new();
         private readonly List<int> _slotIndex = new();
         private readonly List<IControl> _parked = new();
         // Scratch for one sync / push, kept to avoid allocating per frame.
@@ -564,12 +568,14 @@ namespace PromptUGUI.Controls
                 _columns = Math.Max(0, n);
 
             // virtualize is decided here, once: it chooses Content's layout group before any child is built
-            // into it, and switching mode later would mean rebuilding the group and the window (VIR-D10).
+            // into it, and switching mode later would mean rebuilding the group and the window (VIR-D10). So is
+            // whether a virtual list is a grid or one column (spec 2026-11-30 §4.1, GRID-D5).
             _virtualAsked = bool.TryParse(virtualize, out var v) && v;
-            _virtual = _virtualAsked && _columns < 1 && _direction != "horizontal";
+            _virtual = _virtualAsked && _direction != "horizontal";
+            _virtualGrid = _virtual && _columns >= 1;
             if (_virtualAsked && !_virtual)
                 WarnOnce(PromptUGUI.Lint.ScrollListRules.VirtualLayoutCode,
-                    "virtualize needs a single vertical column; with columns / direction=\"horizontal\" the list is " +
+                    "virtualize needs a vertical list (one column or a grid); with direction=\"horizontal\" the list is " +
                     "not virtualized and lays out every row.");
             ApplyLayoutMode();
         }
@@ -578,7 +584,7 @@ namespace PromptUGUI.Controls
         {
             var wantGrid = IsGrid;
             var wantHorizontal = !wantGrid && _direction == "horizontal";
-            var wantType = _virtual ? typeof(WindowedVerticalLayoutGroup)
+            var wantType = _virtual ? (_virtualGrid ? typeof(WindowedGridLayoutGroup) : typeof(WindowedVerticalLayoutGroup))
                          : wantGrid ? typeof(GridLayoutGroup)
                          : wantHorizontal ? typeof(HorizontalLayoutGroup)
                          : typeof(VerticalLayoutGroup);
@@ -596,7 +602,8 @@ namespace PromptUGUI.Controls
                     UnityEngine.Object.DestroyImmediate(_layoutGroup);
                     _layoutGroup = null;
                 }
-                if (_virtual) _layoutGroup = _content.gameObject.AddComponent<WindowedVerticalLayoutGroup>();
+                if (_virtual && _virtualGrid) _layoutGroup = _content.gameObject.AddComponent<WindowedGridLayoutGroup>();
+                else if (_virtual) _layoutGroup = _content.gameObject.AddComponent<WindowedVerticalLayoutGroup>();
                 else if (wantGrid) _layoutGroup = _content.gameObject.AddComponent<GridLayoutGroup>();
                 else if (wantHorizontal) _layoutGroup = _content.gameObject.AddComponent<HorizontalLayoutGroup>();
                 else _layoutGroup = _content.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -822,14 +829,15 @@ namespace PromptUGUI.Controls
         private void WindowSync(bool userMoved)
         {
             var size = _viewport.rect.size;
-            if (size.x != _lastViewport.x)
+            // A grid's cells are cellSize whatever the width, and nothing in one is measured (spec 2026-11-30 §5.7).
+            if (!_virtualGrid && size.x != _lastViewport.x)
             {
                 // Narrower or wider: every text rewraps.
                 _model.InvalidateAll();
                 _remeasure = true;
             }
             var resized = size != _lastViewport;
-            if (!_remeasure && !_pending && RealizedRowsChanged()) _remeasure = true;
+            if (!_virtualGrid && !_remeasure && !_pending && RealizedRowsChanged()) _remeasure = true;
             if (_pending || _remeasure || userMoved || resized) Sync(_pendingBindAll, _pendingAnchor ?? CaptureAnchor());
         }
 
@@ -1108,9 +1116,10 @@ namespace PromptUGUI.Controls
         }
 
         /// <summary>
-        /// Only realize the rows near the viewport (spec 2026-09-29-scrolllist-virtualization). Fixed when the list
-        /// is built — it chooses Content's layout group — so a later change (a variant, a theme) is ignored with a
-        /// warning. A single vertical column only: with <c>columns</c> / <c>direction="horizontal"</c> it is not granted.
+        /// Only realize the rows near the viewport (spec 2026-09-29-scrolllist-virtualization) — the cells of the rows
+        /// near it, in a grid (spec 2026-11-30-scrolllist-grid-virtualization). Fixed when the list is built — it chooses
+        /// Content's layout group — so a later change (a variant, a theme) is ignored with a warning. A vertical list only:
+        /// with <c>direction="horizontal"</c> it is not granted.
         /// </summary>
         [UIAttr, Preserve]
         public bool Virtualize
@@ -1169,6 +1178,9 @@ namespace PromptUGUI.Controls
         /// <para>Spell <c>columns="0"</c> out when a variant has to LEAVE the grid — a variant that
         /// resolves to null is skipped rather than reverted (<c>ControlAttributeApplier</c> does
         /// <c>if (v == null) continue;</c>), so simply omitting the override would keep the grid.</para>
+        /// <para>On a virtual list the shape is fixed when it is built (spec 2026-11-30-scrolllist-grid-virtualization §5.7): a
+        /// virtual grid takes any new column count ≥ 1 (a variant with more columns in portrait) and ignores <c>0</c>; a virtual
+        /// single column ignores <c>≥ 1</c>. Both warn once (<c>PUI-SCROLL-VIRTUAL-LAYOUT</c>).</para>
         /// </summary>
         [UIAttr, Preserve]
         public int Columns
@@ -1176,10 +1188,13 @@ namespace PromptUGUI.Controls
             set
             {
                 var columns = Mathf.Max(0, value);
-                if (_virtual && columns >= 1)
+                if (_virtual && columns >= 1 != _virtualGrid)
                 {
-                    WarnOnce(PromptUGUI.Lint.ScrollListRules.VirtualLayoutCode,
-                        "columns is ignored on a virtual list — it stays one vertical column.");
+                    WarnOnce(PromptUGUI.Lint.ScrollListRules.VirtualLayoutCode, _virtualGrid
+                        ? "columns=\"0\" is ignored on a virtual grid — whether a virtual list is a grid or one column is " +
+                          "fixed when it is built; it stays a grid."
+                        : "columns is ignored on a virtual single-column list — whether a virtual list is a grid or one " +
+                          "column is fixed when it is built; it stays one column.");
                     return;
                 }
                 _columns = columns;
@@ -1304,6 +1319,12 @@ namespace PromptUGUI.Controls
             // gestures do not overlap: the session ends first, back at its origin (spec §5.7).
             _reorder?.Cancel();
             DragSession.BeforeStructureChange(_content);
+            // A virtual grid's pass may change its geometry (columns / cellSize / spacing per variant — a turn of the
+            // screen): pin what the user looks at NOW, before anything is laid out on the new grid — the canvas may lay
+            // the cells out at their new places before the list's next sync, and an anchor taken from there would
+            // follow the cells instead of the view (spec 2026-11-30 §5.4). The sync that follows consumes it.
+            if (_virtualGrid && Windowing && !_inSync && _pendingAnchor == null && GameObject.activeInHierarchy)
+                _pendingAnchor = CaptureAnchor();
         }
 
         internal override void OnAfterApply()
@@ -1336,8 +1357,13 @@ namespace PromptUGUI.Controls
             // measured here: mark them stale and let the next tick re-measure (§5.11).
             if (_virtual && _binding != null)
             {
-                _model.InvalidateAll();
-                _remeasure = _pending = true;
+                // A grid measures nothing: its sync reads the new metrics from the group (spec 2026-11-30 §5.7).
+                if (!_virtualGrid)
+                {
+                    _model.InvalidateAll();
+                    _remeasure = true;
+                }
+                _pending = true;
             }
             // The default bar may have just been appended after the frame —— 每轮 apply 后把 frame 钉回最顶。
             if (_frame != null) _frame.transform.SetAsLastSibling();
@@ -1529,6 +1555,14 @@ namespace PromptUGUI.Controls
 
         private WindowedVerticalLayoutGroup Windowed => _layoutGroup as WindowedVerticalLayoutGroup;
 
+        private WindowedGridLayoutGroup WindowedGrid => _layoutGroup as WindowedGridLayoutGroup;
+
+        /// <summary>
+        /// Where the window's geometry comes from: measured and estimated rows for one column, exact cells for a grid
+        /// (spec 2026-11-30-scrolllist-grid-virtualization §5.1). Anchoring and scrolling read it through this.
+        /// </summary>
+        private IVirtualGeometry Geometry => _virtualGrid ? _grid : _model;
+
         /// <summary>Distance from Content's top edge to the viewport's top edge.</summary>
         private float ScrollY => _content.anchoredPosition.y;
 
@@ -1563,7 +1597,8 @@ namespace PromptUGUI.Controls
             {
                 // First push (the static placeholders go) or a new template: nothing realized survives.
                 ClearSlots();
-                _model.Reset(count);
+                if (_virtualGrid) _grid.Reset(count);
+                else _model.Reset(count);
                 anchor = FirstPushAnchor();
             }
             else
@@ -1572,7 +1607,8 @@ namespace PromptUGUI.Controls
                 // (VIR-P4) — equal keys of a different kind of item must not drag the view to an unrelated row.
                 // The rows are still reused by key.
                 anchor = sameBinding ? _pendingAnchor ?? CaptureAnchor() : FirstPushAnchor();
-                _model.Remap(_remap, count);
+                if (_virtualGrid) _grid.Remap(count);
+                else _model.Remap(_remap, count);
                 RemapRealized(count);
                 anchor = RemapAnchor(anchor, count);
             }
@@ -1620,9 +1656,10 @@ namespace PromptUGUI.Controls
                 if (top + host.rect.height > s && top < s + view)
                     return new Anchor { Kind = AnchorKind.Item, Index = _slotIndex[j], Delta = top - s };
             }
-            if (_model.Count == 0) return Anchor.Keep;
-            var k = _model.IndexAt(s);
-            return new Anchor { Kind = AnchorKind.Item, Index = k, Delta = _model.OffsetOf(k) - s };
+            var geometry = Geometry;
+            if (geometry.Count == 0) return Anchor.Keep;
+            var k = geometry.IndexAt(s);
+            return new Anchor { Kind = AnchorKind.Item, Index = k, Delta = geometry.OffsetOf(k) - s };
         }
 
         // Distance from Content's top edge to a row's top edge, for a row the Content group has laid out.
@@ -1684,8 +1721,9 @@ namespace PromptUGUI.Controls
         /// </summary>
         private void Sync(bool bindAll, Anchor anchor)
         {
-            var group = Windowed;
-            if (group == null || _inSync) return;
+            var column = Windowed;
+            var grid = WindowedGrid;
+            if ((column == null && grid == null) || _inSync) return;
             var isPush = bindAll;
             var remeasure = _remeasure;
             _remeasure = false;
@@ -1703,62 +1741,14 @@ namespace PromptUGUI.Controls
                     _slotsTemplate = _itemTemplate;
                     bindAll = true;
                 }
-                // The group is rewritten on every ReSolve in attribute order: read it, never cache it (VIR-P9).
-                _model.SetMetrics(group.spacing, group.padding.top, group.padding.bottom);
                 var view = _viewport.rect.height;
-                if (_model.Count == 0)
-                {
-                    ParkAll();
-                    group.Leading = group.Trailing = 0f;
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-                }
-                else
-                {
-                    if (!_model.HasEstimate)
-                    {
-                        // Nothing measured yet: realize one row where the view will be; it sets the estimate.
-                        var seed = SeedIndex(anchor);
-                        Reconcile(seed, seed, bindAll: true);
-                        group.Leading = _model.ExtentBefore(seed);
-                        group.Trailing = _model.ExtentAfter(seed);
-                        LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-                        MeasureWindow();
-                    }
-                    var realizedFirst = _slotIndex.Count > 0 ? _slotIndex[0] : -1;
-                    var realizedLast = _slotIndex.Count > 0 ? _slotIndex[_slotIndex.Count - 1] : -1;
-                    var contiguous = realizedLast - realizedFirst + 1 == _slotIndex.Count;
-                    // Measuring changes the estimate, which moves the window: a few passes settle it. The rows'
-                    // own heights do not depend on Leading, so after the first pass only positions change.
-                    for (var pass = 0; pass < 4; pass++)
-                    {
-                        // Where the viewport will END UP, clamp included: a window cut around an unclamped target would
-                        // leave the rows between the clamped position and that target unrealized.
-                        var s = ResolveScroll(anchor, view, isPush);
-                        var margin = Mathf.Max(1f, _model.Estimate);
-                        _model.TryWindow(s - margin, s + view + margin, out var first, out var last);
-                        var leading = _model.ExtentBefore(first);
-                        var trailing = _model.ExtentAfter(last);
-                        var sameWindow = contiguous && first == realizedFirst && last == realizedLast;
-                        if (sameWindow && !bindAll && !remeasure
-                            && leading == group.Leading && trailing == group.Trailing) break;
-                        var realize = !sameWindow || bindAll;
-                        if (realize) Reconcile(first, last, bindAll);
-                        group.Leading = leading;
-                        group.Trailing = trailing;
-                        LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-                        if (realize || remeasure) MeasureWindow();
-                        realizedFirst = first;
-                        realizedLast = last;
-                        contiguous = true;
-                        bindAll = false;
-                        remeasure = false;
-                    }
-                }
+                if (grid != null) SyncGridWindow(grid, anchor, view, bindAll, isPush);
+                else SyncColumnWindow(column, anchor, view, bindAll, remeasure, isPush);
                 ApplyAnchor(anchor, view, isPush);
                 _pending = _pendingBindAll = false;
                 _pendingAnchor = null;
                 _lastViewport = _viewport.rect.size;
-                _lastEndScroll = Mathf.Max(0f, _model.Total - view);
+                _lastEndScroll = Mathf.Max(0f, Geometry.Total - view);
                 PublishHug();
             }
             catch
@@ -1783,6 +1773,114 @@ namespace PromptUGUI.Controls
             }
             RunQueued();
             PublishAtEnd();
+        }
+
+        /// <summary>
+        /// One column (spec 2026-09-29 §5.6): rows are measured as they appear and estimated before, so the window settles
+        /// over a few passes — each measurement can move the estimate and with it the window.
+        /// </summary>
+        private void SyncColumnWindow(WindowedVerticalLayoutGroup group, Anchor anchor, float view, bool bindAll,
+                                      bool remeasure, bool isPush)
+        {
+            // The group is rewritten on every ReSolve in attribute order: read it, never cache it (VIR-P9).
+            _model.SetMetrics(group.spacing, group.padding.top, group.padding.bottom);
+            if (_model.Count == 0)
+            {
+                ParkAll();
+                group.Leading = group.Trailing = 0f;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                return;
+            }
+            if (!_model.HasEstimate)
+            {
+                // Nothing measured yet: realize one row where the view will be; it sets the estimate.
+                var seed = SeedIndex(anchor);
+                Reconcile(seed, seed, bindAll: true);
+                group.Leading = _model.ExtentBefore(seed);
+                group.Trailing = _model.ExtentAfter(seed);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                MeasureWindow();
+            }
+            var realizedFirst = _slotIndex.Count > 0 ? _slotIndex[0] : -1;
+            var realizedLast = _slotIndex.Count > 0 ? _slotIndex[_slotIndex.Count - 1] : -1;
+            var contiguous = realizedLast - realizedFirst + 1 == _slotIndex.Count;
+            // Measuring changes the estimate, which moves the window: a few passes settle it. The rows'
+            // own heights do not depend on Leading, so after the first pass only positions change.
+            for (var pass = 0; pass < 4; pass++)
+            {
+                // Where the viewport will END UP, clamp included: a window cut around an unclamped target would
+                // leave the rows between the clamped position and that target unrealized.
+                var s = ResolveScroll(anchor, view, isPush);
+                var margin = Mathf.Max(1f, _model.Estimate);
+                _model.TryWindow(s - margin, s + view + margin, out var first, out var last);
+                var leading = _model.ExtentBefore(first);
+                var trailing = _model.ExtentAfter(last);
+                var sameWindow = contiguous && first == realizedFirst && last == realizedLast;
+                if (sameWindow && !bindAll && !remeasure
+                    && leading == group.Leading && trailing == group.Trailing) break;
+                var realize = !sameWindow || bindAll;
+                if (realize) Reconcile(first, last, bindAll);
+                group.Leading = leading;
+                group.Trailing = trailing;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                if (realize || remeasure) MeasureWindow();
+                realizedFirst = first;
+                realizedLast = last;
+                contiguous = true;
+                bindAll = false;
+                remeasure = false;
+            }
+        }
+
+        /// <summary>
+        /// A grid (spec 2026-11-30-scrolllist-grid-virtualization §5): every cell is cellSize, so the geometry is exact and
+        /// one pass settles the window — cut by whole rows around where the viewport will end up, then handed to the
+        /// group as (first item, item count); the group places each cell at its item's cell.
+        /// </summary>
+        private void SyncGridWindow(WindowedGridLayoutGroup group, Anchor anchor, float view, bool bindAll, bool isPush)
+        {
+            // Read from the live group every time, as for one column (VIR-P9): a variant may have changed any of it.
+            _grid.SetMetrics(group.constraintCount, group.cellSize.y, group.spacing.y, group.padding.top, group.padding.bottom);
+            if (_grid.Count == 0)
+            {
+                ParkAll();
+                group.SetWindow(0, 0);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                return;
+            }
+            var s = ResolveScroll(anchor, view, isPush);
+            var margin = Mathf.Max(1f, _grid.Pitch);
+            _grid.TryWindow(s - margin, s + view + margin, out var first, out var last);
+            var realizedFirst = _slotIndex.Count > 0 ? _slotIndex[0] : -1;
+            var realizedLast = _slotIndex.Count > 0 ? _slotIndex[_slotIndex.Count - 1] : -1;
+            var contiguous = realizedLast - realizedFirst + 1 == _slotIndex.Count;
+            var sameWindow = contiguous && first == realizedFirst && last == realizedLast;
+            if (sameWindow && !bindAll && group.Windowing && group.FirstIndex == first && group.ItemCount == _grid.Count)
+                return;   // scrolled within the rows already realized: nothing to lay out
+            if (!sameWindow || bindAll)
+            {
+                Reconcile(first, last, bindAll);
+                WarnHiddenCells();
+            }
+            group.SetWindow(first, _grid.Count);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+        }
+
+        /// <summary>
+        /// A grid keeps a hidden cell's place (the cells after it do not move up, spec 2026-11-30 §5.3, GRID-D4) — which is not
+        /// what a bind callback hiding rows to filter them expects. Said once, like the single column's collapsed row.
+        /// </summary>
+        private void WarnHiddenCells()
+        {
+            foreach (var row in _slots)
+            {
+                var host = HostOf(row);
+                if (host == null || !IsCollapsedRow(host)) continue;
+                WarnOnce("hidden-row",
+                    "a cell hidden by its bind callback (Hidden = true or flow=\"false\") leaves its cell empty in a virtual " +
+                    "grid — the cells after it do not move up. Filter the items instead of hiding cells.");
+                return;
+            }
         }
 
         /// <summary>
@@ -1828,15 +1926,16 @@ namespace PromptUGUI.Controls
 
         private float TargetScroll(Anchor anchor, float view)
         {
+            var geometry = Geometry;
             switch (anchor.Kind)
             {
                 case AnchorKind.Start: return 0f;
                 // Delta keeps an elastic pull past the end as it was (0 when resting on the end).
-                case AnchorKind.End: return Mathf.Max(0f, _model.Total - view) + anchor.Delta;
+                case AnchorKind.End: return Mathf.Max(0f, geometry.Total - view) + anchor.Delta;
                 case AnchorKind.Item:
                     // An empty list has no item to anchor on (a ScrollToIndex queued behind a push that emptied it).
-                    if (_model.Count == 0) return 0f;
-                    return _model.OffsetOf(Mathf.Clamp(anchor.Index, 0, _model.Count - 1)) - anchor.Delta;
+                    if (geometry.Count == 0) return 0f;
+                    return geometry.OffsetOf(Mathf.Clamp(anchor.Index, 0, geometry.Count - 1)) - anchor.Delta;
                 default: return ScrollY;
             }
         }
@@ -1850,7 +1949,7 @@ namespace PromptUGUI.Controls
         {
             var target = TargetScroll(anchor, view);
             if (anchor.Snap || (isPush && !_scroll.IsDragging && _scroll.velocity == Vector2.zero))
-                target = Mathf.Clamp(target, 0f, Mathf.Max(0f, _model.Total - view));
+                target = Mathf.Clamp(target, 0f, Mathf.Max(0f, Geometry.Total - view));
             return target;
         }
 
@@ -1914,6 +2013,7 @@ namespace PromptUGUI.Controls
             {
                 try
                 {
+                    if (_virtualGrid) FitCell(HostOf(_slots[j]));
                     BindRow(_slots[j], _slotIndex[j]);
                 }
                 catch (Exception e)
@@ -2001,11 +2101,30 @@ namespace PromptUGUI.Controls
 
         private static RectTransform HostOf(IControl row) => row is Control c ? c.LayoutHost : row.RectTransform;
 
+        /// <summary>
+        /// A grid cell about to be bound is given its cell size now (spec 2026-11-30 §5.6, GRID-D6): the grid group only sizes
+        /// it at the next canvas layout, and a bind callback that measures the cell — to pick an image resolution — would see
+        /// uGUI's default 100×100 instead. A cell already that size (handed over from another item) is left alone.
+        /// </summary>
+        private void FitCell(RectTransform host)
+        {
+            if (host == null || _layoutGroup is not GridLayoutGroup grid) return;
+            var cell = grid.cellSize;
+            var size = host.rect.size;
+            if (Mathf.Abs(size.x - cell.x) > 0.01f) host.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, cell.x);
+            if (Mathf.Abs(size.y - cell.y) > 0.01f) host.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, cell.y);
+        }
+
         private RectTransform EnsurePool()
         {
             if (_pool != null) return _pool;
             _pool = ProceduralBuilders.AddChild(RectTransform, "Pool");
-            _pool.gameObject.AddComponent<VerticalLayoutGroup>().enabled = false;
+            // The disabled group is of Content's kind: a ReSolve replaying a parked row takes the branch it takes in
+            // Content — a grid cell the grid one (no LayoutElement, no fitter; spec 2026-11-30 §5.5).
+            LayoutGroup disabled = IsGrid
+                ? _pool.gameObject.AddComponent<GridLayoutGroup>()
+                : _pool.gameObject.AddComponent<VerticalLayoutGroup>();
+            disabled.enabled = false;
             _pool.gameObject.SetActive(false);
             return _pool;
         }

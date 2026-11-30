@@ -282,6 +282,80 @@ namespace PromptUGUI.Tests.PlayMode.Controls
             Assert.Greater(checkedFrames, 5, "the fling travelled through the list");
         }
 
+        // ───── a virtual grid in Play mode (spec 2026-11-30-scrolllist-grid-virtualization §8) ─────
+
+        // 4 columns of 60x40, spacing 4, padding 4: row r spans [4 + 44r, 44 + 44r).
+        private static ScrollList OpenGrid()
+        {
+            var xml = "<?xml version='1.0' encoding='utf-8'?>\n<PromptUGUI version='1'>"
+                    + "<Template name='Cell'><Frame><Text id='label'>x</Text></Frame></Template>"
+                    + "<Screen name='S'><Frame id='box' anchor='top-left' width='400' height='600'>"
+                    + "<ScrollList id='sl' width='270' height='200' itemTemplate='Cell' virtualize='true' columns='4'"
+                    + " cellSize='60x40' spacing='4' padding='4'/>"
+                    + "</Frame></Screen></PromptUGUI>";
+            UI.LoadDocument("t", xml);
+            return UI.Open("S").Get<ScrollList>("sl");
+        }
+
+        [UnityTest]
+        public IEnumerator Fling_through_a_1000_item_grid_never_shows_a_gap()
+        {
+            var list = OpenGrid();
+            Feed(list, keyed: false).OnNext(Items(1000));
+            yield return null;
+
+            ScrollOf(list).velocity = new Vector2(0f, 8000f);
+            var checkedFrames = 0;
+            for (var frame = 0; frame < 60; frame++)
+            {
+                yield return null;
+                if (S(list) <= 0f || S(list) >= End(list)) continue;   // the elastic ends
+                checkedFrames++;
+                AssertWindowCovers(list, $"frame {frame}");
+            }
+            Assert.Greater(checkedFrames, 5, "the fling travelled through the grid");
+        }
+
+        [UnityTest]
+        public IEnumerator A_push_during_a_drag_keeps_the_grid_item_under_the_finger()
+        {
+            var list = OpenGrid();
+            var feed = Feed(list, keyed: true);
+            feed.OnNext(Items(1000));
+            yield return null;
+            var content = ContentOf(list);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 4f + 44f * 120f);
+            yield return null;
+
+            var scroll = ScrollOf(list);
+            var e = PressAtViewportCentre(list);
+            scroll.OnInitializePotentialDrag(e);
+            scroll.OnBeginDrag(e);
+            for (var i = 0; i < 10; i++)
+            {
+                scroll.OnDrag(e);   // the finger rests
+                yield return null;
+            }
+            var (label, delta) = FirstVisible(list);
+
+            // Ten items trimmed off the front while the finger is down: every item after them reflows by two cells.
+            feed.OnNext(Items(1000, from: 10));
+            yield return null;
+            scroll.OnDrag(e);   // the finger still has not moved
+            yield return null;
+
+            var cell = RowShowing(list, label);
+            Assert.IsNotNull(cell);
+            Assert.AreEqual(delta, TopOf(cell) - S(list), 0.5f, "the item under the finger kept its height");
+            for (var i = 0; i < 5; i++)
+            {
+                scroll.OnDrag(e);
+                yield return null;
+            }
+            scroll.OnEndDrag(e);
+            Assert.Less(Mathf.Abs(scroll.velocity.y), 300f, "the list's correction did not turn into a fling");
+        }
+
         [UnityTest]
         public IEnumerator A_push_during_a_drag_keeps_the_row_under_the_finger()
         {
