@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LitMotion;
 using PromptUGUI.Application;
 using R3;
@@ -8,21 +9,23 @@ using UnityEngine.UI;
 namespace PromptUGUI.Controls.Internal
 {
     /// <summary>
-    /// Drives a single <see cref="Graphic"/> from the owning <see cref="IStateSource"/>'s
-    /// <see cref="InteractState"/> stream, on two layers that never mix:
+    /// Drives a state-source control's graphics from its <see cref="IStateSource"/>'s
+    /// <see cref="InteractState"/> stream, on two layers that never mix. It lives on the control's
+    /// <c>targetGraphic</c>:
     /// <list type="bullet">
     /// <item>the <b>fill</b> — <c>absolute ?? selectionBase</c>, where <c>selectionBase</c> is the
     /// selected base (Tab/Toggle <c>selectedColor</c>) while the source is selected, else the base
-    /// colour. Only the control's <c>targetGraphic</c> has one; it is <see cref="Graphic.color"/> on
-    /// an Image and the panel's fill on a procedural surface.</item>
-    /// <item>the <b>multiplier</b> — <c>modulate ?? white</c>, on the graphic's
-    /// <see cref="CanvasTint">CanvasRenderer colour</see>. Every reactor has one: the targetGraphic and
-    /// each fan-out descendant.</item>
+    /// colour. Only the targetGraphic has one; it is <see cref="Graphic.color"/> on an Image and the
+    /// panel's fill on a procedural surface.</item>
+    /// <item>the <b>multiplier</b> — <c>modulate ?? white</c>, on the
+    /// <see cref="CanvasTint">CanvasRenderer colour</see> of the targetGraphic and of every graphic in
+    /// the control's fan-out (its descendants, as <see cref="StateTintInstaller"/> finds them): one
+    /// subscription and one fade drive them all (spec 2026-11-30 screen-open-cost §3.4).</item>
     /// </list>
     /// What reaches the screen is the product, which the batcher forms.
     /// </summary>
     /// <remarks>
-    /// <para>A fan-out reactor never writes <see cref="Graphic.color"/>: that colour belongs to whoever
+    /// <para>The fan-out never has its <see cref="Graphic.color"/> written: that colour belongs to whoever
     /// set it — the descendant's own <c>color=</c>, a Variant, a theme, or code — and keeping a copy of
     /// it here (multiplied, written back on every state change) is how a hover used to undo all of
     /// them.</para>
@@ -54,11 +57,11 @@ namespace PromptUGUI.Controls.Internal
         private Graphic _graphic;
         private ProceduralPanel _panel;     // non-null ⇒ the target draws procedurally
         private bool _baseCaptured;
-        private int _bornFrame = int.MinValue;
+        private int _bornFrame = BornFrame.NotYet;
         private ColorSpec _baseColor = ColorSpec.Solid(Color.white);
         private ColorSpec? _selectedBase;   // base while the source is selected (Tab/Toggle isOn); null ⇒ none
         private bool _selected;             // pushed by the owning control via SetSelected
-        private bool _ownsFill = true;      // false ⇒ fan-out reactor on a descendant: multiplier only
+        private readonly List<Graphic> _fanOut = new();   // the control's other graphics: the multiplier only
 
         private StateColorSet _absolutes;   // per-state ABSOLUTE base override (targetGraphic only)
         private StateColorSet _modulates;   // per-state relative MULTIPLIER (null entry = white identity)
@@ -92,16 +95,14 @@ namespace PromptUGUI.Controls.Internal
         /// current <c>color=</c> as <paramref name="authoredBase"/> and the base follows it; pass
         /// null and the first peek stands.
         /// </summary>
-        /// <param name="ownsFill">
-        /// True for the control's <c>targetGraphic</c>, whose base / absolutes / selected base ARE its
-        /// fill. False for a fan-out reactor on a descendant: that graphic's colour belongs to its own
-        /// control and is never written here — only the multiplier lands on it.
+        /// <param name="fanOut">
+        /// The control's other graphics this pass, which take the multiplier and nothing else: their colour
+        /// belongs to their own controls. Null or empty ⇒ none.
         /// </param>
         public void Configure(StateColorSet absolutes, StateColorSet modulates, float fade,
             ColorSpec? selectedBase = null, bool selected = false, ColorSpec? authoredBase = null,
-            bool ownsFill = true)
+            IReadOnlyList<Graphic> fanOut = null)
         {
-            _ownsFill = ownsFill;
             // The declaration wins over the pixels. Marking it captured also skips the fallback peek.
             if (authoredBase.HasValue)
             {
@@ -121,6 +122,8 @@ namespace PromptUGUI.Controls.Internal
             _selected = selected;
 
             var firstInit = _graphic == null;
+            // Before EnsureInit, for the same reason: its subscription replays the current state onto the set.
+            SetFanOut(fanOut);
             EnsureInit();
             // Re-attach after a Detach: EnsureInit returns early once _graphic is known, so the
             // subscription it normally makes would never be remade.
@@ -170,6 +173,42 @@ namespace PromptUGUI.Controls.Internal
             _sub = null;
             _source = null;
             if (_graphic != null) CanvasTint.Set(_graphic, Color.white);
+            foreach (var g in _fanOut)
+                if (g != null) CanvasTint.Set(g, Color.white);
+            _fanOut.Clear();
+        }
+
+        /// <summary>
+        /// Takes the fan-out the installer found this pass. A graphic that left it — pruned, taken over by
+        /// another Selectable, its control's look changed — goes back to white, since nothing else would
+        /// ever clear it; one that joined takes the multiplier the rest already show, so the whole set moves
+        /// together from here.
+        /// </summary>
+        private void SetFanOut(IReadOnlyList<Graphic> graphics)
+        {
+            for (var i = _fanOut.Count - 1; i >= 0; i--)
+            {
+                var g = _fanOut[i];
+                if (g != null && Contains(graphics, g)) continue;
+                if (g != null) CanvasTint.Set(g, Color.white);
+                _fanOut.RemoveAt(i);
+            }
+            if (graphics == null) return;
+            var now = _graphic != null ? CanvasTint.Get(_graphic) : Color.white;
+            foreach (var g in graphics)
+            {
+                if (g == null || _fanOut.Contains(g)) continue;
+                _fanOut.Add(g);
+                CanvasTint.Set(g, now);
+            }
+        }
+
+        private static bool Contains(IReadOnlyList<Graphic> graphics, Graphic g)
+        {
+            if (graphics == null) return false;
+            for (var i = 0; i < graphics.Count; i++)
+                if (ReferenceEquals(graphics[i], g)) return true;
+            return false;
         }
 
         /// <summary>
@@ -220,10 +259,9 @@ namespace PromptUGUI.Controls.Internal
 
         private void PaintFill(InteractState state, bool instant)
         {
-            if (!_ownsFill) return;
             // The fallback base is taken the first time this reactor paints a fill, not when it is
-            // installed: a graphic can start out as a fan-out descendant and be promoted to target
-            // later (a procedural panel taking over), and only now is its fill the control's.
+            // installed: a reactor stood down and brought back (a procedural panel handing the target
+            // back and taking it again) paints a fill only from here.
             if (!_baseCaptured)
             {
                 _baseColor = ColorApplier.Peek(_graphic);
@@ -271,22 +309,26 @@ namespace PromptUGUI.Controls.Internal
             if (_tintMotion.IsActive()) _tintMotion.TryCancel();
 
             var current = CanvasTint.Get(_graphic);
-            if (current == target)
+            // Written even when already there: a TMP sub-mesh made since the last write may not have it yet.
+            if (current == target || instant || CrossesTransparency(current, target))
             {
-                // Still written: a TMP sub-mesh made since the last write may not have it yet.
-                CanvasTint.Set(_graphic, target);
-                return;
-            }
-            if (instant || CrossesTransparency(current, target))
-            {
-                CanvasTint.Set(_graphic, target);
+                WriteTint(target);
                 return;
             }
 
-            // Same destroyed-target guard as the fill above.
+            // Same destroyed-target guard as the fill above, for the reactor; WriteTint guards each graphic.
             _tintMotion = LMotion.Create(current, target, _fade)
                 .WithScheduler(Clock)
-                .Bind(_graphic, static (c, g) => { if (g) CanvasTint.Set(g, c); });
+                .Bind(this, static (c, r) => { if (r) r.WriteTint(c); });
+        }
+
+        // The multiplier on the base graphic and the whole fan-out. A fan-out graphic destroyed under us (a row
+        // rebuilt) is skipped; the next install drops it.
+        private void WriteTint(Color c)
+        {
+            if (_graphic) CanvasTint.Set(_graphic, c);
+            for (var i = 0; i < _fanOut.Count; i++)
+                if (_fanOut[i]) CanvasTint.Set(_fanOut[i], c);
         }
 
         private void OnDestroy()

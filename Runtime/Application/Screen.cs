@@ -130,6 +130,17 @@ namespace PromptUGUI.Application
         // Drained right after ApplyScales.
         private List<Action> _deferredOpenActions;
 
+        // Work that measures laid-out content, waiting for this Screen's activation while it is being opened:
+        // non-null from the start of Open until the root is activated. See WhenLive.
+        private List<Action> _untilLive;
+
+        /// <summary>
+        /// Test hook: true opens a Screen the way it was opened before 2026-11-30 — activated first, attributes applied
+        /// on the active tree. Only <c>ScreenOpenParityTests</c> sets it, to compare the two orders; reset by
+        /// <c>UI.ResetForTests</c>.
+        /// </summary>
+        internal static bool ApplyOnActiveTreeForTests;
+
         // Motions scheduled by an <Animation on="open"> while the apply pass above is still
         // running. LitMotion charges a motion's first tick with the whole of the frame it was
         // scheduled in (MotionUpdateJob: Scheduled → time += deltaTime) — for an entrance that
@@ -258,9 +269,9 @@ namespace PromptUGUI.Application
 
             // deferApply: the InstantiateInto recursion attaches every control but does
             // NOT apply attributes yet — nodes are collected into result.ApplyOrder
-            // (DFS post-order). Attribute application is deferred until after the
-            // SetActive(true) below, because ApplyCommon → GetNativeSize measures TMP
-            // text and TMP must be Awake (the GameObject active) to measure.
+            // (DFS post-order) and applied in one pass below, once the Add blocks of the
+            // active Variants exist too, still before the SetActive(true).
+            _untilLive = new List<Action>();
             var result = _instantiator.InstantiateInto(root, Def, deferApply: true);
             foreach (var kv in result.Controls) _byId[kv.Key] = kv.Value;
             foreach (var kv in result.NodeToControl) _nodeMap[kv.Key] = kv.Value;
@@ -269,18 +280,27 @@ namespace PromptUGUI.Application
                 if (Variants.IsActive(block.When))
                     ActivateAddBlock(block, result.ApplyOrder);
             }
-            // Single batched activation: fires every component's OnEnable — crucially
-            // UnityEngine.UI.Selectable.OnEnable — in one pass now that the whole tree
-            // (incl. Add blocks above) is built. See the SetActive(false) note above.
-            root.SetActive(true);
-            // Attributes applied last, on the now-Awake/active components, in the same
-            // DFS post-order the recursion would have used inline. Open the deferral window
-            // first: any bound-page hide a TabBar triggers mid-pass is queued, not run, so
-            // every control measures its content while still active.
+            if (ApplyOnActiveTreeForTests) root.SetActive(true);
+            // Attributes applied in the same DFS post-order the recursion would have used inline — while the tree
+            // is still inactive (spec 2026-11-30 screen-open-cost §3.1): nothing marks layout dirty or reacts to a
+            // write until the whole Screen is applied. TmpPrimer lets an un-Awake'd TMP measure correctly, which
+            // is what used to need the activation first. Open the deferral window first: any bound-page hide a
+            // TabBar triggers mid-pass is queued, not run, so every control is measured before it is hidden.
             _deferredOpenActions = new List<Action>();
             foreach (var node in result.ApplyOrder)
                 ControlAttributeApplier.Apply(node, _nodeMap[node],
                                               _registry.Resolve(node.Tag), Variants);
+            // Single batched activation: fires every component's OnEnable — crucially
+            // UnityEngine.UI.Selectable.OnEnable — in one pass now that the whole tree
+            // (incl. Add blocks above) is built and applied. See the SetActive(false) note above.
+            // Inside the open window, so a trigger replaying its state on enable establishes the
+            // initial state instead of animating to it.
+            if (!ApplyOnActiveTreeForTests) root.SetActive(true);
+            // What had to measure the laid-out tree (see WhenLive) runs now — before the scales and the deferred
+            // hides, which is when the apply pass measured while it still ran on the active tree.
+            var untilLive = _untilLive;
+            _untilLive = null;
+            foreach (var action in untilLive) action();
             // scale must run after _nodeMap is populated and attributes have been applied
             // (so it doesn't fight ApplyCommon writes).
             RecomputeFactorScale();
@@ -303,6 +323,32 @@ namespace PromptUGUI.Application
             _variantSub = Variants.Changed.Subscribe(_ => ReSolve());
             _themeHandler = _ => ReSolve();
             UI.Theme.Changed += _themeHandler;
+        }
+
+        /// <summary>
+        /// Runs <paramref name="action"/> once <paramref name="control"/> is in a live (active) tree: work that
+        /// measures laid-out content gets zero from an inactive one. A Screen being opened applies its attributes
+        /// before it is activated, and a runtime subtree before it is attached live (spec 2026-11-30
+        /// screen-open-cost §3.1); the work waits for that — still inside the open window and before the deferred
+        /// initial hides. With neither coming (a tree that is simply hidden), it runs now.
+        /// </summary>
+        internal static void WhenLive(Controls.Control control, Action action)
+        {
+            var go = control.GameObject;
+            if (go == null || go.activeInHierarchy)
+            {
+                action();
+                return;
+            }
+            if (ScreenInstantiator.IsBuilding)
+            {
+                // The subtree goes live when its build ends — unless it is itself inside a Screen still opening.
+                ScreenInstantiator.DeferAfterBuild(() => WhenLive(control, action));
+                return;
+            }
+            var owner = UI.OwnerScreenOf(control);
+            if (owner != null && owner._untilLive != null) owner._untilLive.Add(action);
+            else action();
         }
 
         // Run <paramref name="action"/> after Open()'s measuring pass, or immediately if no

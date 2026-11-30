@@ -245,11 +245,19 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         // ── Open-time deferral ────────────────────────────────────────────────────────────
 
-        /// <summary>Records whether its GameObject was active in the hierarchy when it was applied.</summary>
+        /// <summary>Records whether everything between it and its Screen's root was switched on when it was applied.</summary>
         private sealed class Probe : Control
         {
             public static bool? ActiveAtApply;
-            internal override void OnAfterApply() { ActiveAtApply ??= GameObject.activeInHierarchy; }
+
+            internal override void OnAfterApply()
+            {
+                if (ActiveAtApply != null) return;
+                var root = UI.OwnerScreenOf(this).RootGameObject.transform;
+                var shown = true;
+                for (var t = GameObject.transform; t != null && t != root; t = t.parent) shown &= t.gameObject.activeSelf;
+                ActiveAtApply = shown;
+            }
         }
 
         [Test]
@@ -257,9 +265,9 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             // An Add block into a non-selected page is applied AFTER the <Pages> (Add nodes are
             // appended to the apply order). Had the container deactivated the page in its own apply,
-            // the block's controls would measure their content on an inactive GameObject — the same
-            // hazard Tab.bind defers around. The page must still be active while they apply, and
-            // deactivated once Open is done.
+            // what the block's controls measure once the Screen goes live would find it hidden — the
+            // same hazard Tab.bind defers around. The page must still be switched on while they apply
+            // (the Screen itself is activated only once it is applied), and off once Open is done.
             Probe.ActiveAtApply = null;
             UI.Registry.Register<Probe>("Probe", null);
             UI.Variants.Set("x", true);
@@ -267,7 +275,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
                 "<Pages id='p' selected='a'><Frame id='a'/><Frame id='b'/></Pages>" +
                 "<Variant when='x'><Add into='#b'><Probe id='probe'/></Add></Variant>");
 
-            Assert.AreEqual(true, Probe.ActiveAtApply, "page b was still active while the Add block applied");
+            Assert.AreEqual(true, Probe.ActiveAtApply, "page b was still switched on while the Add block applied");
             Assert.IsFalse(Shown(s, "b"), "…and is deactivated once Open has finished");
             Assert.IsFalse(s.Get("probe").GameObject.activeInHierarchy);
         }

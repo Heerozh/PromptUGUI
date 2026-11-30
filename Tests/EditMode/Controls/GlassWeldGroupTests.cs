@@ -166,6 +166,28 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
+        public void A_group_built_at_runtime_packs_its_members_at_once()
+        {
+            // A runtime subtree is applied before it goes live; the group must not take that for "no members".
+            UI.UnloadAll();
+            UI.LoadDocument("t", @"<?xml version='1.0' encoding='utf-8'?>
+<PromptUGUI version='1'>
+  <Template name='Pane'>
+    <Frame weld='10' frost='0.8' anchor='top-left' width='200' height='100'>
+      <Frame glass='true' anchor='top-left' width='100' height='40' depth='6'/>
+      <Frame glass='true' anchor='bottom-right' width='60' height='30' depth='2'/>
+    </Frame>
+  </Template>
+  <Screen name='S'><Frame id='host' anchor='stretch'/></Screen>
+</PromptUGUI>");
+            var s = UI.Open("S");
+            var pane = s.Instantiate("Pane", s.Get("host"));
+
+            var group = pane.GameObject.GetComponentInChildren<GlassGroupPanel>(true);
+            Assert.AreEqual(2, group.MaterialForTests.GetInt("_WeldCount"));
+        }
+
+        [Test]
         public void GroupParams_ComeFromTheContainer()
         {
             var mat = GroupOf(Open(TwoBlocks), "g").MaterialForTests;

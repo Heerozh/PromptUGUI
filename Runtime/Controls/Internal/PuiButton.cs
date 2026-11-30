@@ -14,7 +14,7 @@ namespace PromptUGUI.Controls.Internal
     internal sealed class PuiButton : Button, IStateSource
     {
         private readonly StateBroadcaster _broadcaster = new();
-        private int _bornFrame = int.MinValue;
+        private int _bornFrame = BornFrame.NotYet;
 
         public Observable<InteractState> OnState => _broadcaster.OnState;
         public InteractState Current => _broadcaster.Current;

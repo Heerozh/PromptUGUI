@@ -11,8 +11,8 @@ namespace PromptUGUI.Tests.EditMode.Application
     /// <summary>
     /// A runtime subtree — an itemTemplate row, <c>Screen.Instantiate</c> — is built and has its attributes applied
     /// while its root is inactive, and is activated once when it is complete (spec 2026-11-30
-    /// template-instance-build-cost §3.1). The caller gets it back active, unless the root declared itself hidden; a
-    /// Screen being opened keeps applying its attributes on the active tree.
+    /// template-instance-build-cost §3.1). The caller gets it back active, unless the root declared itself hidden. (A
+    /// Screen being opened does the same since spec 2026-11-30 screen-open-cost: ScreenOpenAppliesInactiveTests.)
     /// </summary>
     public class RuntimeSubtreeBuiltInactiveTests
     {
@@ -84,16 +84,6 @@ namespace PromptUGUI.Tests.EditMode.Application
             Assert.AreEqual(false, p.AtAttach);
             Assert.AreEqual(false, p.AtAfterApply);
             Assert.IsTrue(p.GameObject.activeSelf);
-        }
-
-        [Test]
-        public void A_screen_being_opened_still_applies_on_the_active_tree()
-        {
-            var s = Open("", "<ActiveProbe id='p' mark='x'/>");
-            var p = Probe(s.Get("p"));
-
-            Assert.AreEqual(true, p.InSetter);
-            Assert.AreEqual(true, p.AtAfterApply);
         }
 
         [Test]

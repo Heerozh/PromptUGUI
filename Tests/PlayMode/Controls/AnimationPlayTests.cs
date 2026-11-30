@@ -194,6 +194,31 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         }
 
         [UnityTest]
+        public IEnumerator CharColor_in_a_runtime_subtree_reaches_to_color()
+        {
+            // The row is applied before it is activated; its open fire has to see the generated glyphs.
+            UI.LoadDocument("t", "<?xml version='1.0' encoding='utf-8'?><PromptUGUI version='1'>" +
+                "<Template name='Row'><Animation id='a' char-color='#ffffff:#ff0000' duration='0.1s'>" +
+                "<Text id='label'>ABC</Text></Animation></Template>" +
+                "<Screen name='S'><Frame id='host' anchor='stretch'/></Screen></PromptUGUI>");
+            var screen = UI.Open("S");
+            var row = screen.Instantiate("Row", screen.Get("host"));
+            var tmp = row.GameObject.GetComponentInChildren<TMPro.TMP_Text>();
+            yield return new WaitForSeconds(0.2f);
+
+            Assert.AreEqual(3, tmp.textInfo.characterCount);
+            for (int i = 0; i < 3; i++)
+            {
+                var c = tmp.textInfo.characterInfo[i];
+                if (!c.isVisible) continue;
+                var color = tmp.textInfo.meshInfo[c.materialReferenceIndex].colors32[c.vertexIndex];
+                Assert.AreEqual(255, color.r);
+                Assert.AreEqual(0, color.g);
+                Assert.AreEqual(0, color.b);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator CharColor_zero_stagger_all_chars_reach_to_color()
         {
             UI.LoadDocument("t", $"{Header}" +

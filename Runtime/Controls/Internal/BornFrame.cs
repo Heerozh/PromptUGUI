@@ -24,10 +24,17 @@ namespace PromptUGUI.Controls.Internal
     /// </remarks>
     internal static class BornFrame
     {
+        /// <summary>A birth frame not captured yet: the control has not been enabled.</summary>
+        internal const int NotYet = int.MinValue;
+
         /// <summary>Records the current frame as a control's birth frame (call from OnEnable / first init).</summary>
         internal static int Capture() => UnityEngine.Time.frameCount;
 
-        /// <summary>True while we are still in the frame a control was born in (its first, not-yet-rendered frame).</summary>
-        internal static bool IsCurrent(int bornFrame) => UnityEngine.Time.frameCount == bornFrame;
+        /// <summary>
+        /// True while we are still in the frame a control was born in (its first, not-yet-rendered frame) — and
+        /// before it is born at all: a Screen or a runtime subtree applies its attributes before it is activated
+        /// (spec 2026-11-30 screen-open-cost §3.1), and whatever happens to a control then is how it starts.
+        /// </summary>
+        internal static bool IsCurrent(int bornFrame) => bornFrame == NotYet || UnityEngine.Time.frameCount == bornFrame;
     }
 }

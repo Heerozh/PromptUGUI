@@ -268,6 +268,13 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>Re-arms the warn-once diagnostics; see <c>GlassRuntime</c>.</summary>
         internal static void ResetDiagnostics() => _warnedTooManyMembers = false;
 
+        // A member counts while it is switched on. Not isActiveAndEnabled: the members are the group's own
+        // siblings, so their switch is all that can differ, and while the Screen or subtree around them is still
+        // being applied (before it goes live, spec 2026-11-30 screen-open-cost §3.1) isActiveAndEnabled is false
+        // for every one of them — the group would pack an empty shape that only the next canvas rebuild fills in.
+        private static bool Shows(ProceduralPanel member)
+            => member != null && member.enabled && member.gameObject.activeSelf;
+
         /// <summary>Re-packs member data into the material. Idempotent and cheap when nothing moved.</summary>
         internal void FlushGroup()
         {
@@ -289,7 +296,7 @@ namespace PromptUGUI.Controls.Internal
             {
                 // A block hidden by a Variant (or destroyed out from under us) must drop out of the
                 // fused shape — otherwise the group keeps drawing glass where nothing is left.
-                if (member == null || !member.isActiveAndEnabled) continue;
+                if (!Shows(member)) continue;
 
                 var p = member.CurrentParams;
                 GetLocalRect(member.rectTransform, rectTransform, out var center, out var half);
@@ -424,7 +431,7 @@ namespace PromptUGUI.Controls.Internal
             var i = 0;
             foreach (var member in _members)
             {
-                if (member == null || !member.isActiveAndEnabled) continue;
+                if (!Shows(member)) continue;
                 if (i >= _activeCount) { MarkMembersDirty(); return; }
 
                 GetLocalRect(member.rectTransform, rectTransform, out var center, out var half);

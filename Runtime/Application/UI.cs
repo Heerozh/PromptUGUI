@@ -404,7 +404,37 @@ namespace PromptUGUI.Application
             {
                 if (string.IsNullOrEmpty(value))
                     throw new System.Exception("empty color value");
+                var version = ThemeStore.Instance.Version;
+                if (version != _specCacheVersion || !string.Equals(Current, _specCacheTheme, System.StringComparison.Ordinal))
+                {
+                    _specCache.Clear();
+                    _specCacheVersion = version;
+                    _specCacheTheme = Current;
+                }
+                if (_specCache.TryGetValue(value, out var cached)) return cached;
 
+                var spec = ParseSpec(value);
+                ParsesForTests++;
+                if (_specCache.Count >= SpecCacheLimit) _specCache.Clear();
+                _specCache.Add(value, spec);
+                return spec;
+            }
+
+            // What ResolveSpec answered, by the raw value (spec 2026-11-30 screen-open-cost §3.2). A value resolves the
+            // same until the theme does — the current theme, or anything the store holds (its Version) — so the cache
+            // is dropped whole when either moves. Parsing costs several µs (the gradient split, the /alpha suffix, the
+            // token chain) and a screen resolves the same few dozen values hundreds of times. A value that does not
+            // resolve throws and is not kept. Bounded, for a colour built in code every frame.
+            private static readonly System.Collections.Generic.Dictionary<string, ColorSpec> _specCache = new();
+            private static int _specCacheVersion = -1;
+            private static string _specCacheTheme;
+            private const int SpecCacheLimit = 4096;
+
+            /// <summary>Test seam: how many values <see cref="ResolveSpec"/> has actually parsed (cache misses).</summary>
+            internal static int ParsesForTests;
+
+            private static ColorSpec ParseSpec(string value)
+            {
                 if (!Parser.ColorParser.TrySplitGradient(value, out var parts, out var gErr))
                     throw new System.Exception(gErr);
 
@@ -1331,6 +1361,7 @@ namespace PromptUGUI.Application
         internal static void ResetForTests()
         {
             _loadGeneration++;
+            Screen.ApplyOnActiveTreeForTests = false;
             Locale.ResetForTestsInternal();
             Orientation.ResetForTestsInternal();
             Theme.ResetForTestsInternal();

@@ -240,17 +240,59 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private static void UseInstantTint() => StateTintReactor.TestForceInstant = true;
 
         [Test]
-        public void PressedModulate_InstallsReactorOnBgAndDescendantGraphics()
+        public void PressedModulate_InstallsOneReactorOnTheBg_ThatTintsTheDescendants()
         {
+            UseInstantTint();
             var btn = BuildBtnXml("pressedModulate='#808080'", "<Image id='img'/><Text id='t'>x</Text>");
             var bg = btn.GameObject.GetComponent<UnityImage>();
-            Assert.IsNotNull(bg.GetComponent<StateTintReactor>(), "bg should host a reactor");
+            Assert.IsNotNull(bg.GetComponent<StateTintReactor>(), "bg hosts the reactor");
+            Assert.AreEqual(1, btn.GameObject.GetComponentsInChildren<StateTintReactor>(true).Length,
+                "one reactor for the whole control, not one per graphic (spec 2026-11-30 screen-open-cost §3.4)");
 
-            var img = btn.Get<PuiImage>("img");
-            Assert.IsNotNull(img.GameObject.GetComponent<StateTintReactor>(), "Image graphic should host a reactor");
+            btn.GameObject.GetComponent<PuiButton>().SimulateState(Pressed);
 
-            var txt = btn.Get<PuiText>("t");
-            Assert.IsNotNull(txt.GameObject.GetComponent<StateTintReactor>(), "Text graphic should host a reactor");
+            var half = new Color(0.5019608f, 0.5019608f, 0.5019608f, 1f); // #808080
+            AssertColorsEqual(half, btn.Get<PuiImage>("img").GameObject.GetComponent<Graphic>().canvasRenderer.GetColor());
+            AssertColorsEqual(half, btn.Get<PuiText>("t").GameObject.GetComponent<Graphic>().canvasRenderer.GetColor());
+        }
+
+        [Test]
+        public void A_descendant_leaving_the_fan_out_goes_back_to_white()
+        {
+            UseInstantTint();
+            var btn = BuildBtnXml("pressedModulate='#808080' hoverColor='#123456'", "<Image id='img'/>");
+            var img = btn.Get<PuiImage>("img").GameObject.GetComponent<UnityImage>();
+            var pui = btn.GameObject.GetComponent<PuiButton>();
+            pui.SimulateState(Pressed);
+            Assume.That(img.canvasRenderer.GetColor(), Is.Not.EqualTo(Color.white), "guard: tinted while pressed");
+
+            // Installed again without the modulate (a skin that drops it) but with the hover fill: the control
+            // keeps its reactor, the child is no longer in its fan-out, and nothing else would clear its tint.
+            StateTintInstaller.Install(btn.GameObject, pui, btn.Children,
+                StateColorSet.ResolveAbsolutes("#123456", null, null, null), default);
+
+            AssertColorsEqual(Color.white, img.canvasRenderer.GetColor());
+            pui.SimulateState(Normal);
+            pui.SimulateState(Pressed);
+            AssertColorsEqual(Color.white, img.canvasRenderer.GetColor());
+        }
+
+        [Test]
+        public void The_fan_out_follows_the_reactor_when_the_surface_takes_over()
+        {
+            UseInstantTint();
+            var btn = BuildBtnXml("radius.mobile='8' pressedModulate='#808080'", "<Image id='img'/>");
+            var img = btn.Get<PuiImage>("img").GameObject.GetComponent<UnityImage>();
+            var pui = btn.GameObject.GetComponent<PuiButton>();
+            var half = new Color(0.5019608f, 0.5019608f, 0.5019608f, 1f); // #808080
+
+            UI.Variants.Set("mobile", true);   // the bg moves to a procedural panel, and the reactor with it
+            pui.SimulateState(Normal);
+            pui.SimulateState(Pressed);
+
+            AssertColorsEqual(half, img.canvasRenderer.GetColor());
+            pui.SimulateState(Normal);
+            AssertColorsEqual(Color.white, img.canvasRenderer.GetColor());
         }
 
         [Test]
