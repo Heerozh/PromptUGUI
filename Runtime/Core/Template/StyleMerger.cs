@@ -82,16 +82,22 @@ namespace PromptUGUI.Template
             if (node == null) return;
             if (!node.Attributes.TryGetValue(ClassAttr, out var classValue)) return;
 
-            if (node.StyleAttrNames != null)
+            // Computed before the old pack is lifted — it reads only the class and the table — so the two can be
+            // compared: this runs at the head of every Open and ReSolve, and only a pack that really changed sends
+            // the node's runtime lint round again (spec 2026-11-30 template-instance-build-cost §3.3).
+            ComputePack(classValue, styles, node, out var packAttrs, out var packVariants);
+            var previous = node.StyleAttrNames;
+            var changed = previous == null;
+
+            if (previous != null)
             {
-                foreach (var name in node.StyleAttrNames)
+                foreach (var name in previous)
                 {
+                    if (!changed && !SameInPack(node, name, packAttrs, packVariants)) changed = true;
                     node.Attributes.Remove(name);
                     node.VariantOverrides.Remove(name);
                 }
             }
-
-            ComputePack(classValue, styles, node, out var packAttrs, out var packVariants);
 
             // Snapshot what the NODE declares before laying the pack down. Testing the live node
             // instead would let the pack's own base value mask its matching .variant entry — Apply
@@ -112,7 +118,33 @@ namespace PromptUGUI.Template
                 node.VariantOverrides[kv.Key] = kv.Value;
                 contributed.Add(kv.Key);
             }
+            if (!changed)
+                foreach (var name in contributed)
+                    if (!previous.Contains(name)) { changed = true; break; }
             node.StyleAttrNames = contributed;
+            if (changed) node.RuntimeLint = RuntimeLintPass.None;
+        }
+
+        // Whether the pack about to be laid down gives `name` exactly what the node holds now from the previous one.
+        // A name the previous pack contributed is never one the node declares itself, so the pack writes it if it
+        // has it.
+        private static bool SameInPack(
+            ElementNode node, string name,
+            Dictionary<string, string> packAttrs,
+            Dictionary<string, List<(string Variant, string Value)>> packVariants)
+        {
+            var hadBase = node.Attributes.TryGetValue(name, out var oldBase);
+            var hasBase = packAttrs.TryGetValue(name, out var newBase);
+            if (hadBase != hasBase || (hadBase && oldBase != newBase)) return false;
+
+            var hadVariants = node.VariantOverrides.TryGetValue(name, out var oldList);
+            var hasVariants = packVariants.TryGetValue(name, out var newList);
+            if (hadVariants != hasVariants) return false;
+            if (!hadVariants) return true;
+            if (oldList.Count != newList.Count) return false;
+            for (var i = 0; i < oldList.Count; i++)
+                if (oldList[i].Variant != newList[i].Variant || oldList[i].Value != newList[i].Value) return false;
+            return true;
         }
 
         /// <summary>

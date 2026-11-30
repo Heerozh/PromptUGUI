@@ -125,35 +125,14 @@ namespace PromptUGUI.Application
             // declared, not resolved — so both reject exactly the same documents.
             // A control that sizes itself (a <Popover>, spec 2026-10-19 §5.8) owns hug and ignores
             // scale: none of the three contradictions below can reach it.
-            var ownsGeometry = control.OwnsGeometry;
-            if (!ownsGeometry)
-                foreach (var issue in PromptUGUI.Lint.ClampRules.CheckClampScale(node))
-                    throw HardError(node, issue);
-
-            // A <Collapsible> with an authored height cannot render as anything: the axis is
-            // force-hugged, so the value would be silently dropped every pass. Hard error, same
-            // shape as the clamp/scale contradiction above.
-            foreach (var issue in PromptUGUI.Lint.CollapsibleRules.CheckCollapsible(node))
-                if (issue.Code == PromptUGUI.Lint.CollapsibleRules.HeightCode)
-                    throw HardError(node, issue);
-
-            // hug on a tag with no content size cannot be measured at all, and hug + scale has the
-            // same last-writer conflict as clamp + scale. Hard errors for the same reason: silently
-            // rendering a 0-sized control would be worse than refusing to open.
-            if (!ownsGeometry)
+            // They read declarations, not resolved values, so a node that passed once passes on every later pass
+            // and in every other instance of its template: recorded on the node (spec 2026-11-30
+            // template-instance-build-cost §3.3). One that throws is not recorded.
+            if ((node.RuntimeLint & RuntimeLintPass.HardErrors) == 0)
             {
-                foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugTag(node))
-                    throw HardError(node, issue);
-                foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugScale(node))
-                    throw HardError(node, issue);
+                CheckHardErrors(node, control.OwnsGeometry);
+                node.RuntimeLint |= RuntimeLintPass.HardErrors;
             }
-
-            // reveal + scale is the same last-writer conflict; the rest of AnimationRules stays on
-            // the warning channel (a wrong child count still renders something sensible).
-            if (node.Tag == "Animation")
-                foreach (var issue in PromptUGUI.Lint.AnimationRules.CheckAnimation(node))
-                    if (issue.Code == PromptUGUI.Lint.AnimationRules.ScaleCode)
-                        throw HardError(node, issue);
 
             // Common attributes
             var anchor = VariantResolver.ResolveAttribute(node, "anchor", variants);
@@ -206,6 +185,38 @@ namespace PromptUGUI.Application
                 throw new ParseException(
                     FormatNodeContext(node) + ": " + ex.Message + UILog.At(node));
             }
+        }
+
+        private static void CheckHardErrors(ElementNode node, bool ownsGeometry)
+        {
+            if (!ownsGeometry)
+                foreach (var issue in PromptUGUI.Lint.ClampRules.CheckClampScale(node))
+                    throw HardError(node, issue);
+
+            // A <Collapsible> with an authored height cannot render as anything: the axis is
+            // force-hugged, so the value would be silently dropped every pass. Hard error, same
+            // shape as the clamp/scale contradiction above.
+            foreach (var issue in PromptUGUI.Lint.CollapsibleRules.CheckCollapsible(node))
+                if (issue.Code == PromptUGUI.Lint.CollapsibleRules.HeightCode)
+                    throw HardError(node, issue);
+
+            // hug on a tag with no content size cannot be measured at all, and hug + scale has the
+            // same last-writer conflict as clamp + scale. Hard errors for the same reason: silently
+            // rendering a 0-sized control would be worse than refusing to open.
+            if (!ownsGeometry)
+            {
+                foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugTag(node))
+                    throw HardError(node, issue);
+                foreach (var issue in PromptUGUI.Lint.HugRules.CheckHugScale(node))
+                    throw HardError(node, issue);
+            }
+
+            // reveal + scale is the same last-writer conflict; the rest of AnimationRules stays on
+            // the warning channel (a wrong child count still renders something sensible).
+            if (node.Tag == "Animation")
+                foreach (var issue in PromptUGUI.Lint.AnimationRules.CheckAnimation(node))
+                    if (issue.Code == PromptUGUI.Lint.AnimationRules.ScaleCode)
+                        throw HardError(node, issue);
         }
 
         // What a pass wrote to runtime-owned state, i.e. which baselines it has to refresh.
