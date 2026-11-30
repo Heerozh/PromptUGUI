@@ -157,6 +157,10 @@ namespace PromptUGUI.Controls.Internal
         /// </summary>
         public readonly bool Radial;
 
+        // Computed once, when the set is built: the set is ~700 bytes, and the cache hashes it on every acquire and
+        // release (spec 2026-11-30 screen-open-cost §3.3).
+        private readonly int _hash;
+
         /// <summary>
         /// Packs a parsed shape into the four vectors the shader reads. Sizes stay in canvas units
         /// and whole-shape sentinels stay symbolic — both are resolved per-fragment against the live
@@ -201,6 +205,8 @@ namespace PromptUGUI.Controls.Internal
             HazeSelf = hazeSelf;
             RingWidth = ringWidth;
             Radial = radial;
+            _hash = 0;
+            _hash = ComputeHash();
         }
 
         public bool Pill => Shape == PanelShape.Pill;
@@ -224,7 +230,9 @@ namespace PromptUGUI.Controls.Internal
 
         public override bool Equals(object o) => o is PanelParams p && Equals(p);
 
-        public override int GetHashCode()
+        public override int GetHashCode() => _hash;
+
+        private int ComputeHash()
         {
             unchecked
             {
@@ -299,11 +307,12 @@ namespace PromptUGUI.Controls.Internal
         private static readonly int GlassAId = Shader.PropertyToID("_GlassA");
         private static readonly int GlassBId = Shader.PropertyToID("_GlassB");
 
-        private readonly struct Slot
+        // A class, so a hit or a release counts in place: one lookup, not a lookup and a write-back.
+        private sealed class Slot
         {
             public readonly Material Material;
-            public readonly int RefCount;
-            public Slot(Material material, int refCount) { Material = material; RefCount = refCount; }
+            public int RefCount = 1;
+            public Slot(Material material) { Material = material; }
         }
 
         private static readonly Dictionary<PanelParams, Slot> _live = new();
@@ -319,25 +328,21 @@ namespace PromptUGUI.Controls.Internal
         {
             if (_live.TryGetValue(p, out var slot))
             {
-                _live[p] = new Slot(slot.Material, slot.RefCount + 1);
+                slot.RefCount++;
                 return slot.Material;
             }
 
             var spare = p.Glass ? _spareGlass : _spare;
             var mat = spare.Count > 0 ? spare.Pop() : CreateMaterial(p.Glass);
             Configure(mat, p);
-            _live[p] = new Slot(mat, 1);
+            _live.Add(p, new Slot(mat));
             return mat;
         }
 
         public static void Release(in PanelParams p)
         {
             if (!_live.TryGetValue(p, out var slot)) return;
-            if (slot.RefCount > 1)
-            {
-                _live[p] = new Slot(slot.Material, slot.RefCount - 1);
-                return;
-            }
+            if (--slot.RefCount > 0) return;
             _live.Remove(p);
             if (slot.Material != null) (p.Glass ? _spareGlass : _spare).Push(slot.Material);
         }
