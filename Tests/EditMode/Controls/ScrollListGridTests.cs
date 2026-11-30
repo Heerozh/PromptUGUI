@@ -218,5 +218,25 @@ namespace PromptUGUI.Tests.EditMode.Controls
             UI.Variants.Set("portrait", false);
             Assert.AreEqual(66f, grid.cellSize.x, 0.001f, "base value reverts when the variant clears");
         }
+
+        // ───── a cell is cellSize when it is bound (spec 2026-11-30-scrolllist-grid-virtualization §5.6, GRID-D6) ─────
+
+        [Test]
+        public void A_new_cell_is_cellSize_when_its_bind_callback_runs()
+        {
+            var list = OpenList("columns='4' cellSize='60x40' width='270' height='200'");
+            var sizes = new System.Collections.Generic.List<Vector2>();
+            var feed = new R3.Subject<System.Collections.Generic.IReadOnlyList<int>>();
+            list.BindItems(feed, (IControl row, int i) =>
+                sizes.Add(((row as Control)?.LayoutHost ?? row.RectTransform).rect.size));
+
+            feed.OnNext(new[] { 0, 1, 2, 3, 4 });            // five new cells
+            feed.OnNext(new[] { 0, 1, 2, 3, 4, 5, 6, 7 });   // five reused, three new
+
+            Assert.AreEqual(13, sizes.Count);
+            foreach (var size in sizes)
+                Assert.AreEqual(new Vector2(60f, 40f), size,
+                    "the grid only sizes a new cell at the next canvas layout; the bind callback must not see 100x100");
+        }
     }
 }

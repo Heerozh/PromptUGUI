@@ -604,16 +604,25 @@ by key when it came from any keyed `BindItems` with the same `TKey`, so a fresh
 rejects the whole push: the list keeps showing the previous one, and the error goes through R3's
 unhandled-exception handler — it is logged, not thrown back at the pusher.
 
-**Long lists: `<ScrollList virtualize="true">`.** Only the rows near the viewport exist, so a
-push or a frame costs about the same at 100 items as at 10,000 (only the key diff and the copy of
-each push grow with the count — ~15 ms at 100,000 in the editor). XML side, restrictions and the
-anchoring rules: XML skill, `reference/virtualize.md`. For the C# side:
+**Long lists and grids: `<ScrollList virtualize="true">`.** Only the rows near the viewport exist —
+with `columns`, only the cells of those rows (a virtual grid) — so a push or a frame costs about the
+same at 100 items as at 10,000 (only the key diff and the copy of each push grow with the count —
+~15 ms at 100,000 in the editor). XML side, restrictions and the anchoring rules: XML skill,
+`reference/virtualize.md` (grids: its **Grids** section). For the C# side:
 
 - **Bind once and push through the observable.** Each push is copied into the list, so pushing
   the same `List<T>` again is fine — through a `Subject` (a `ReactiveProperty` dedupes the same
   instance). Use a key: it is what keeps the view still when old items are trimmed.
 - **`bind` also runs while scrolling**, for each row entering the viewport. Keep row state in the
-  item, not on the row (a recycled row forgets it); filter items rather than hiding rows.
+  item, not on the row (a recycled row forgets it); filter items rather than hiding rows (in a grid a
+  hidden cell stays an empty cell).
+- **Subscribe in `bind` with `.AddTo(row)`** — a click handler included. The list releases those before
+  it rebinds or parks the row; a handler put on a bag of your own that you clear only on your next push
+  piles up while the user scrolls, and a recycled row fires the handlers of every item it showed.
+- **A new list starting at the top is your call**: a push keeps the view on its anchor item (with a key,
+  a push that replaces every item goes back to the start). After switching tabs or filters, call
+  `ScrollToStart()`. In a virtual grid `ScrollToIndex(i)` puts item *i*'s row at the top, and the cell is
+  already `cellSize` when `bind` runs (also in a plain grid), so measuring it there is safe.
 - **`SlotCount` / the rows are the realized ones**; `ItemCount` is the item count of the last push.
 - A hidden list binds when it shows. A throwing `bind` never leaves the list half-built: on a push
   the first error goes through R3 after the rest is bound; while scrolling it is logged as an error.

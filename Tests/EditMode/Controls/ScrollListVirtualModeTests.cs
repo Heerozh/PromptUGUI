@@ -64,12 +64,14 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void Virtualize_with_columns_falls_back_to_the_grid_and_warns()
+        public void Virtualize_with_columns_is_a_virtual_grid()
         {
-            LogAssert.Expect(LogType.Warning, new Regex("PUI-SCROLL-VIRTUAL-LAYOUT"));
+            // spec 2026-11-30-scrolllist-grid-virtualization §4.1: no longer a fallback — a grid can be virtual.
             var list = Open("virtualize='true' columns='2' cellSize='40x40'").Get<ScrollList>("sl");
-            Assert.IsInstanceOf<GridLayoutGroup>(GroupOf(list));
-            Assert.IsFalse(list.IsVirtual);
+            Assert.IsInstanceOf<WindowedGridLayoutGroup>(GroupOf(list));
+            Assert.IsTrue(list.IsVirtual);
+            Assert.IsTrue(list.IsGrid);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

@@ -41,14 +41,24 @@ namespace PromptUGUI.Tests.EditMode.Lint
 
         // ───── PUI-SCROLL-VIRTUAL-LAYOUT ─────
 
-        [TestCase("columns='2' cellSize='10x10'")]
+        // spec 2026-11-30-scrolllist-grid-virtualization §4.3: a grid can be virtual; what cannot is running horizontally, or
+        // being a grid in some variants and one column in others (the shape is fixed when the list is built).
         [TestCase("direction='horizontal'")]
-        [TestCase("columns='0' columns.portrait='3' cellSize='10x10'")]
         [TestCase("direction='vertical' direction.landscape='horizontal'")]
-        public void Layout_that_is_not_one_vertical_column_is_reported(string attrs)
+        [TestCase("columns='0' columns.portrait='3' cellSize='10x10'")]
+        [TestCase("columns.portrait='6' cellSize='10x10'")]
+        [TestCase("columns='4' columns.portrait='0' cellSize='10x10'")]
+        public void Layout_a_virtual_list_cannot_keep_is_reported(string attrs)
         {
             AssertReports(ScrollListRules.VirtualLayoutCode,
                 $"<ScrollList id='sl' height='300' itemTemplate='Row' virtualize='true' {attrs}/>");
+        }
+
+        [TestCase("columns='2' cellSize='10x10'")]
+        [TestCase("columns='4' columns.portrait='6' cellSize='10x10' cellSize.portrait='12x12'")]
+        public void A_grid_can_be_virtual(string attrs)
+        {
+            AssertClean($"<ScrollList id='sl' height='300' itemTemplate='Row' virtualize='true' {attrs}/>");
         }
 
         [Test]
@@ -61,8 +71,21 @@ namespace PromptUGUI.Tests.EditMode.Lint
         public void Virtualize_through_a_class_counts()
         {
             AssertReports(ScrollListRules.VirtualLayoutCode,
-                "<ScrollList id='sl' height='300' itemTemplate='Row' class='chat' columns='2' cellSize='10x10'/>",
+                "<ScrollList id='sl' height='300' itemTemplate='Row' class='chat' direction='horizontal'/>",
                 "<Style name='chat' virtualize='true'/>");
+        }
+
+        [Test]
+        public void Columns_through_a_class_count_for_the_mixed_shape()
+        {
+            AssertReports(ScrollListRules.VirtualLayoutCode,
+                "<ScrollList id='sl' height='300' itemTemplate='Row' virtualize='true' class='bag'/>",
+                "<Style name='bag' columns='4' columns.portrait='0' cellSize='10x10'/>");
+            // The merge is atomic by name: a node spelling out columns.portrait alone masks the class's columns
+            // entirely, so this list is one column everywhere — nothing mixed.
+            AssertClean(
+                "<ScrollList id='sl' height='300' itemTemplate='Row' virtualize='true' class='bag' columns.portrait='0'/>",
+                "<Style name='bag' columns='4' cellSize='10x10'/>");
         }
 
         // ───── PUI-SCROLL-VIRTUAL-REORDER ─────

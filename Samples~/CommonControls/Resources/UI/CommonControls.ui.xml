@@ -230,6 +230,21 @@
     <Btn class="emote-cell" fontSize="16" tr="false"/>
   </Template>
 
+  <!-- 背包格模板（⑥ 背包的虚拟网格用）：作物图、件数、编号由 C# BindItems 填；稀有的描一圈金边（rare），点它选中（sel）。
+       虚拟网格会把格子回收给别的项，所以 C# 每次都把这几样写满 -->
+  <Template name="BagCard">
+    <Btn class="emote-cell">
+      <Image id="crop" anchor="stretch" margin="6,6,18,6" raycastTarget="false"/>
+      <Text id="count" anchor="top-right" size="30x14" margin="3,5,_,_" align="right" fontSize="11" tr="false"
+            raycastTarget="false"/>
+      <Text id="name" anchor="bottom-stretch" height="16" margin="_,2,2,2" align="center" fontSize="11" overflow="ellipsis"
+            tr="false" raycastTarget="false"/>
+      <Frame id="rare" anchor="stretch" radius="6" borderWidth="1.5" borderColor="#F2B24C" hidden="true"
+             raycastTarget="false"/>
+      <Frame id="sel" anchor="stretch" radius="6" borderWidth="2" borderColor="accent" hidden="true" raycastTarget="false"/>
+    </Btn>
+  </Template>
+
   <!-- Carousel 卡片模板（bg 底色 / 标题由 C# BindItems 填） -->
   <Template name="DemoCard">
     <Frame>
@@ -359,8 +374,9 @@
       </HStack>
 
       <!-- TabBar 分页（bind= 切页；Tab 是 layout child，只写 width/height） -->
-      <!-- 响应式：横屏顶部一行五个；竖屏（手机）变左侧竖轨——窄轨道(width 36)让 Tab 的 CJK label 逐字换行成竖排文字，
-           竖轨高 640 - 44 - 8 = 588，五个 Tab 各 108 + 四个间隙 4 = 556 放得下（四字标签竖排约 106 高，不裁字），
+      <!-- 响应式：横屏顶部一行六个；竖屏（手机）变左侧竖轨——窄轨道(width 36)让 Tab 的 CJK label 逐字换行成竖排文字，
+           竖轨高 640 - 44 - 8 = 588：四字的 Tab 各 108（四字标签竖排约 106 高，不裁字），两字的（聊天 / 背包）各 60，
+           加五个间隙 4 = 572 放得下，
            内容区右移(各 page 的 margin.portrait 左边距 = 轨道左 8 + 轨道宽 36 + 间隙 8 = 52)。
            竖排靠「轨道宽落在 (字号, 2×字号) 之间」触发 TMP 逐字换行：width 36 / fontSize.portrait 22 → 稳定 1 字 1 行。
            注意 direction / spacing 必须显式写基础值：它们是控件私有 [UIAttr]，变体未命中时 applier 直接跳过
@@ -378,8 +394,10 @@
              bind="pageList"/>
         <Tab id="tabModal"   class="tab" width="stretch" width.portrait="stretch" height.portrait="108" text="模态提示" fontSize="15" fontSize.portrait="22"
              bind="pageModal"/>
-        <Tab id="tabChat"    class="tab" width="stretch" width.portrait="stretch" height.portrait="108" text="聊天" fontSize="15" fontSize.portrait="22"
+        <Tab id="tabChat"    class="tab" width="stretch" width.portrait="stretch" height.portrait="60" text="聊天" fontSize="15" fontSize.portrait="22"
              bind="pageChat"/>
+        <Tab id="tabBag"     class="tab" width="stretch" width.portrait="stretch" height.portrait="60" text="背包" fontSize="15" fontSize.portrait="22"
+             bind="pageBag"/>
       </TabBar>
 
       <!-- ① 表单输入（原 Settings 内容保留） -->
@@ -528,6 +546,24 @@
             </Suggestions>
           </InputField>
         </Popover>
+      </Frame>
+
+      <!-- ⑥ 背包：网格虚拟化（virtualize + columns）。1000 件物品只为视口附近的几行建格子；横屏 6 列、竖屏 4 列，格子尺寸各一套 ——
+           转屏时窗口按新网格重切，正在看的那件留在原来的高度。顶行写「1000 件 · 只建了 N 格」；「洗牌」带 key 重排（格子跟着物品走）；
+           「只看稀有」筛选后 ScrollToStart（新列表要不要从头看由宿主决定）。点格子选中。 -->
+      <Frame id="pageBag" anchor="stretch" margin="84,8,8,8" margin.portrait="52,8,8,52" raycastTarget="true">
+        <Skin/>
+        <VStack anchor="stretch" spacing="8" padding="8">
+          <HStack height="28" spacing="8">
+            <Btn id="bagShuffle" class="btn" width="72" height="28" fontSize="15">洗牌</Btn>
+            <Toggle id="bagRare" class="toggle" width="110" height="28">只看稀有</Toggle>
+            <Text id="bagCount" width="stretch" height="28" fontSize="13"/>
+          </HStack>
+          <ScrollList id="bag" class="list" width="stretch" height="stretch" itemTemplate="BagCard" virtualize="true"
+                      columns="6" columns.portrait="4" cellSize="64x72" cellSize.portrait="58x66" spacing="6" padding="8">
+            <Scrollbar class="scrollbar"/>
+          </ScrollList>
+        </VStack>
       </Frame>
 
     </SafeArea>
