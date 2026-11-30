@@ -120,12 +120,21 @@ namespace PromptUGUI.Lint
                     "differ per variant, give each variant its own list.");
             if (!DeclaresVirtualize(n, styles)) yield break;
 
-            if (DeclaresGrid(n, styles) || DeclaresHorizontal(n, styles))
+            // spec 2026-11-30-scrolllist-grid-virtualization §4.3: a grid can be virtual. What a virtual list cannot do is run
+            // horizontally, or be a grid in some variants and one column in others — the shape is fixed when it is built.
+            if (DeclaresHorizontal(n, styles))
                 yield return new LintIssue(
                     VirtualLayoutCode, n.Tag, n.Id,
-                    $"<ScrollList id='{n.Id}'>: virtualize needs a single vertical column — with 'columns' or " +
-                    "direction=\"horizontal\" (here or in a variant) the list is not virtualized at runtime and lays " +
-                    "out every row. Fix: drop columns / direction=\"horizontal\", or drop virtualize.");
+                    $"<ScrollList id='{n.Id}'>: virtualize needs a vertical list (one column or a grid) — with " +
+                    "direction=\"horizontal\" (here or in a variant) the list is not virtualized at runtime and lays out " +
+                    "every row. Fix: drop direction=\"horizontal\", or drop virtualize.");
+            if (MixesGridAndColumn(n, styles))
+                yield return new LintIssue(
+                    VirtualLayoutCode, n.Tag, n.Id,
+                    $"<ScrollList id='{n.Id}'>: a virtual list is a grid or one column for good — decided when it is built — " +
+                    "but 'columns' is a grid (≥ 1) in some variants and one column (0, or not written) in others; at runtime " +
+                    "the list keeps the shape it was built with and ignores the change. Fix: give columns a value ≥ 1 " +
+                    "everywhere (the count may differ per variant), or nowhere.");
 
             var (reorderAttr, _) = FirstMatch(n, styles, "reorder", IsTrue);
             if (reorderAttr != null)
@@ -156,6 +165,18 @@ namespace PromptUGUI.Lint
                     VirtualTemplateCode, n.Tag, n.Id,
                     $"<ScrollList id='{n.Id}'>: virtualize without an itemTemplate — a virtual list builds its rows " +
                     "from it as they scroll into view, and BindItems throws without one. Fix: add itemTemplate=\"…\".");
+        }
+
+        // A grid somewhere and one column somewhere else: the base value (one column when left out) or a variant is not a
+        // grid while another configuration is (spec 2026-11-30 §4.3). Through class= too, like DeclaresGrid.
+        private static bool MixesGridAndColumn(ElementNode n, StyleAttributeView styles)
+        {
+            if (!DeclaresGrid(n, styles)) return false;
+            styles.Resolve(n, "columns", out var baseValue, out var variants);
+            if (!IsGridColumns(baseValue)) return true;
+            foreach (var (_, value) in variants)
+                if (!IsGridColumns(value)) return true;
+            return false;
         }
 
         // The first place — base value, then each variant — where attr's value passes the test: its spelling
