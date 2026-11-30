@@ -1,4 +1,4 @@
-# `<ScrollList virtualize>` — long lists, chat logs
+# `<ScrollList virtualize>` — long lists, chat logs, item grids
 
 > Part of the **authoring-promptugui-xml** skill. Main reference: [`../SKILL.md`](../SKILL.md) (the `<ScrollList>` section). C# side (keyed `BindItems`, `ScrollTo*`, `IsAtEnd` / `OnAtEndChanged`): scripting-promptugui-csharp → **List / option push**.
 
@@ -30,7 +30,7 @@ chat.BindItems(messages,                   // Observable<IReadOnlyList<Message>>
 
 ## When to use it
 
-Hundreds of rows or more, or a list that keeps growing: chat, logs, feeds, leaderboards. Below a few dozen rows a plain list is simpler and just as fast.
+Hundreds of rows or more, or a list that keeps growing: chat, logs, feeds, leaderboards — and grids of cards (inventories, collections, card libraries; see **Grids** below). Below a few dozen rows a plain list is simpler and just as fast; a card grid is worth virtualizing sooner, since every card is a dozen nodes or more.
 
 ## Attributes
 
@@ -41,11 +41,11 @@ Hundreds of rows or more, or a list that keeps growing: chat, logs, feeds, leade
 
 Everything else works as on a plain list: `spacing`, `padding`, `mask`, `frame`, procedural surfaces, the `<Scrollbar>` part. Until the first `BindItems` the list is an ordinary one — static placeholder children render (in UI Preview too) and the first push destroys them, as usual.
 
-**One vertical column only.** Not with `columns` (a grid), `direction="horizontal"`, `reorder` or `reuseItems="false"`, and not with a height that grows with the rows — `height="hug"` / `clamp(min, hug, _)` let the viewport show every row, so every row would be built (a capped `clamp(_, hug, N)` is fine). The runtime warns once and falls back; the CLI reports each as an error:
+**A vertical list — one column or a grid.** `virtualize` works with `columns` (see **Grids**), but not with `direction="horizontal"`, `reorder` or `reuseItems="false"`, and not with a height that grows with the rows — `height="hug"` / `clamp(min, hug, _)` let the viewport show every row, so every row would be built (a capped `clamp(_, hug, N)` is fine). Whether a virtual list is a grid or one column is decided when it is built, like `virtualize` itself. The runtime warns once and falls back; the CLI reports each as an error:
 
 | Code | Trigger | At runtime |
 |---|---|---|
-| `PUI-SCROLL-VIRTUAL-LAYOUT` | with `columns` ≥ 1 or `direction="horizontal"` (base or any variant) | not virtualized — every row is built |
+| `PUI-SCROLL-VIRTUAL-LAYOUT` | with `direction="horizontal"` (base or any variant), or `columns` that is a grid (≥ 1) in some variants and one column (`0`, or not written) in others | horizontal: not virtualized — every row is built; grid ↔ column: keeps the shape it was built with |
 | `PUI-SCROLL-VIRTUAL-REORDER` | with `reorder="true"` (base or any variant) | drag-to-reorder stays off |
 | `PUI-SCROLL-VIRTUAL-REUSE` | with `reuseItems="false"` | ignored — a virtual list always recycles |
 | `PUI-SCROLL-VIRTUAL-HUG` | an unbounded hug height (base or any variant) | works, but builds every row |
@@ -59,6 +59,7 @@ All of them read through `class=` too.
 The plain-list contract holds as is — write every property unconditionally, subscribe per row with `.AddTo(row)` (C# skill, **List / option push**). On top of it:
 
 - **Only realized rows are bound — and scrolling binds too.** A row scrolling out is handed to the item scrolling in and bound again. A push rebinds every realized row, as on a plain list.
+- **Subscriptions made in `bind` go on the row: `.AddTo(row)`.** The list releases them before it rebinds or parks the row. A click handler put into a bag of your own that you only clear on your next push piles up while the user scrolls — the recycled row then fires the handlers of every item it showed.
 - **A row keeps nothing that `bind` does not write.** State put on a row from outside — an expanded detail block, a text set by a click handler, a running animation — leaves with the row when it is recycled for another item. Keep such state in the item and write it in `bind`.
 - **Clickable `<link>`s in a row**: subscribe `Text.OnLinkClicked` inside `bind` with `.AddTo(row)`. The id is read from the text on screen when the click lands, so a recycled row reports the links of the message it shows now (C# skill, **Events & subscriptions**).
 - **Do not filter by hiding rows.** A row hidden by `bind` (`Hidden = true`, `flow="false"`) takes no space, but the list warns once: push the filtered items instead.
@@ -67,6 +68,39 @@ The plain-list contract holds as is — write every property unconditionally, su
 - **Each push is copied** into the list's own buffer (no allocation once it has grown): `bind` runs later, while scrolling, so changing your list after pushing it changes nothing on screen until the next push. Pushing the same `List<T>` instance again is fine.
 - **A hidden list only stores pushes.** Of four stacked chat channels only the shown one builds and binds rows; a hidden one does that when it shows (a push to it is just the key diff and the copy). Until then its rows still show the older data.
 - **Errors are logged, not thrown at the pusher.** A push travels through R3: a duplicate or null key rejects that push, and a throwing `bind` is reported after the rest of the window was bound — both through R3's unhandled-exception handler. A `bind` that throws while scrolling is logged as an error with the row's source location.
+
+## Grids
+
+`virtualize="true"` on a list with `columns` ≥ 1 (and the `cellSize` every grid needs) makes a **virtual grid**: only the cells of the rows near the viewport exist — about (rows on screen + 3) × columns, whatever the item count — and Content is as tall as the whole grid.
+
+```xml
+<ScrollList id="bag" anchor="stretch" itemTemplate="Card" virtualize="true"
+            columns="4" columns.portrait="6" cellSize="60x80" cellSize.portrait="52x72"
+            spacing="4" padding="4,0">
+  <Scrollbar overlay="true"/>
+  <Card name="Placeholder"/>   <!-- preview only: the first push destroys it -->
+</ScrollList>
+```
+
+```csharp
+bag.BindItems(inventory,                                    // Observable<IReadOnlyList<Item>> — thousands are fine
+    (IControl card, Item it) =>
+    {
+        card.Get<Text>("name").TextValue = it.Name;         // write everything: the cell is recycled for other items
+        card.Get<Frame>("sel").Hidden = it.Id != selectedId;
+        ((Btn)card).OnClick.Subscribe(_ => Pick(it.Id)).AddTo(card);   // on the card, not on a bag of yours
+    },
+    key: it => it.Id).AddTo(screen);
+```
+
+- **Exact geometry.** Every cell is `cellSize`, so nothing is measured or estimated: the window is cut by whole rows (one row of margin above and below), and the scrollbar is exact from the first push.
+- **Columns and cell size may change per variant** — four columns in landscape, six in portrait. The window is re-cut on the new grid and the item at the top of the view stays at its height (it may land in another column). `spacing` / `padding` likewise.
+- **A grid stays a grid.** A variant that turns the grid into one column (`columns="0"`, or no `columns` in the base) is `PUI-SCROLL-VIRTUAL-LAYOUT`: the list keeps the shape it was built with.
+- **A cell hidden by `bind` keeps its cell** — the cells after it do not move up (in one column a hidden row collapses). The list warns once: filter the items instead.
+- **Cells are `cellSize` when `bind` runs**, so a callback that measures the cell (to pick an image resolution) sees its real size — on plain grids too.
+- **Items inserted or removed in front reflow the grid**: the anchored item keeps its height on screen but may move to another column — that is the grid reflowing, not the view jumping.
+- **`ScrollToIndex(i)`** puts item *i*'s row at the top of the viewport.
+- Whether switching tabs or filters should return to the top is the host's call: with a key, a push that replaces every item goes back to the start (its anchor is gone); one that keeps some items stays on the next surviving one. Call `ScrollToStart()` where a new list should start at the top.
 
 ## Scroll position: sticky edges and anchoring
 
