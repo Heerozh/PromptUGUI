@@ -451,8 +451,8 @@ namespace PromptUGUI.Controls.Internal
         }
 
         // a<1 才设 alpha；a==1 时复位回不透明（focus / peek→fill 切换 / fill 模式）。
-        // 注：卡片通常已带 CanvasGroup（Control.Interactable 在 ApplyCommon 里预建），故 AddComponent
-        // 分支只是防御性兜底（极少触发）；只写 alpha，不碰 interactable/blocksRaycasts。
+        // 卡片只有被禁用过才带 CanvasGroup（Control.Interactable 只在写 false 时挂），所以淡出的邻卡通常在这里
+        // 第一次挂上；之后禁用这张卡也共用这一个。只写 alpha，不碰 interactable/blocksRaycasts。
         private static void ApplyAlpha(Control card, float a)
         {
             var go = card.GameObject;

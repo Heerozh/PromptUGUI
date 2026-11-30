@@ -167,7 +167,8 @@ namespace PromptUGUI.Application
             var flowStr = VariantResolver.ResolveAttribute(node, "flow", variants);
             bool? hidden = hiddenStr == null ? null : hiddenStr == "true";
             // Undeclared interactable is written as true every pass (so a base-less
-            // interactable.mobile= still heals when the variant clears); undeclared hidden is never
+            // interactable.mobile= still heals when the variant clears; on a control never disabled the
+            // write is free — no CanvasGroup reads as true, none is added); undeclared hidden is never
             // written — the two boundaries VariantBaseRules mirrors. Both are runtime-owned once
             // code wrote them (spec 2026-09-17-common-attr-runtime-state-design §4.1): the same
             // "live value differs from what the last pass wrote" test as RuntimeStateAttr, so

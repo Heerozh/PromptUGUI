@@ -99,7 +99,7 @@ icon.Name = "ui:warning";
 
 未声明时仍每 pass 写 `true`：这是 `interactable.portrait="false"` 不配基础值也能自愈的来源
 （`VariantBaseRules.SelfHeals` 里 `interactable` 在自愈集合里，不动）。代价是每个控件都有 CanvasGroup——
-今天就如此，不在本文改。
+今天就如此，不在本文改。（2026-11-30 已改：只在禁用时挂，写 `true` 不挂，见 §14。）
 
 ### 4.4 主题 `<Style>` 与 Variant
 
@@ -187,7 +187,7 @@ icon.Name = "ui:warning";
 - 粘性标志 / §4.5 的边界。
 - `hidden` 缺省 `false`（否决 B）。
 - 通用「任意属性运行期接管」标记（否决 D）。
-- 每控件 CanvasGroup 的懒建优化。
+- 每控件 CanvasGroup 的懒建优化。（2026-11-30 另做，见 §14。）
 - 其它控件私有属性（`color` / `sprite` …）的接管——需求出现再按 `RuntimeStateAttr` 逐个登记。
 
 ## 11. 已定的决策 / 待作者确认
@@ -227,3 +227,36 @@ icon.Name = "ui:warning";
 
 - §9 宿主迁移（面板把初态写回 XML、删构造时的初态与「延两帧」）；三条 memory 改写。
 - §10 全部非目标。
+
+## 14. 修订：CanvasGroup 只在禁用时挂（2026-11-30）
+
+§4.3 / §10 留下的那条「每控件 CanvasGroup 的懒建优化」。分支 `perf/interactable-lazy-canvas-group`，跳过 plan。
+
+**问题**：未声明的 `interactable` 每 pass 写 `true`，`Control.Interactable` 的 setter 与 getter 一碰就
+`AddComponent<CanvasGroup>`；`Btn` / `Tab` / `Toggle` / `InputField` / `Collapsible` 的 `OnAfterApply` 每 pass 还读一次 getter。
+结果是每个控件都带一个 CanvasGroup：一张十几个节点的卡片就多十几个组件，开屏时逐个 `AddComponent`；它们又都是
+`ICanvasRaycastFilter`，命中测试从被点的图形往上走，每一层都多问一个。
+
+**做法**：
+
+- 没有 CanvasGroup = 可交互。setter 写 `true` 时节点上没有组就什么都不做；写 `false` 才挂。节点上已有别的部件挂的组
+  （`<Suggestions>` 面板的弹层、`<Animation>` 的淡入淡出、`<Carousel>` 邻卡的淡出）就共用，不挂第二个。挂上以后不摘，
+  再启用就在它上面写 `true`。
+- getter 与 `PeekInteractable` 合成同一个读：找到组读组，没有回 `true`，从不挂。`IControl.Interactable` 从此没有副作用
+  （Popover spec §4.6 那句「不读 `IControl.Interactable`，它会懒建 CanvasGroup」随之过时，那里的判法本身不用改）。
+- 没组时每次读写都重新找一遍（`TryGetComponent`：编辑器里 `GetComponent` 找不到会分配一个假 null），首轮之后才被别的部件
+  挂上的组也认得。
+- 语义不变：§4.1 的锁（基线是读回值，没组读回 `true`，代码写 `false` 就是接管）、§4.3 的自愈（`interactable.portrait="false"`
+  清掉时那一下 `true` 写在挂过的组上）、不动 `blocksRaycasts`，都照旧。
+
+**原先依赖「每个控件都有组」的地方**：`Animation` 的注释说组「由 ApplyCommon 预建」，它本来就有找不到就挂的兜底，现在走的就是
+兜底；`CarouselView.ApplyAlpha` 原说「卡片通常已带组、AddComponent 只是兜底」，现在淡出的邻卡在那里第一次挂上，焦点卡没有组。
+两条 Carousel 用例原先断言「焦点卡带组」，改成「没组 = 不透明」——它们要钉的是透明度，不是组件。宿主代码若直接
+`GetComponent<CanvasGroup>()` 取控件上的组、不判空，要改成「没有就挂」。
+
+**验证**：`InteractableCanvasGroupTests` 十条（各类控件从没禁用就没有组；ReSolve / Variant 切换后也没有；读、写 `true` 都不挂；
+禁用挂一个、再启用仍是那一个；运行中途第一次禁用父节点才挂上的组照样让子树的 Selectable 不可用；声明 `false` 开屏就有；无基础值的 Variant 禁用在同一个组上自愈；代码禁用仍是运行期接管；
+`<Animation>` 的淡入淡出组与禁用共用，先后两种顺序各一条）。整套 `PromptUGUI.Tests.EditMode` 6014 条只红
+`ClipRectRenderTests.Every_shader_honours_the_masks_softness`（main 上就红，与本改动无关）；`EditorOnly` 482 条全绿；
+`PlayMode` 363 条整套跑红两条（`AnimationPlayTests.Count_with_target_refs_screen_scope_Text`、Toast 一条 Input System 内部
+NRE），单跑与整类重跑都绿，算偶发。在宿主工程中跑通。
