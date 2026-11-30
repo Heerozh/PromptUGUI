@@ -15,7 +15,7 @@ namespace PromptUGUI.Controls.Internal
     {
         private readonly StateBroadcaster _broadcaster = new();
         private readonly Subject<Unit> _clicked = new();
-        private int _bornFrame = int.MinValue;
+        private int _bornFrame = BornFrame.NotYet;
 
         public Observable<InteractState> OnState => _broadcaster.OnState;
 

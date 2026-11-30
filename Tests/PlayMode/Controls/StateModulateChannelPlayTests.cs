@@ -123,6 +123,23 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         }
 
         [UnityTest]
+        public IEnumerator ToggleCheck_InARuntimeSubtree_ShowsAtOnceWhenAuthoredOn()
+        {
+            // Built and applied before it is activated: an authored isOn is how the row starts, not a later check.
+            UI.LoadDocument("t",
+                "<?xml version='1.0' encoding='utf-8'?><PromptUGUI version='1'>"
+                + "<Template name='Row'><Toggle id='a' isOn='true'>a</Toggle></Template>"
+                + "<Screen name='S'><Frame id='host' anchor='stretch'/></Screen></PromptUGUI>");
+            var screen = UI.Open("S");
+            yield return null;
+
+            var row = screen.Instantiate("Row", screen.Get("host"));
+            var check = row.GameObject.transform.Find("Background/Checkmark").GetComponent<CanvasGroup>();
+
+            Assert.AreEqual(1f, check.alpha, 1e-3f, "shown from the first frame, no fade-in");
+        }
+
+        [UnityTest]
         public IEnumerator DefaultGrey_ReachesTheUploadedGlyphs_AndTheTextKeepsItsColour()
         {
             var screen = Open("<Btn id='b' width='80' height='30'><Text id='t'>Hi</Text></Btn>");

@@ -35,12 +35,26 @@
   `ApplyScales`）→ pixel snap → 延后的初始隐藏 → 其余照旧。只挪了「激活根」这一行。
 - 激活放在「打开中」窗口（`IsOpening`）之内：触发器与 `<Show>` 在 `OnEnable` 时回放状态，看到的是「这是初态」而不是「用户刚改了」，与今天应用时
   的判断一致。
-- 激活放在算缩放之前：激活会让根的 RectTransform 量到画布尺寸、触发 `RectTransformDimensionsChanged`；那时 `_hasFactorScale` 还没算出来，
-  只走 `ApplyCanvasScaler` 这条轻路——与今天相同，不会把整屏再 ReSolve 一遍。
+- 激活放在算缩放之前，与今天相同。激活不改根的尺寸（画布在未激活时已量好），不触发尺寸回调；在应用中途建了声明 `Nx` 的运行期子树时，
+  `_hasFactorScale` 在激活前就已为真——这是唯一与今天不同的地方，有用例守着「整屏不多应用一遍」。
 - **可行性**：`TmpPrimer` 之后，未激活的 TMP 量得准（`Screen` 里那段注释已写明「历史原因如此，现在延后只为顺序」）；运行期子树已经这样做了，
   对照测试兜着。
 - **对照**：留一个只给测试用的内部开关（`Screen.ApplyOnActiveTreeForTests`）切回旧顺序；`ScreenOpenParityTests` 对一组整屏样本分别用新旧
-  顺序打开，按运行期子树那套两段比对（建好时；把隐藏节点全部显示出来之后）逐节点比较。
+  顺序打开，按运行期子树那套两段比对（建好时；把隐藏节点全部显示出来之后）逐节点比较。快照不比关闭的 Graphic 的 CanvasRenderer 色：它不绘制，
+  旧顺序会在程序化 Btn 退役的宿主 Image 上留下 Unity ColorTint 的默认禁用色（应用 `interactable='false'` 时它还是目标图），新顺序不留。
+- **读激活树的工作等树激活。** `TmpPrimer` 让未激活的 TMP 量得准，但布局组（VStack 等）的首选尺寸在未激活时一律是 0，未激活的 TMP 也没有
+  生成字形。应用属性时要读这些的是 `<Animation>` 的首次 Fire / 建立状态：`hug` 端点要量内容（静止的 `reveal-from='hug'`、`checked` 初始为开、
+  默认的 `reveal-to='hug'`），`char-*` 通道要读字形。新增 `Screen.WhenLive(control, action)`：整屏打开时排到 `SetActive(true)` 之后立刻执行
+  （在缩放与推迟的初始隐藏之前，和旧顺序在应用中途读的时机一致，被绑定隐藏的页此时仍显示）；运行期子树里排到建完、激活之后（`DeferAfterBuild`，
+  若它本身在一块还在打开的屏里，再排到屏激活之后）；其余情况立即执行。`Animation` 在树未激活时应用，就把「静止状态 + 触发器订阅」按原顺序一起
+  交给它；打开时的 Fire 仍在打开窗口内，补间照样扣到下一帧。运行期子树从 #191 起就在未激活时应用，`itemTemplate` 行里的 `reveal-from='hug'`、
+  `char-color` 一直不对（无用例覆盖），这一改一并修好。
+- **出生前的状态变化也算初态。** `BornFrame` 在 `OnEnable` 记出生帧，出生帧内的状态变化直接到位、之后的才淡入。应用属性时 Toggle 还没启用，
+  作者写的 `isOn='true'` 被当成后来的勾选、勾淡入（运行期子树同样从 #191 起如此）。`BornFrame.IsCurrent` 把「还没记出生帧」也算作出生帧：
+  控件出生前发生的事就是它的初态。其余用 `BornFrame` 的地方（Selectable 的状态过渡只在激活后发生、reactor 首次配置即记、ScrollList 在
+  `OnAttached` 记）不受影响。
+- **焊接组按块自己的开关数成员。** `GlassGroupPanel` 打包时跳过 `!isActiveAndEnabled` 的成员，本意是去掉被 Variant 隐藏的块；应用属性时整屏
+  未激活，一个都打包不上（画布重建时才补上，打开后材质不就绪）。成员都是组的兄弟节点，改看 `activeSelf && enabled`：组在画时与原判断等价。
 
 ### 3.2 颜色解析缓存（D2）
 
@@ -64,9 +78,11 @@
 
 ## 4. 行为变化
 
-1. 自定义控件在整屏里的 `[UIAttr]` setter、`OnAfterApply` 也在未激活状态下运行（运行期子树已经如此），组件的 `Awake` / `OnEnable` 在应用完之后。
-   C# skill 的 Custom controls 一节改成「整屏与运行期子树都这样」。
-2. 其余三项不改外部行为。
+1. 自定义控件在整屏里的 `[UIAttr]` setter、`OnAfterApply` 也在未激活状态下运行（运行期子树已经如此），组件的 `Awake` / `OnEnable` 在应用完之后；
+   这些钩子里查布局（`LayoutUtility` 等）得 0。C# skill 的 Custom controls 一节改成「整屏与运行期子树都这样」。
+2. 关屏时 reveal 补间还在跑：取消补间也会走结算回调，回调访问已销毁的宿主抛 `MissingReferenceException`（原有 bug，对照样本里编辑器版 Toggle
+   在画布更新时补发 `onValueChanged` 才暴露）。结算回调在宿主已销毁时直接返回。
+3. 其余三项不改外部行为。
 
 ## 5. 测试
 

@@ -54,7 +54,7 @@ namespace PromptUGUI.Controls.Internal
         private Graphic _graphic;
         private ProceduralPanel _panel;     // non-null ⇒ the target draws procedurally
         private bool _baseCaptured;
-        private int _bornFrame = int.MinValue;
+        private int _bornFrame = BornFrame.NotYet;
         private ColorSpec _baseColor = ColorSpec.Solid(Color.white);
         private ColorSpec? _selectedBase;   // base while the source is selected (Tab/Toggle isOn); null ⇒ none
         private bool _selected;             // pushed by the owning control via SetSelected

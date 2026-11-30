@@ -1331,6 +1331,7 @@ namespace PromptUGUI.Application
         internal static void ResetForTests()
         {
             _loadGeneration++;
+            Screen.ApplyOnActiveTreeForTests = false;
             Locale.ResetForTestsInternal();
             Orientation.ResetForTestsInternal();
             Theme.ResetForTestsInternal();

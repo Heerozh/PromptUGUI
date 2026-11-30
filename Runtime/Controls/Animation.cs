@@ -79,6 +79,21 @@ namespace PromptUGUI.Controls
                 _revealInitialized = false;   // new endpoints → re-establish the resting box
             }
 
+            // What an animation does when it first fires or establishes its state reads the live tree — a hug
+            // endpoint measures the laid-out content, a char-* channel the generated glyphs — and an inactive tree
+            // has neither: a Screen being opened and a runtime subtree are applied before they go live (spec
+            // 2026-11-30 screen-open-cost §3.1). The resting state and the trigger, whose first fire starts from
+            // it, wait for that together, in this order.
+            if (!GameObject.activeInHierarchy)
+            {
+                PromptUGUI.Application.Screen.WhenLive(this, FinishApply);
+                return;
+            }
+            FinishApply();
+        }
+
+        private void FinishApply()
+        {
             // Reveal's resting state is reveal-from, NOT identity: "hidden until something opens it"
             // is what the channel means, and an on="expand@..." subtree has no business being
             // visible before the expand (FND §2.4.4). Established BEFORE base.OnAfterApply, because
@@ -168,6 +183,9 @@ namespace PromptUGUI.Controls
 
         void Internal.IRevealTarget.OnRevealSettled(bool reversed)
         {
+            // A cancelled motion completes its awaiter too — and Dispose cancels while the Screen is torn down, when
+            // the host is already gone. Nothing is left to settle then.
+            if (RevealHost == null) return;
             // Landed on an endpoint: remember whether it shows everything, so the next ReSolve
             // re-asserts the same clip state, and drop the mask when nothing is hidden any more
             // (a live RectMask2D breaks batching for the whole subtree).

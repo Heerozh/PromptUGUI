@@ -1,11 +1,8 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
 using PromptUGUI.Application;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace PromptUGUI.Tests.EditMode.Application
 {
@@ -56,7 +53,15 @@ namespace PromptUGUI.Tests.EditMode.Application
             ("hidden root", "<Frame size='20x20' hidden='true'><Text>hidden</Text></Frame>"),
             // Not here: a <Popover> or <Show> root. Both show and hide themselves and are left out of the inactive
             // build (spec §3.1); RuntimeSubtreeBuiltInactiveTests checks them against their screen-built twins.
+            ("reveals", "<VStack width='200' height='hug' spacing='0'>"
+                         + "<Toggle id='t' isOn='true' height='20'>T</Toggle>"
+                         + "<Animation on='checked@t' reverse-on='unchecked@t' reveal='y'>" + Rows + "</Animation>"
+                         + "<Animation on='manual' reveal='y' reveal-from='hug' reveal-to='0'>" + Rows + "</Animation>"
+                         + "<Animation on='manual' reveal='y'>" + Rows + "</Animation></VStack>"),
         };
+
+        // Three 44-high rows: a revealed content 140 high.
+        private const string Rows = "<VStack width='200' spacing='4'><Btn height='44'/><Btn height='44'/><Btn height='44'/></VStack>";
 
         private static IEnumerable<TestCaseData> Cases()
             => Samples.Select(s => new TestCaseData(s.Body).SetName("Runtime_instance_matches_the_screen_built_one: " + s.Name));
@@ -76,108 +81,17 @@ namespace PromptUGUI.Tests.EditMode.Application
             var runtimeBuilt = s.Get("host").GameObject.transform.GetChild(0);
             Canvas.ForceUpdateCanvases();
             Canvas.ForceUpdateCanvases();
-            var diffs = Compare("as built", Describe(screenBuilt), Describe(runtimeBuilt));
+            var diffs = ParitySnapshot.Compare("as built", "screen-built", ParitySnapshot.Describe(screenBuilt),
+                "runtime", ParitySnapshot.Describe(runtimeBuilt));
 
-            ShowEverything(screenBuilt);
-            ShowEverything(runtimeBuilt);
+            ParitySnapshot.ShowEverything(screenBuilt);
+            ParitySnapshot.ShowEverything(runtimeBuilt);
             Canvas.ForceUpdateCanvases();
             Canvas.ForceUpdateCanvases();
-            diffs.AddRange(Compare("all shown", Describe(screenBuilt), Describe(runtimeBuilt)));
+            diffs.AddRange(ParitySnapshot.Compare("all shown", "screen-built", ParitySnapshot.Describe(screenBuilt),
+                "runtime", ParitySnapshot.Describe(runtimeBuilt)));
 
             Assert.IsEmpty(diffs, string.Join("\n", diffs.Take(12)));
         }
-
-        private static List<string> Compare(string phase, List<string> screenBuilt, List<string> runtime)
-        {
-            var diffs = new List<string>();
-            if (screenBuilt.Count != runtime.Count)
-                diffs.Add($"{phase}: line count: screen-built {screenBuilt.Count}, runtime {runtime.Count}");
-            for (var i = 0; i < Mathf.Min(screenBuilt.Count, runtime.Count); i++)
-                if (screenBuilt[i] != runtime[i])
-                    diffs.Add($"{phase}:\n  screen-built: {screenBuilt[i]}\n       runtime: {runtime[i]}");
-            return diffs;
-        }
-
-        // The same on both sides, as a bind callback would: every node switched on.
-        private static void ShowEverything(Transform root)
-        {
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
-        }
-
-        // ── snapshot ────────────────────────────────────────────────────────────────────
-
-        private static List<string> Describe(Transform root)
-        {
-            var lines = new List<string>();
-            foreach (var t in root.GetComponentsInChildren<Transform>(true))
-                Describe(t, root, lines);
-            return lines;
-        }
-
-        private static void Describe(Transform t, Transform root, List<string> lines)
-        {
-            var path = PathOf(t, root);
-            lines.Add($"{path} active={t.gameObject.activeSelf}");
-            if (t is RectTransform r)
-                lines.Add($"{path} rect amin={V(r.anchorMin)} amax={V(r.anchorMax)} pivot={V(r.pivot)} pos={V(r.anchoredPosition)}"
-                          + $" delta={V(r.sizeDelta)} size={F(r.rect.width)}x{F(r.rect.height)} scale={V(r.localScale)}"
-                          + $" rot={F(r.localEulerAngles.z)}");
-            var comps = t.GetComponents<Component>();
-            lines.Add($"{path} components={string.Join(",", comps.Select(c => c == null ? "null" : c.GetType().Name))}");
-            // Not in the active hierarchy: nothing on it is drawn, hit or laid out yet.
-            if (!t.gameObject.activeInHierarchy) return;
-            foreach (var c in comps)
-            {
-                if (c == null) continue;
-                if (c is Behaviour b) lines.Add($"{path} {c.GetType().Name}.enabled={b.enabled}");
-                switch (c)
-                {
-                    case TMP_Text tmp:
-                        lines.Add($"{path} text='{tmp.text}' size={F(tmp.fontSize)} font={tmp.font?.name}"
-                                  + $" align={tmp.alignment} wrap={tmp.textWrappingMode} overflow={tmp.overflowMode}"
-                                  + $" pref={F(tmp.preferredWidth)}x{F(tmp.preferredHeight)} margin={tmp.margin}");
-                        break;
-                    case Image img:
-                        lines.Add($"{path} image sprite={(img.sprite ? img.sprite.name : "-")} type={img.type}"
-                                  + $" fill={F(img.fillAmount)} preserve={img.preserveAspect}");
-                        break;
-                    case LayoutElement le:
-                        lines.Add($"{path} layout ignore={le.ignoreLayout} min={F(le.minWidth)},{F(le.minHeight)}"
-                                  + $" pref={F(le.preferredWidth)},{F(le.preferredHeight)} flex={F(le.flexibleWidth)},{F(le.flexibleHeight)}");
-                        break;
-                    case Selectable sel:
-                        lines.Add($"{path} selectable interactable={sel.interactable} transition={sel.transition}"
-                                  + $" target={(sel.targetGraphic ? PathOf(sel.targetGraphic.transform, root) : "-")}");
-                        break;
-                    case CanvasGroup cg:
-                        lines.Add($"{path} group alpha={F(cg.alpha)} interactable={cg.interactable} blocks={cg.blocksRaycasts}");
-                        break;
-                }
-                if (c is Graphic g)
-                    lines.Add($"{path} {g.GetType().Name} color={g.color} tint={g.canvasRenderer.GetColor()}"
-                              + $" alpha={F(g.canvasRenderer.GetAlpha())} material={(g.material ? g.material.name : "-")}"
-                              + $" raycast={g.raycastTarget}");
-                if (c is UnityEngine.UI.Toggle toggle) lines.Add($"{path} isOn={toggle.isOn}");
-                if (c is Slider slider) lines.Add($"{path} value={F(slider.value)}");
-                if (c is HorizontalOrVerticalLayoutGroup stack)
-                    lines.Add($"{path} stack spacing={F(stack.spacing)} padding={stack.padding} align={stack.childAlignment}");
-                if (c is ContentSizeFitter fitter)
-                    lines.Add($"{path} fitter h={fitter.horizontalFit} v={fitter.verticalFit}");
-            }
-        }
-
-        private static string PathOf(Transform t, Transform root)
-        {
-            var parts = new List<string>();
-            for (var cur = t; cur != null && cur != root.parent; cur = cur.parent)
-                parts.Add(cur.name + "#" + cur.GetSiblingIndex());
-            parts.Reverse();
-            return string.Join("/", parts);
-        }
-
-        private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
-        private static string V(Vector2 v) => F(v.x) + "," + F(v.y);
-        private static string V(Vector3 v) => F(v.x) + "," + F(v.y) + "," + F(v.z);
     }
 }
