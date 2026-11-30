@@ -1525,11 +1525,16 @@ namespace PromptUGUI.Controls
                 if (host.GetSiblingIndex() != j) host.SetSiblingIndex(j);
             }
 
+            // A grid's new cells get their cell size before the callback sees them (spec 2026-11-30 §5.6, GRID-D6).
+            var grid = IsGrid;
             for (var j = 0; j < count; j++)
+            {
+                if (grid) FitCell(HostOf(_slots[j]));
                 if (!binding.TryBind(_slots[j], j))
                     throw new InvalidCastException(
                         $"itemTemplate='{_itemTemplate}' instantiated {_slots[j].GetType().Name}, " +
                         $"but BindItems expected {binding.SlotType.Name}");
+            }
         }
 
         // ───── virtual mode (spec 2026-09-29-scrolllist-virtualization §5) ─────
