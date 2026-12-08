@@ -33,6 +33,7 @@ namespace PromptUGUI.Application
             reg.Register<Dropdown>("Dropdown", null, runtimeStateAttr: "value");
             reg.Register<ScrollList>("ScrollList", null);
             reg.Register<Scrollbar>("Scrollbar", null);
+            reg.Register<Column>("Column", null, defaultTextAttr: "text");
             reg.Register<InputField>("InputField", null, defaultTextAttr: "text");
             reg.Register<Suggestions>("Suggestions", null);
             reg.Register<Popover>("Popover", null);

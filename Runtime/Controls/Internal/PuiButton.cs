@@ -64,6 +64,13 @@ namespace PromptUGUI.Controls.Internal
             base.InstantClearState();
         }
 
+        /// <summary>
+        /// A persistent "on" for a button that is not a toggle: a table's <c>&lt;Column&gt;</c> while it sorts the list (spec
+        /// 2026-12-09-scrolllist-table §5.10). At rest it then reads <see cref="InteractState.Selected"/>, the way an
+        /// <c>isOn</c> tab does; hover / press / disabled still override it. A click does not change it — the owner does.
+        /// </summary>
+        internal void SetOn(bool on) => _broadcaster.SetOn(on);
+
         /// <summary>The control this button's user activations are cues of; null for one that raises none (spec 2026-11-23-ui-sfx-cues §7.1).</summary>
         internal ISfxActivationSink SfxSink { get; set; }
 

@@ -373,6 +373,14 @@ namespace PromptUGUI.Controls
         /// <summary>The parsed <c>size</c> / <c>width</c> / <c>height</c> of an <see cref="OwnsGeometry"/> control.</summary>
         internal virtual void ApplyOwnSize(SizeSpec sizeSpec) { }
 
+        /// <summary>
+        /// The <c>size</c> / <c>width</c> / <c>height</c> as declared, on every pass, before anything is resolved
+        /// against the parent. For a control whose box another control writes but which still declares a size of its
+        /// own — a table's <c>&lt;Column width&gt;</c> (spec 2026-12-09-scrolllist-table §4.1), whose list grows it past
+        /// the declared width and needs that width back on the next layout.
+        /// </summary>
+        internal virtual void OnDeclaredSize(SizeSpec sizeSpec) { }
+
         // 通用属性应用（由 ScreenInstantiator 在子类自身属性应用之后调用）。
         // hidden / interactable 为 null = 本 pass 不写：未声明（hidden），或已被运行期接管
         // （ControlAttributeApplier 判定，spec 2026-09-17-common-attr-runtime-state-design）。
@@ -385,6 +393,7 @@ namespace PromptUGUI.Controls
             flow &= ParticipatesInLayout;
 
             var sizeSpec = SizeSpec.Parse(size, width, height);
+            OnDeclaredSize(sizeSpec);
 
             if (OwnsGeometry)
             {
