@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using R3;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -47,6 +48,7 @@ namespace PromptUGUI.Controls.Internal
         private readonly List<Column> _columns = new();
         private readonly List<TableLayoutModel.ColumnInput> _inputs = new();
         private readonly TableLayoutModel _model = new();
+        private readonly List<IDisposable> _clicks = new();
 
         // The <Scrollbar> children in document order; routed per axis on every apply (RouteBars).
         private readonly List<Scrollbar> _bars = new();
@@ -119,6 +121,10 @@ namespace PromptUGUI.Controls.Internal
             if (column == null || _columns.Contains(column)) return;
             _columns.Add(column);
             column.LayoutChanged = MarkDirty;
+            // A header click sorts through the list, which tells every column (ShowSort); OnClick itself fires for any click.
+            _clicks.Add(column.OnClick.Subscribe(_ => _list.OnHeaderClicked(column)));
+            var sort = _list.Sort;
+            column.SetSortState(column.Cell != null && column.Cell == sort.Cell, sort.Direction);
             MarkDirty();
         }
 
@@ -187,6 +193,7 @@ namespace PromptUGUI.Controls.Internal
                 _inputs.Add(new TableLayoutModel.ColumnInput(c.DeclaredWidth ?? 0f, c.Grow, c.Hidden));
             _model.Solve(_inputs, _frozen, width);
             _version++;
+            ShowSort(_list.Sort);   // a column's cell may have changed with a variant
 
             LayoutChrome();
             LayoutHeader();
@@ -479,10 +486,19 @@ namespace PromptUGUI.Controls.Internal
                 if (parts.Slots[i] != null && parts.Slots[i].parent == parts.Host) parts.Slots[i].SetAsLastSibling();
         }
 
+        /// <summary>Marks the column that sorts the list (selected, its caret, sort-* blocks); clears the others.</summary>
+        public void ShowSort(ListSort sort)
+        {
+            foreach (var c in _columns)
+                c.SetSortState(c.Cell != null && c.Cell == sort.Cell, sort.Direction);
+        }
+
         public void Dispose()
         {
             _disposed = true;
             foreach (var c in _columns) c.LayoutChanged = null;
+            foreach (var d in _clicks) d.Dispose();
+            _clicks.Clear();
             if (_ownsHBar) _hBar?.Dispose();
             _hScroll.Host = null;
         }

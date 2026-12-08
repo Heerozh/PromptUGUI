@@ -31,7 +31,7 @@ namespace PromptUGUI.Application
             reg.Register<Progress>("Progress", null, runtimeStateAttr: "value");
             reg.Register<Cooldown>("Cooldown", null, runtimeStateAttr: "value");
             reg.Register<Dropdown>("Dropdown", null, runtimeStateAttr: "value");
-            reg.Register<ScrollList>("ScrollList", null);
+            reg.Register<ScrollList>("ScrollList", null, runtimeStateAttr: "sortBy");
             reg.Register<Scrollbar>("Scrollbar", null);
             reg.Register<Column>("Column", null, defaultTextAttr: "text");
             reg.Register<InputField>("InputField", null, defaultTextAttr: "text");

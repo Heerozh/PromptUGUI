@@ -608,5 +608,190 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.Greater(list.Table.HorizontalOffset, 0f, "wheel down + Shift = further right");
             Assert.AreEqual(0f, list.ContentRect.anchoredPosition.y, 0.01f, "not up or down");
         }
+
+        // ───── 6. sorting ─────
+
+        private static string[] Shown(ScrollList list) =>
+            list.Slots.Select(r => ((Control)r.Get("name")).GameObject.GetComponentInChildren<TMP_Text>(true).text).ToArray();
+
+        private static string[] Names(IEnumerable<Member> members) => members.Select(m => m.Name).ToArray();
+
+        private static void Keys(ScrollList list)
+        {
+            list.SortKey<Member, int>("level", m => m.Level);
+            list.SortKey<Member, long>("score", m => m.Score);
+        }
+
+        [Test]
+        public void Clicking_a_sortable_header_sorts_the_rows_and_marks_the_column()
+        {
+            var list = Open();
+            Keys(list);
+            var members = Members(12);
+            Bind(list, members);
+            Tick(list);
+            var seen = new List<ListSort>();
+            using var sub = list.OnSortChanged.Subscribe(seen.Add);
+
+            Col("cLevel").SimulateClick();
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Level)), Shown(list),
+                "level's first direction is desc; equal levels keep the host's order");
+            Assert.AreEqual(new ListSort("level", SortDirection.Descending), list.Sort);
+            CollectionAssert.AreEqual(new[] { ListSort.None, new ListSort("level", SortDirection.Descending) }, seen);
+            Assert.IsTrue(Col("cLevel").IsSorted);
+            Assert.AreEqual(SortDirection.Descending, Col("cLevel").Direction);
+            Assert.IsFalse(Col("cScore").IsSorted);
+            Assert.IsTrue(Col("cLevel").CaretImage.gameObject.activeSelf);
+
+            Col("cLevel").SimulateClick();
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members.OrderBy(m => m.Level)), Shown(list), "again: the other way");
+            Assert.AreEqual(SortDirection.Ascending, list.Sort.Direction);
+
+            Col("cScore").SimulateClick();
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Score)), Shown(list));
+            Assert.IsFalse(Col("cLevel").IsSorted, "one sorting column at a time");
+            Assert.IsTrue(Col("cScore").IsSorted);
+        }
+
+        [Test]
+        public void A_header_without_sort_does_not_sort_but_still_reports_the_click()
+        {
+            var list = Open();
+            Keys(list);
+            var members = Members(6);
+            Bind(list, members);
+            var clicks = 0;
+            using var sub = Col("cName").OnClick.Subscribe(_ => clicks++);
+            Col("cName").SimulateClick();
+            Tick(list);
+            Assert.AreEqual(1, clicks);
+            Assert.IsFalse(list.Sort.IsSorted);
+            CollectionAssert.AreEqual(Names(members), Shown(list));
+        }
+
+        [Test]
+        public void Keyed_rows_follow_their_items_when_the_sort_changes()
+        {
+            var list = Open();
+            Keys(list);
+            var members = Members(10);
+            Bind(list, members);
+            Tick(list);
+            var before = Shown(list);
+            var rowOf = new Dictionary<string, IControl>();
+            for (var i = 0; i < before.Length; i++) rowOf[before[i]] = list.Slots[i];
+            Col("cScore").SimulateClick();
+            Tick(list);
+            Assert.AreEqual(10, list.SlotCount);
+            var shown = Shown(list);
+            for (var i = 0; i < shown.Length; i++)
+                Assert.AreSame(rowOf[shown[i]], list.Slots[i], $"{shown[i]} kept its row");
+        }
+
+        [Test]
+        public void A_sort_change_scrolls_back_to_the_start()
+        {
+            var list = Open();
+            Keys(list);
+            Bind(list, Members(30));
+            Settle(list);
+            list.ContentRect.anchoredPosition = new Vector2(list.ContentRect.anchoredPosition.x, 200f);
+            list.Table.HorizontalOffset = 10f;
+            Col("cLevel").SimulateClick();
+            Settle(list);
+            Assert.AreEqual(0f, list.ContentRect.anchoredPosition.y, 0.5f);
+            Assert.AreEqual(10f, list.Table.HorizontalOffset, 0.01f, "sideways stays where it was");
+        }
+
+        [Test]
+        public void SortBy_in_xml_sorts_from_the_first_push()
+        {
+            var list = Open("sortBy='score'");
+            Keys(list);
+            var members = Members(12);
+            Bind(list, members);
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Score)), Shown(list));
+            Assert.IsTrue(Col("cScore").IsSorted);
+            Assert.AreEqual(SortDirection.Descending, Col("cScore").Direction, "the column's own sort direction");
+        }
+
+        [Test]
+        public void A_sort_without_its_key_shows_the_host_order_and_warns_once_until_the_key_arrives()
+        {
+            var list = Open("sortBy='score'");
+            var members = Members(12);
+            LogAssert.Expect(LogType.Warning, new Regex("'score'.*no SortKey"));
+            Bind(list, members);
+            Bind(list, members);   // once
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members), Shown(list));
+            Assert.IsTrue(Col("cScore").IsSorted, "the header shows the sort all the same");
+
+            Keys(list);
+            Tick(list);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Score)), Shown(list), "sorted as the key arrives");
+        }
+
+        [Test]
+        public void A_ReSolve_does_not_put_sortBy_back_after_a_click()
+        {
+            var list = Open("sortBy='score'");
+            Keys(list);
+            var members = Members(12);
+            Bind(list, members);
+            Col("cLevel").SimulateClick();
+            UI.Variants.Set("portrait", true);   // a ReSolve
+            Tick(list);
+            Assert.AreEqual(new ListSort("level", SortDirection.Descending), list.Sort);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Level)), Shown(list));
+        }
+
+        [Test]
+        public void A_sortBy_variant_applies_while_nobody_changed_the_sort()
+        {
+            var list = Open("sortBy='score' sortBy.portrait='level'");
+            Keys(list);
+            var members = Members(12);
+            Bind(list, members);
+            UI.Variants.Set("portrait", true);
+            Tick(list);
+            Assert.AreEqual(new ListSort("level", SortDirection.Descending), list.Sort);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Level)), Shown(list));
+        }
+
+        [Test]
+        public void A_plain_list_sorts_from_code()
+        {
+            var list = Open(columns: "");
+            Assert.IsFalse(list.IsTable);
+            Keys(list);
+            var members = Members(9);
+            Bind(list, members);
+            list.SortBy("level", SortDirection.Descending);
+            CollectionAssert.AreEqual(Names(members.OrderByDescending(m => m.Level)), Shown(list));
+            list.SortBy("level");   // the sorting cell: the other way
+            CollectionAssert.AreEqual(Names(members.OrderBy(m => m.Level)), Shown(list));
+            list.SortBy("score");   // a new cell with no column: ascending
+            CollectionAssert.AreEqual(Names(members.OrderBy(m => m.Score)), Shown(list));
+            list.ClearSort();
+            CollectionAssert.AreEqual(Names(members), Shown(list), "the host's order");
+        }
+
+        [Test]
+        public void A_new_push_is_shown_in_the_current_sort()
+        {
+            var list = Open();
+            Keys(list);
+            Bind(list, Members(8));
+            Col("cScore").SimulateClick();
+            var next = Members(14).Reverse().ToArray();
+            Bind(list, next);
+            Tick(list);
+            CollectionAssert.AreEqual(Names(next.OrderByDescending(m => m.Score)), Shown(list));
+        }
     }
 }

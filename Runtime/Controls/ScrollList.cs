@@ -1016,6 +1016,132 @@ namespace PromptUGUI.Controls
         /// <summary>The bar of the list's own axis (a table's vertical bar); null before the first apply.</summary>
         internal Scrollbar VerticalBar => _bar;
 
+        // ───── sorting (spec 2026-12-09-scrolllist-table §4.2 / §5.7) ─────
+
+        // Made on first use: a list that never sorts keeps no copy of the host's order.
+        private ListSorter _sorter;
+
+        private ListSorter Sorter => _sorter ??= new ListSorter();
+
+        /// <summary>
+        /// Registers (or replaces) the value column <paramref name="cell"/> sorts by — compared with
+        /// <paramref name="comparer"/>, or <see cref="Comparer{T}.Default"/>. <typeparamref name="T"/> is the item type of
+        /// <c>BindItems</c>; a push of another type throws <see cref="InvalidOperationException"/>. A list already sorted by
+        /// <paramref name="cell"/> (<c>sortBy</c> comes before any key) shows the sort as soon as the key arrives.
+        /// </summary>
+        public void SortKey<T, TValue>(string cell, Func<T, TValue> value, IComparer<TValue> comparer = null)
+        {
+            var had = Sorter.HasKey(cell);
+            _sorter.Register(cell, value, comparer);
+            // Sorted by this column with no value until now: the list has shown the host's order — show the sort.
+            if (!had && _sorter.State.Cell == cell) ShowSortChange();
+        }
+
+        /// <summary>Sorts by <paramref name="cell"/> in <paramref name="direction"/>. Scrolls to the start when the sort changes.</summary>
+        public void SortBy(string cell, SortDirection direction) => ChangeSort(new ListSort(cell, direction));
+
+        /// <summary>
+        /// What a click on <paramref name="cell"/>'s header does: sorts by it in its column's <c>sort</c> direction (ascending
+        /// for a cell with no sortable column), or the other way when it already sorts the list.
+        /// </summary>
+        public void SortBy(string cell)
+        {
+            if (string.IsNullOrEmpty(cell))
+            {
+                ClearSort();
+                return;
+            }
+            if (Sorter.Toggle(cell, FirstDirectionOf(cell))) ShowSortChange();
+        }
+
+        /// <summary>Back to the order the host pushed. Scrolls to the start when the list was sorted.</summary>
+        public void ClearSort()
+        {
+            if (_sorter != null) ChangeSort(ListSort.None);
+        }
+
+        /// <summary>The current sort; <see cref="ListSort.None"/> = the host's order.</summary>
+        public ListSort Sort => _sorter?.State ?? ListSort.None;
+
+        /// <summary>The current sort on subscribe, then every change (equal values are not repeated).</summary>
+        public Observable<ListSort> OnSortChanged => Sorter.OnChanged;
+
+        /// <summary>
+        /// The column to sort by at first: a column's <c>cell</c>, in that column's <c>sort</c> direction. <b>Runtime-owned</b>
+        /// (spec §4.1): once a header click or <see cref="SortBy(string)"/> / <see cref="ClearSort"/> changed the sort, a
+        /// ReSolve does not put it back.
+        /// </summary>
+        [UIAttr("sortBy"), Preserve]
+        public string SortByAttr
+        {
+            set
+            {
+                var cell = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (cell == null) ClearSort();
+                else ChangeSort(new ListSort(cell, FirstDirectionOf(cell)));
+            }
+        }
+
+        // The sort as the runtime-state lock compares it (ControlAttributeApplier): "cell asc|desc", or "" for none.
+        internal override string PeekRuntimeState()
+        {
+            var sort = Sort;
+            return sort.IsSorted ? sort.Cell + (sort.Direction == SortDirection.Ascending ? " asc" : " desc") : "";
+        }
+
+        /// <summary>A header was clicked: a sortable column sorts the list (§5.7); any other click changes nothing.</summary>
+        internal void OnHeaderClicked(Column column)
+        {
+            if (column == null || !column.Sortable || column.SortFirst is not SortDirection first) return;
+            if (Sorter.Toggle(column.Cell, first)) ShowSortChange();
+        }
+
+        private void ChangeSort(ListSort sort)
+        {
+            if (Sorter.Set(sort)) ShowSortChange();
+        }
+
+        private SortDirection FirstDirectionOf(string cell)
+        {
+            if (_table != null)
+                foreach (var c in _table.Columns)
+                    if (c.Cell == cell && c.SortFirst is SortDirection first) return first;
+            return SortDirection.Ascending;
+        }
+
+        /// <summary>The order shown changed: mark the header, re-push the host's last push in it, and go back to the start.</summary>
+        private void ShowSortChange()
+        {
+            _table?.ShowSort(Sort);
+            if (_binding == null) return;
+            _binding.Resort(this);
+            ScrollToStart();
+        }
+
+        /// <summary>Re-pushes <paramref name="binding"/>'s last push — the host's order, kept or (never sorted yet) as shown.</summary>
+        internal void Resort<T, TSlot>(ItemBinding<T, TSlot> binding) where TSlot : class, IControl
+        {
+            if (!ReferenceEquals(binding, _binding)) return;
+            OnPush(binding, binding.HostOrder ?? binding.Items);
+        }
+
+        private IReadOnlyList<T> SortPush<T, TSlot>(ItemBinding<T, TSlot> binding, IReadOnlyList<T> items)
+            where TSlot : class, IControl
+        {
+            var host = binding.HostOrder ??= new List<T>();
+            if (!ReferenceEquals(items, host))
+            {
+                // A copy: the host may edit the list it pushed, and a sort change re-pushes this order later.
+                host.Clear();
+                for (var i = 0; i < items.Count; i++) host.Add(items[i]);
+            }
+            var shown = _sorter.Apply(host, binding.SortBuffer ??= new List<T>(), out var missing);
+            if (missing != null)
+                WarnOnce("sort-key:" + missing,
+                    $"sorted by '{missing}', but no SortKey was registered for it — the list shows the host's order until one is.");
+            return shown;
+        }
+
         // ───── table mode (spec 2026-12-09-scrolllist-table) ─────
 
         /// <summary>True when the list is a table: it was built with <c>&lt;Column&gt;</c> children.</summary>
@@ -1519,6 +1645,8 @@ namespace PromptUGUI.Controls
 
             // A table places its rows for the current columns before any is bound (spec 2026-12-09 §5.3).
             _table?.Relayout();
+            // A list that sorts shows the push in its sort; the host's order is kept for the next sort change (§5.7).
+            if (_sorter != null) items = SortPush(binding, items);
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
             binding.Accept(items, _binding, _itemCount, ref _remap);
             var sameBinding = ReferenceEquals(binding, _binding);
@@ -2293,6 +2421,7 @@ namespace PromptUGUI.Controls
             // default one is ours.
             if (_ownsBar) _bar?.Dispose();
             _table?.Dispose();
+            _sorter?.Dispose();
             _reordered.Dispose();
             _atEnd.Dispose();
             base.Dispose();
