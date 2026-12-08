@@ -17,6 +17,8 @@ namespace PromptUGUI.Controls.Internal
         // A drop= target (spec 2026-11-16-drag-drop §5.3): persistent pairs armed / disarmed and over | deny / out,
         // the pending state, and the receive edge.
         DropArmed, DropDisarmed, DropOver, DropDeny, DropOut, DropPending, Receive,
+        // A table <Column>'s sort direction (spec 2026-12-09-scrolllist-table §5.10): three exclusive persistent states.
+        SortAsc, SortDesc, SortNone,
     }
 
     internal sealed class TriggerSpec
@@ -57,6 +59,10 @@ namespace PromptUGUI.Controls.Internal
             ("drop-out@",       TriggerKind.DropOut),
             ("drop-pending@",   TriggerKind.DropPending),
             ("receive@",        TriggerKind.Receive),
+            // A table <Column>'s sort direction (spec 2026-12-09-scrolllist-table §5.10).
+            ("sort-asc@",       TriggerKind.SortAsc),
+            ("sort-desc@",      TriggerKind.SortDesc),
+            ("sort-none@",      TriggerKind.SortNone),
         };
 
         /// <summary>
@@ -108,6 +114,9 @@ namespace PromptUGUI.Controls.Internal
                 case "drop-out": return new TriggerSpec { Kind = TriggerKind.DropOut, Raw = value };
                 case "drop-pending": return new TriggerSpec { Kind = TriggerKind.DropPending, Raw = value };
                 case "receive": return new TriggerSpec { Kind = TriggerKind.Receive, Raw = value };
+                case "sort-asc": return new TriggerSpec { Kind = TriggerKind.SortAsc, Raw = value };
+                case "sort-desc": return new TriggerSpec { Kind = TriggerKind.SortDesc, Raw = value };
+                case "sort-none": return new TriggerSpec { Kind = TriggerKind.SortNone, Raw = value };
             }
             foreach (var (prefix, kind) in s_prefixedKinds)
             {
@@ -127,7 +136,8 @@ namespace PromptUGUI.Controls.Internal
                 "expand / expand@<id> / collapse / collapse@<id> / " +
                 "checked / checked@<id> / unchecked / unchecked@<id> / " +
                 "lift / lift@<id> / drop / drop@<id> / ready / ready@<id> / cooling / cooling@<id> / " +
-                "drop-armed / drop-disarmed / drop-over / drop-deny / drop-out / drop-pending / receive (each also with @<id>) / manual");
+                "drop-armed / drop-disarmed / drop-over / drop-deny / drop-out / drop-pending / receive (each also with @<id>) / " +
+                "sort-asc / sort-desc / sort-none (each also with @<id>) / manual");
         }
     }
 }

@@ -5,6 +5,7 @@ using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
+using PromptUGUI.Parser;
 using R3;
 using TMPro;
 using UnityEngine;
@@ -61,12 +62,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private PromptUGUI.Application.Screen _screen;
 
         private ScrollList Open(string attrs = "", string children = "", string columns = Columns, string width = "200",
-                                string header = "16", string bars = OverlayBars, string template = "Row")
+                                string header = "16", string bars = OverlayBars, string template = "Row",
+                                string outside = "")
         {
             var xml = "<?xml version='1.0' encoding='utf-8'?>\n<PromptUGUI version='1'>" + RowTemplate + BtnRowTemplate
                     + "<Screen name='S'><Frame id='box' anchor='top-left' width='600' height='400'>"
                     + $"<ScrollList id='sl' anchor='top-left' width='{width}' height='200' itemTemplate='{template}' headerHeight='{header}'"
-                    + $" frozenColumns='1' {attrs}>{columns}{bars}{children}</ScrollList>"
+                    + $" frozenColumns='1' {attrs}>{columns}{bars}{children}</ScrollList>" + outside
                     + "</Frame></Screen></PromptUGUI>";
             UI.LoadDocument("test", xml);
             _screen = UI.Open("S");
@@ -792,6 +794,89 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Bind(list, next);
             Tick(list);
             CollectionAssert.AreEqual(Names(next.OrderByDescending(m => m.Score)), Shown(list));
+        }
+
+        // ───── sort-* (spec §5.10) ─────
+
+        // The level column draws its own direction: one block per state, and a trigger on desc.
+        private const string LevelWithBlocks =
+            "<Column id='cName' cell='name' width='60'>Name</Column>"
+            + "<Column id='cLevel' cell='level' width='40' sort='desc' text='Level'>"
+            + "<Show id='up' on='sort-asc'><Frame/></Show>"
+            + "<Show id='down' on='sort-desc'><Frame/></Show>"
+            + "<Show id='flat' on='sort-none'><Frame/></Show>"
+            + "<Trigger id='t' on='sort-desc'/>"
+            + "</Column>"
+            + "<Column id='cScore' cell='score' width='50' sort='desc'>Score</Column>"
+            + "<Column id='cRegion' cell='region' width='70'>Region</Column>";
+
+        private bool Shows(string id) => _screen.Get<Show>(id).GameObject.activeSelf;
+
+        [Test]
+        public void Sort_Show_blocks_follow_the_direction_and_replace_the_caret()
+        {
+            var list = Open(columns: LevelWithBlocks, outside: "<Show id='far' on='sort-desc@cLevel'><Frame/></Show>");
+            Keys(list);
+            Bind(list, Members(6));
+            var level = Col("cLevel");
+            Assert.IsTrue(level.CaretImage == null || !level.CaretImage.gameObject.activeSelf, "no default caret");
+            Assert.IsTrue(Shows("flat"));
+            Assert.IsFalse(Shows("up"));
+            Assert.IsFalse(Shows("down"));
+            Assert.IsFalse(Shows("far"));
+
+            level.SimulateClick();
+            Assert.IsTrue(Shows("down"));
+            Assert.IsFalse(Shows("flat"));
+            Assert.IsTrue(Shows("far"), "@id from outside the column");
+            Assert.IsTrue(level.CaretImage == null || !level.CaretImage.gameObject.activeSelf, "still none while sorted");
+
+            level.SimulateClick();
+            Assert.IsTrue(Shows("up"));
+            Assert.IsFalse(Shows("down"));
+
+            Col("cScore").SimulateClick();
+            Assert.IsTrue(Shows("flat"), "another column sorts the list");
+            Assert.IsTrue(Col("cScore").CaretImage.gameObject.activeSelf, "a column without blocks keeps its caret");
+        }
+
+        [Test]
+        public void A_sort_Trigger_fires_each_time_its_direction_comes()
+        {
+            var list = Open("sortBy='level'", columns: LevelWithBlocks);
+            Keys(list);
+            Bind(list, Members(6));
+            Assert.IsTrue(Shows("down"), "sortBy shows from the start");
+            var fired = 0;
+            using var sub = _screen.Get<Trigger>("t").OnFire.Subscribe(_ => fired++);
+            Col("cLevel").SimulateClick();   // asc
+            Assert.AreEqual(0, fired);
+            Col("cLevel").SimulateClick();   // desc
+            Assert.AreEqual(1, fired);
+            Col("cScore").SimulateClick();   // none
+            Col("cLevel").SimulateClick();   // desc
+            Assert.AreEqual(2, fired);
+        }
+
+        [Test]
+        public void A_bare_sort_block_outside_a_column_fails_to_open()
+        {
+            var ex = Assert.Throws<ParseException>(() => Open(outside: "<Show on='sort-asc'><Frame/></Show>"));
+            StringAssert.Contains("no <Column> ancestor", ex.Message);
+        }
+
+        // The kind is passed by name: TriggerKind is internal, and a public test method cannot take it.
+        [TestCase("sort-asc", "SortAsc", null)]
+        [TestCase("sort-desc", "SortDesc", null)]
+        [TestCase("sort-none", "SortNone", null)]
+        [TestCase("sort-desc@cLevel", "SortDesc", "cLevel")]
+        public void The_sort_events_parse(string on, string kindName, string id)
+        {
+            var kind = (TriggerKind)System.Enum.Parse(typeof(TriggerKind), kindName);
+            var spec = TriggerSpec.Parse(on);
+            Assert.AreEqual(kind, spec.Kind);
+            Assert.AreEqual(id, spec.SourceId);
+            Assert.AreEqual(kind, TriggerSpec.ParseReverseOn(on).Kind, "reverse-on takes them too");
         }
     }
 }

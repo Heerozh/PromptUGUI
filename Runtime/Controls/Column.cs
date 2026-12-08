@@ -458,13 +458,25 @@ namespace PromptUGUI.Controls
             _bgReactor?.SetSelected(sorted);
             ApplySelectedSprite();
             LayoutContent();
-            if (changed) NotifySortShows();
+            if (!changed) return;
+            NotifySortShows();
+            _sortStateChanged?.OnNext(SortShowState);
         }
 
         // ── the sort-* <Show> blocks (spec §5.10) ──
 
         /// <summary>0 = <c>sort-none</c>, 1 = <c>sort-asc</c>, 2 = <c>sort-desc</c>.</summary>
         internal int SortShowState => !_sorted ? 0 : _direction == SortDirection.Ascending ? 1 : 2;
+
+        /// <summary>The <see cref="SortShowState"/> a <c>sort-*</c> trigger kind stands for.</summary>
+        internal static int SortShowStateOf(TriggerKind kind) =>
+            kind switch { TriggerKind.SortAsc => 1, TriggerKind.SortDesc => 2, _ => 0 };
+
+        private Subject<int> _sortStateChanged;
+
+        /// <summary>The new <see cref="SortShowState"/> on every change: what <c>&lt;Trigger on="sort-*"&gt;</c> and
+        /// <c>&lt;Animation on="sort-*"&gt;</c> listen to.</summary>
+        internal Observable<int> OnSortShowState => _sortStateChanged ??= new Subject<int>();
 
         /// <summary>
         /// A <c>&lt;Show on="sort-*"&gt;</c> under this column: re-evaluated now and on every change. One of these replaces
@@ -512,6 +524,7 @@ namespace PromptUGUI.Controls
         {
             UI.Locale.Changed -= ApplyFont;
             _click.Dispose();
+            _sortStateChanged?.Dispose();
             base.Dispose();
         }
     }
