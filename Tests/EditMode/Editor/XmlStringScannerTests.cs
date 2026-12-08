@@ -55,6 +55,18 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Scan_ColumnLabel_ExtractsMsgid()
+        {
+            // A table <Column>'s header label, as text content or text= (defaultTextAttr "text").
+            var xml = "<PromptUGUI version='1'><Screen name='X'><ScrollList itemTemplate='R'>" +
+                      "<Column cell='name' width='60'>Name</Column><Column cell='score' width='40' text='Score'/>" +
+                      "</ScrollList></Screen></PromptUGUI>";
+            var msgids = XmlStringScanner.Scan(xml, "screens/X").Select(e => e.Msgid).ToList();
+            Assert.Contains("Name", msgids);
+            Assert.Contains("Score", msgids);
+        }
+
+        [Test]
         public void Scan_TextAttribute_AlsoExtracts()
         {
             var xml = "<PromptUGUI version='1'><Screen name='X'>" +

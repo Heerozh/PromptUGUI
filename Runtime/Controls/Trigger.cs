@@ -147,6 +147,24 @@ namespace PromptUGUI.Controls
                             else onFire();
                         });
                     }
+                case TriggerKind.SortAsc:
+                case TriggerKind.SortDesc:
+                case TriggerKind.SortNone:
+                    {
+                        // A table <Column>'s sort direction (spec 2026-12-09-scrolllist-table §5.10): persistent like
+                        // checked. The list's sortBy= is applied after this subscribes (attributes go bottom-up), so a
+                        // change while the Screen is still opening is how it starts: established, not fired.
+                        var want = Column.SortShowStateOf(spec.Kind);
+                        var column = Internal.TriggerSourceResolver.FindColumn(this, spec.SourceId);
+                        if (column.SortShowState == want) onInitial();
+                        return column.OnSortShowState.Subscribe(s =>
+                        {
+                            if (s != want) return;
+                            if (Internal.InstantState.Active
+                                || PromptUGUI.Application.UI.OwnerScreenOf(this)?.IsOpening == true) onInitial();
+                            else onFire();
+                        });
+                    }
                 case TriggerKind.Open:
                 case TriggerKind.Loop:
                     onFire();

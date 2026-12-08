@@ -114,6 +114,7 @@ Pre-registered on `UI.Registry`. Use as XML tags by name. 速查目录如下；�
 | `<Dropdown>` | TMP_Dropdown，`OnSelected:int`（`BindOptions`） |
 | `<ScrollList>` | ScrollRect+Mask + Vertical/Horizontal/GridLayoutGroup（XML 静态子节点 + `BindItems`）; `virtualize="true"` builds only the rows near the viewport — one column or a grid (→ `reference/virtualize.md`) |
 | `<Scrollbar>` | `<ScrollList>` / `<Dropdown>` / `<Suggestions>` 的滚动条**部件子元素**：轨道 = 主表面（`radius` 等同 `<Frame>`），滑块 `handle*`；不写就是默认条（见本节末 **`<Scrollbar>`** 小节） |
+| `<Column>` | A **table column** — header cell + the column's declaration (`cell` / `width` / `grow` / `sort`). A `<ScrollList>` with `<Column>` children is a table: a header row, cells lined up in columns, frozen leading columns, sideways scrolling, click-to-sort (→ `reference/controls-table.md`) |
 | `<InputField>` | TMP_InputField，`OnValueChanged` / `OnInput` (user edits only) / `OnEndEdit` / `OnSubmit:string`; optional `submitIcon` button |
 | `<Suggestions>` | Suggestion list **part element of `<InputField>`** (its only legal parent): a floating panel of `itemTemplate` rows the field keeps editing over — ↑↓ highlight, Enter / click chooses (→ `reference/controls-suggestions.md`) |
 | `<Popover>` | A floating panel anchored to any control (emoji picker, row "…" menu, right-click menu): `on="click@<id>"` toggles it from a `<Btn>`, or C# `Open(anchor)` / `OpenAt(point)`; a press outside / Escape closes it, and with `closeOnEditEnd="true"` the end of its field's edit too; never takes part in layout; its children stack like a `<VStack>` (→ `reference/controls-popover.md`) |
@@ -582,6 +583,10 @@ Children of a list are layout-group children: `anchor` / `margin` are dropped (`
 | `reuseItems` | bool | `true` | Rows are **recycled** across `BindItems` pushes: item *i* is bound onto row *i* — or, with a keyed `BindItems(…, key:)`, onto the row its key had — only the extra rows are instantiated and only the rows nobody took are destroyed, so a same-count push instantiates nothing. `false` = destroy and rebuild every row on every push (for a custom-Control row whose internal state is not reset by attributes). The bind callback contract that recycling relies on is in scripting-promptugui-csharp (**List / option push**). |
 | `virtualize` | bool | `false` | **Row virtualization** for long lists (chat, logs, feeds) and grids of cards (inventories): only the rows near the viewport exist, the rest is empty space of the right height — a push or a scroll costs about the same at 100 items as at 10,000. Rows may differ in height (measured as they appear); with `columns` the cells are `cellSize` and the grid is exact. **Fixed when the list is built** (`PUI-SCROLL-VIRTUAL-VARIANT`), and so is whether it is a grid or one column; a vertical list only — not with `direction="horizontal"` or `columns` that is a grid in some variants and one column in others (`PUI-SCROLL-VIRTUAL-LAYOUT`), `reorder` (`…-REORDER`), `reuseItems="false"` (`…-REUSE`) or an unbounded `height="hug"` (`…-HUG`); needs `itemTemplate` (`…-TEMPLATE`). The bind callback also runs while scrolling — subscribe with `.AddTo(row)`. → [`reference/virtualize.md`](reference/virtualize.md) |
 | `stickToEnd` | bool | `false` | **Follow the end** (a chat log): while the viewport is at the end, pushes and size changes (a row rewrapping, the scrollbar appearing, a resize) keep it there, and the first push opens at the end. "At the end" is remembered — only the user scrolling changes it — and with it on the start is not sticky. Both kinds of list; variant-switchable. C#: `ScrollToEnd()` / `IsAtEnd` / `OnAtEndChanged`. |
+| （子元素）`<Column …>` | — | — | **Table mode**: a list with `<Column>` children is a table — a header row of titles, each row's cells (the row template root's direct children named by `cell`) moved into columns, `frozenColumns` leading columns fixed while the rest scroll sideways, sorting by a click on a title. Fixed when the list is built; not with `columns` / `direction="horizontal"` / `reorder` / `height="hug"` (`PUI-TABLE-MODE`). → [`reference/controls-table.md`](reference/controls-table.md) |
+| `headerHeight` | number | `32` | Table mode: height of the header row; the viewport and the vertical bar start below it. `0` = no header. |
+| `frozenColumns` | int ≥ 0 | `0` | Table mode: how many leading columns do not scroll sideways. Variant-switchable (`frozenColumns.portrait="1"`). |
+| `sortBy` | a column's `cell` | — | Table mode: the first sort, in that column's `sort` direction. Runtime-owned — a header click or C# `SortBy` / `ClearSort` wins over a ReSolve. The values are C#: `SortKey(cell, item => value)`. |
 | `reorder` | bool | `false` | **Drag-to-reorder.** Press a row (hold on touch), drag it, the other rows make room live, release and it settles into the gap; C# gets `OnReordered((From, To))`. Works for static children and `BindItems` rows, single column / row and grid — not on a `virtualize` list. Variant-switchable (`reorder.portrait="true"`). → [`reference/reorder.md`](reference/reorder.md) |
 | `reorderHold` | `auto` \| duration | `auto` | How long to hold before the row lifts. `auto` = mouse `0` (lifts on the first drag frame; the wheel scrolls), touch `0.4s` (a finger drag IS the scroll) — and `0` on both when `reorderHandle` is set. Explicit values (`0.4s` / `400ms` / `0.4`) apply to both. |
 | `reorderHandle` | id inside the row | — | Only a press on that node lifts the row; the rest of the row scrolls as usual. Geometric hit (no `raycastTarget` needed — an `<Icon>` grip works). `PUI-REORDER-HANDLE-ID` when the itemTemplate / a static row lacks it. |
@@ -596,7 +601,7 @@ Children of a list are layout-group children: `anchor` / `margin` are dropped (`
 | `tint` | `multiply` / `linear` | — | 见 **Tint blend modes** |
 | `frame` | sprite key | — | Border layer drawn above content & scrollbar, outside the mask — scrolling content never overlaps it. Lazily created. Note: `tint=` affects only the background, not the frame. |
 | `frameColor` | hex / CSS / token | — | Tints the frame layer; setting it alone also activates the layer. |
-| （子元素）`<Scrollbar …/>` | — | 默认条 | The scrollbar is a **direct child element**: `<Scrollbar thickness="6" overlay="true" padding="1.5" radius="pill" handleRadius="pill" …/>` — track = its primary surface, handle = `handle*`. Leave it out for the stock bar. One per list; it follows `direction`. See **`<Scrollbar>`** below / [`reference/controls-scrollbar.md`](reference/controls-scrollbar.md). The old `scrollbar*` attributes are retired (`PUI-SCROLLBAR-RETIRED-ATTR`). |
+| （子元素）`<Scrollbar …/>` | — | 默认条 | The scrollbar is a **direct child element**: `<Scrollbar thickness="6" overlay="true" padding="1.5" radius="pill" handleRadius="pill" …/>` — track = its primary surface, handle = `handle*`. Leave it out for the stock bar. One per list; it follows `direction`. A table takes two: `<Scrollbar axis="horizontal">` is its sideways bar. See **`<Scrollbar>`** below / [`reference/controls-scrollbar.md`](reference/controls-scrollbar.md). The old `scrollbar*` attributes are retired (`PUI-SCROLLBAR-RETIRED-ATTR`). |
 | `mask` | sprite key | follows `sprite` | Viewport clip shape. `mask="custom#slice"` = stencil mask with that sprite (auto-sliced); `mask=""` = square `RectMask2D` clip (cheaper). **Unset auto-tracks the bg `sprite`**: a sprite present (incl. the default) → rounded stencil; `sprite=""`/`sprite="none"` → square, so a transparent list's corners stay square without writing `mask=""`. Explicit `mask=` (any value, incl. `""`) opts out of auto-tracking. Unlike `<Image>`/`<Frame>`, `rect`/`self` are **not** keywords here — `mask` takes a sprite key. **The clip works along the scroll axis only**: a vertical list (and a grid) leaves its left / right open, a horizontal list its top / bottom — a row's glow, shadow or drag-to-reorder lift scale is not cut at the side edge. Rounded corners still clip (the 9-slice mask's corner pieces stay where they are; only its straight sides are extended), and a border-less custom `mask=` sprite keeps its whole shape. A row *wider* than the list therefore shows instead of being hidden — size rows to fit. |
 
 A scrolling card grid with authored placeholders — 4 columns, a thin overlaid scrollbar so the 4th
@@ -635,6 +640,25 @@ A chat channel holding a thousand messages — only the visible rows exist, and 
 ```
 
 Bind it once, with a key: `chat.BindItems(messages, bind, key: m => m.Id)`. What changes for the bind callback, the anchoring rules (why trimming the oldest message does not move what you read) and a full recipe: [`reference/virtualize.md`](reference/virtualize.md).
+
+A member table — the name column frozen on a narrow screen, three columns sortable by a click on the title, the
+actions in the last column (drag sideways to reach them):
+
+```xml
+<ScrollList id="members" anchor="stretch" itemTemplate="MemberRow" virtualize="true"
+            headerHeight="18" frozenColumns="0" frozenColumns.portrait="1" sortBy="level">
+  <Column cell="name"    width="88" grow="1" sort="asc">Name</Column>
+  <Column cell="level"   width="40" sort="desc" align="right">Level</Column>
+  <Column cell="score"   width="52" sort="desc" align="right">Score</Column>
+  <Column cell="actions" width="88"/>
+  <Scrollbar overlay="true"/>
+  <Scrollbar axis="horizontal" overlay="true"/>
+</ScrollList>
+```
+
+The row template's root positions its children freely (a `<Frame>` or `<Btn>`, not a stack); its direct children
+`name` / `level` / `score` / `actions` become the cells. Rows, freezing, sorting (`SortKey` in C#), states, the
+default caret, `sort-*` blocks and lint: [`reference/controls-table.md`](reference/controls-table.md).
 
 ### `<InputField>`
 
@@ -900,7 +924,7 @@ C# 侧：`screen.Get<Pages>("shop").Show("detail")` / `Selected` / `PageIds` / `
 
 两层、两套已知词汇：**轨道 = 控件主表面**（`sprite` / `color` 换皮，`radius` / `borderWidth` / `glow` / `glass`… 逐字同 `<Frame>`）；**滑块 = `handle*` 内层**（`handle` / `handleColor` / `handleRadius`，再加 `handleBorderWidth` / `handleBorderColor` / `handleGlow` / `handleGlowColor` —— 唯一给到描边与外发光的内层，仍无 `glass`）。几何四个：`thickness`（厚度，不叫 `width` / `height`）、`overlay`（压在内容上 / 视口让位）、`spacing`（与视口的距离，overlay 下无效）、`padding`（滑块四边内缩，`"E,S"` = 沿轴, 跨轴）。
 
-排版属性（`anchor` / `size` / `width` / `height` / `margin` / `pivot` / `flow` / `scale` / `hidden`）一律 `PUI-SCROLLBAR-LAYOUT-ATTR`；不接子节点；一个宿主一根（`PUI-SCROLLBAR-DUPLICATE`）；不在宿主直下 `PUI-SCROLLBAR-OUTSIDE`；`<Add>` 块里不支持。复用走现成机制：属性 = `<Style>` + `class=`（一个包穿三根条），结构 / 参数 = 普通 `<Template>`（body 根就是 `<Scrollbar>`，在宿主里当子元素调用），主题 = `<Theme>` 里的同名包。宿主上旧的 `scrollbar` / `scrollbarColor` / `scrollbarHandle` / `scrollbarHandleColor` / `scrollbarWidth` / `scrollbarOverlay` **已退役**（`PUI-SCROLLBAR-RETIRED-ATTR`，`<Style>` 包里也报）。
+排版属性（`anchor` / `size` / `width` / `height` / `margin` / `pivot` / `flow` / `scale` / `hidden`）一律 `PUI-SCROLLBAR-LAYOUT-ATTR`；不接子节点；一个宿主一根（`PUI-SCROLLBAR-DUPLICATE`；表格每个轴一根，`axis="horizontal"` 是横向那根，见 `reference/controls-table.md`，别处写 `axis="horizontal"` 报 `PUI-SCROLLBAR-AXIS`）；不在宿主直下 `PUI-SCROLLBAR-OUTSIDE`；`<Add>` 块里不支持。复用走现成机制：属性 = `<Style>` + `class=`（一个包穿三根条），结构 / 参数 = 普通 `<Template>`（body 根就是 `<Scrollbar>`，在宿主里当子元素调用），主题 = `<Theme>` 里的同名包。宿主上旧的 `scrollbar` / `scrollbarColor` / `scrollbarHandle` / `scrollbarHandleColor` / `scrollbarWidth` / `scrollbarOverlay` **已退役**（`PUI-SCROLLBAR-RETIRED-ATTR`，`<Style>` 包里也报）。
 
 **写任何 `<Scrollbar>` 前，先读 [`reference/controls-scrollbar.md`](reference/controls-scrollbar.md)**（完整属性表、几何公式、三种复用写法、Dropdown 克隆的限制、lint 表）。
 
@@ -2179,8 +2203,22 @@ SCROLLLIST LINT PUI-SCROLL-VIRTUAL-LAYOUT       virtualize with direction="horiz
               PUI-SCROLL-VIRTUAL-VARIANT       virtualize.<variant>= (the mode is fixed when the list is built)
               PUI-SCROLL-VIRTUAL-TEMPLATE      virtualize without itemTemplate (BindItems throws)
 
+TABLE LINT    PUI-TABLE-OUTSIDE                <Column> not a direct child of <ScrollList>
+              PUI-TABLE-MODE                   table + columns / direction="horizontal" / reorder / height="hug"
+              PUI-TABLE-TEMPLATE               table without itemTemplate
+              PUI-TABLE-COLUMN                 no cell / width, non-numeric width, grow < 0, bad sort / align, two columns one cell
+              PUI-TABLE-COLUMN-LAYOUT          anchor / margin / size / height on a <Column> (the list places it)
+              PUI-TABLE-ROW-LAYOUT             row template root is a VStack / HStack / Grid (expanded pass)
+              PUI-TABLE-CELL                   a column's cell is not a direct child of the row root (expanded pass)
+              PUI-TABLE-FROZEN                 frozenColumns not 0..column count
+              PUI-TABLE-SORTBY                 sortBy names no column / a column without sort="asc|desc"
+              PUI-TABLE-SORTKEY                runtime: sorted by a column with no C# SortKey yet (host order shown)
+              PUI-SORT-NO-SOURCE               bare on="sort-asc|sort-desc|sort-none" with no <Column> around it
+              details: reference/controls-table.md
+
 SCROLLBAR LINT PUI-SCROLLBAR-OUTSIDE            <Scrollbar> not a direct child of <ScrollList> / <Dropdown>
-              PUI-SCROLLBAR-DUPLICATE          a second bar under one host (first in document order wins)
+              PUI-SCROLLBAR-DUPLICATE          a second bar under one host (first in document order wins); per axis in a table
+              PUI-SCROLLBAR-AXIS               axis= not vertical / horizontal; axis="horizontal" on a host that is not a table
               PUI-SCROLLBAR-IN-ADD             a bar as a direct child of a Variant <Add> block
               PUI-SCROLLBAR-LAYOUT-ATTR        anchor/size/width/height/margin/pivot/flow/scale/hidden on the bar (thickness= is its size)
               PUI-SCROLLBAR-CHILD              children under <Scrollbar>

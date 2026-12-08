@@ -31,5 +31,13 @@ namespace PromptUGUI.Controls.Internal
         /// ReSolve that reaches the bar after the host still lands.
         /// </summary>
         public void OnScrollbarChanged(Scrollbar bar);
+
+        /// <summary>
+        /// How far the bar stops short of the host's edges along its axis: <c>x</c> at the start (top of a vertical bar, left of
+        /// a horizontal one), <c>y</c> at the end. Zero for a bar that runs the whole edge; a table's bars stop at its header and
+        /// its frozen columns (spec 2026-12-09-scrolllist-table §5.6). The bar re-reads it on every apply and on
+        /// <see cref="Scrollbar.RefreshGeometry"/>.
+        /// </summary>
+        public UnityEngine.Vector2 ScrollbarInsets(Scrollbar bar);
     }
 }

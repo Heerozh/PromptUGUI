@@ -66,6 +66,10 @@ namespace PromptUGUI.Lint
                 foreach (var issue in StateTriggerRules.CheckShowExpandSelf(screen.Root))
                     yield return issue;
 
+                // Screen-wide: a bare sort-* resolves upward to the nearest <Column>. Stamps its own source.
+                foreach (var issue in StateTriggerRules.CheckSortSources(screen.Root))
+                    yield return issue;
+
                 // sfx= naming an action the element never does, or on an element that never plays it: a walk of its
                 // own, because a static row of a sortable list needs its parent. Stamps its own source.
                 foreach (var issue in SfxRules.CheckTree(screen.Root, styles))
@@ -84,6 +88,8 @@ namespace PromptUGUI.Lint
                             foreach (var issue in RaycastRules.CheckUndecided(addChild, styles))
                                 yield return issue;
                             foreach (var issue in SfxRules.CheckTree(addChild, styles))
+                                yield return issue;
+                            foreach (var issue in StateTriggerRules.CheckSortSources(addChild))
                                 yield return issue;
                         }
             }
@@ -222,6 +228,16 @@ namespace PromptUGUI.Lint
                     yield return issue;
                 foreach (var issue in ScrollListRules.CheckVirtualize(node, styles))
                     yield return issue;
+                // A table: mode, template, frozen, sortBy, duplicate cells (spec 2026-12-09-scrolllist-table §4.3).
+                foreach (var issue in TableRules.CheckList(node, styles))
+                    yield return issue;
+            }
+            else if (node.Tag == TableRules.ColumnTag)
+            {
+                foreach (var issue in TableRules.CheckColumn(node, styles))
+                    yield return issue;
+                foreach (var issue in TableRules.CheckColumnValues(node, styles))
+                    yield return issue;
             }
             else if (node.Tag == "Collapsible")
                 foreach (var issue in CollapsibleRules.CheckCollapsible(node, styles))
@@ -258,6 +274,9 @@ namespace PromptUGUI.Lint
                 yield return issue;
             // Two bars under one host; reported on the second.
             foreach (var issue in ScrollbarRules.CheckDuplicate(node))
+                yield return issue;
+            // axis="horizontal" on a host that is not a table.
+            foreach (var issue in ScrollbarRules.CheckAxis(node))
                 yield return issue;
 
             if (SuggestionsRules.AppliesTo(node.Tag))
@@ -411,6 +430,8 @@ namespace PromptUGUI.Lint
                     yield return issue.WithSource(child.OriginSrc, child.Line, child.InvokedAt);
                 foreach (var issue in ScrollbarRules.CheckOutside(node, child))
                     yield return issue.WithSource(child.OriginSrc, child.Line, child.InvokedAt);
+                foreach (var issue in TableRules.CheckOutside(node, child))
+                    yield return issue.WithSource(child.OriginSrc, child.Line, child.InvokedAt);
                 foreach (var issue in SuggestionsRules.CheckOutside(node, child))
                     yield return issue.WithSource(child.OriginSrc, child.Line, child.InvokedAt);
                 foreach (var issue in PopoverRules.CheckParent(node, child))
@@ -440,7 +461,8 @@ namespace PromptUGUI.Lint
                     continue;
                 }
 
-                if (isLayoutGroup)
+                // A table's <Column> is not in the list's flow: the list places it in the header (PUI-TABLE-COLUMN-LAYOUT).
+                if (isLayoutGroup && !(node.Tag == TableRules.ListTag && child.Tag == TableRules.ColumnTag))
                 {
                     foreach (var issue in LayoutGroupChildRules.CheckChild(child))
                         yield return issue.WithSource(child.OriginSrc, child.Line, child.InvokedAt);

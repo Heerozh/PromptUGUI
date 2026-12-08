@@ -45,6 +45,7 @@ Two layers, two vocabularies you already know:
 | `handleRadius` | as `radius` | — | Handle corners; `pill` = capsule. |
 | `handleBorderWidth` · `handleBorderColor` | as `borderWidth` / `borderColor` (gradients included) | — | Handle inner border. `to right, a, a/0.3, a` = bright ends, dim middle. |
 | `handleGlow` · `handleGlowColor` | as `glow` / `glowColor` (gradients included) | — | Handle outer glow. Inflates the drawn quad only; the bar sits beside the Viewport (outside its mask), so nothing clips it. `handleGlowColor` follows the whole `handleColor` ramp when unset. |
+| `axis` | `vertical` / `horizontal` | the host's axis | Which axis of its host the bar serves. Only a table (a `<ScrollList>` with `<Column>` children) has two: `axis="horizontal"` is its sideways bar (`PUI-SCROLLBAR-AXIS` on any other host, or for a value that is neither). |
 
 Common attributes: `id`, `class`, `if`, `interactable` and every `.variant` suffix are fine.
 **Rejected** (`PUI-SCROLLBAR-LAYOUT-ATTR`): `anchor` / `size` / `width` / `height` / `margin` / `pivot` /
@@ -59,12 +60,13 @@ for "no bar". `<Scrollbar>` takes **no children** (`PUI-SCROLLBAR-CHILD`).
 | `<ScrollList>` | on the list's root, beside `Viewport` (never in `Content`) | yes | follows `direction`: vertical / grid = a vertical bar on the right edge; `horizontal` = a horizontal bar on the bottom edge |
 | `<Dropdown>` | in the popup `Template` (cloned into every opened popup) | yes | always vertical |
 | `<Suggestions>` | on the suggestion panel, beside `Viewport` | yes | always vertical. **Display-only**: the track and handle take no raycasts and the bar is off the navigation graph — uGUI's `Scrollbar` is a Selectable, and pressing it would end the field's edit. The panel scrolls by drag and wheel |
+| table `<ScrollList>` | on the list's root, beside `Viewport` and the header | yes, one per axis | the first bar not `axis="horizontal"` is vertical, on the right edge, **starting below the header**; the first `axis="horizontal"` one is horizontal, on the bottom edge, **starting right of the frozen columns**. Both are `AutoHide` — the header keeps the ScrollRect from driving the viewport, so a bar with `overlay="false"` takes its room through the list itself (the header shrinks with the rows). See [`controls-table.md`](controls-table.md) |
 
 - It must be a **direct child** of the host (`PUI-SCROLLBAR-OUTSIDE`) — uGUI only shrinks the viewport
   for a bar that is a direct child of the ScrollRect's transform. Wrapping it in `<Show>` / `<Frame>`
   puts it outside; a template invocation whose body root is a `<Scrollbar>` is fine (see below).
-- **One bar per host.** A second one is `PUI-SCROLLBAR-DUPLICATE`; at runtime the first in document
-  order is used and the rest are parked inactive.
+- **One bar per host** — per axis in a table. A second one is `PUI-SCROLLBAR-DUPLICATE`; at runtime the first in
+  document order is used and the rest are parked inactive.
 - The node is named `Scrollbar` (an `id` renames it, as on any control) and is reachable by id path:
   `screen.Get<Scrollbar>("list/bar")`. It is chrome, not a slot — `SlotCount` and `BindItems` ignore it.
 - A `direction` variant on the list re-orients the **same node**; the bar's attributes, surfaces and
@@ -122,8 +124,9 @@ shape self-heals, but with a base `handleRadius` it sticks (`PUI-VARIANT-NO-BASE
 | code | when |
 |---|---|
 | `PUI-SCROLLBAR-OUTSIDE` | not a direct child of `<ScrollList>` / `<Dropdown>` |
-| `PUI-SCROLLBAR-DUPLICATE` | a second bar under one host |
+| `PUI-SCROLLBAR-DUPLICATE` | a second bar under one host (per axis in a table) |
 | `PUI-SCROLLBAR-IN-ADD` | a bar as a direct child of a Variant `<Add>` |
+| `PUI-SCROLLBAR-AXIS` | `axis` not `vertical` / `horizontal`; `axis="horizontal"` under a host that is not a table |
 | `PUI-SCROLLBAR-LAYOUT-ATTR` | `anchor` / `size` / `width` / `height` / `margin` / `pivot` / `flow` / `scale` / `hidden` on the bar |
 | `PUI-SCROLLBAR-CHILD` | children under the bar |
 | `PUI-SCROLLBAR-VALUE` | bad `thickness` / `spacing` / `padding` value; padding that swallows the thickness |

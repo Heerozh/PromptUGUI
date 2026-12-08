@@ -68,6 +68,10 @@ namespace PromptUGUI.Controls
         private RectTransform _pool;
         private bool _disposed;
 
+        // Table mode (spec 2026-12-09-scrolllist-table): a list with <Column> children. Fixed when the list is built
+        // (PreConfigureContent), like virtualize.
+        private ScrollListTable _table;
+
         // virtualize= (spec 2026-09-29 §4.1): asked for, and fixed, when the list is built
         // (PreConfigureContent); granted unless the list runs horizontally. Whether a virtual list is a grid
         // (columns ≥ 1, spec 2026-11-30-scrolllist-grid-virtualization) or one column is fixed at the same time.
@@ -373,9 +377,10 @@ namespace PromptUGUI.Controls
 
         // A virtual list's runtime counterpart of the CLI's PUI-SCROLL-VIRTUAL-* errors: said once per code, by
         // the control that had to ignore something (VIR-P1).
-        private void WarnOnce(string code, string message)
+        // Once per list and code — or per key, for a code that can be about several things (a column's cell, a sort key).
+        private void WarnOnce(string code, string message, string key = null)
         {
-            if ((_warnedCodes ??= new HashSet<string>()).Add(code))
+            if ((_warnedCodes ??= new HashSet<string>()).Add(key ?? code))
                 UILog.Warn(this, $"[{code}] <ScrollList id='{Id}'>: {message}");
         }
 
@@ -561,8 +566,10 @@ namespace PromptUGUI.Controls
         /// <c>&lt;Text scale=&gt;</c> cell would get the scale-host wrapper that <c>&lt;Grid&gt;</c>
         /// is excluded from. Idempotent — the ordinary setters still run in the apply pass.
         /// </summary>
-        internal void PreConfigureContent(string direction, string columns, string virtualize = null)
+        internal void PreConfigureContent(string direction, string columns, string virtualize = null, bool table = false)
         {
+            // A table builds its header row now: its <Column> children are instantiated into it (spec 2026-12-09 §5.2).
+            if (table && _table == null) _table = new ScrollListTable(this, RectTransform, _viewport, _scroll);
             _direction = string.IsNullOrEmpty(direction) ? "vertical" : direction;
             if (int.TryParse(columns, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
                 _columns = Math.Max(0, n);
@@ -749,6 +756,8 @@ namespace PromptUGUI.Controls
         void IScrollTickHost.OnScrollLateUpdate()
         {
             if (_inSync || _disposed) return;
+            // A column, the frozen count or the row width changed: place the header and the rows again first.
+            _table?.Relayout();
             if (Windowing) WindowTick();
             else PlainTick();
             PublishAtEnd();
@@ -975,6 +984,13 @@ namespace PromptUGUI.Controls
 
         void IScrollbarHost.AdoptScrollbar(Scrollbar bar)
         {
+            if (_table != null)
+            {
+                // A table takes a bar per axis; which is which is known once the bars' axis= is applied (RouteBars).
+                _table.AdoptBar(bar);
+                bar.AttachHost(this);
+                return;
+            }
             if (_bar != null && _bar != bar)
             {
                 UILog.Warn(bar,
@@ -993,6 +1009,177 @@ namespace PromptUGUI.Controls
         void IScrollbarHost.OnScrollbarChanged(Scrollbar bar)
         {
             if (bar == _bar) ApplyScrollbarPolicy();
+            _table?.OnBarChanged(bar);
+        }
+
+        Vector2 IScrollbarHost.ScrollbarInsets(Scrollbar bar) => _table != null ? _table.InsetsFor(bar) : Vector2.zero;
+
+        /// <summary>The bar of the list's own axis (a table's vertical bar); null before the first apply.</summary>
+        internal Scrollbar VerticalBar => _bar;
+
+        // ───── sorting (spec 2026-12-09-scrolllist-table §4.2 / §5.7) ─────
+
+        // Made on first use: a list that never sorts keeps no copy of the host's order.
+        private ListSorter _sorter;
+
+        private ListSorter Sorter => _sorter ??= new ListSorter();
+
+        /// <summary>
+        /// Registers (or replaces) the value column <paramref name="cell"/> sorts by — compared with
+        /// <paramref name="comparer"/>, or <see cref="Comparer{T}.Default"/>. <typeparamref name="T"/> is the item type of
+        /// <c>BindItems</c>; a push of another type throws <see cref="InvalidOperationException"/>. A list already sorted by
+        /// <paramref name="cell"/> (<c>sortBy</c> comes before any key) shows the sort as soon as the key arrives.
+        /// </summary>
+        public void SortKey<T, TValue>(string cell, Func<T, TValue> value, IComparer<TValue> comparer = null)
+        {
+            var had = Sorter.HasKey(cell);
+            _sorter.Register(cell, value, comparer);
+            // Sorted by this column with no value until now: the list has shown the host's order — show the sort.
+            if (!had && _sorter.State.Cell == cell) ShowSortChange();
+        }
+
+        /// <summary>Sorts by <paramref name="cell"/> in <paramref name="direction"/>. Scrolls to the start when the sort changes.</summary>
+        public void SortBy(string cell, SortDirection direction) => ChangeSort(new ListSort(cell, direction));
+
+        /// <summary>
+        /// What a click on <paramref name="cell"/>'s header does: sorts by it in its column's <c>sort</c> direction (ascending
+        /// for a cell with no sortable column), or the other way when it already sorts the list.
+        /// </summary>
+        public void SortBy(string cell)
+        {
+            if (string.IsNullOrEmpty(cell))
+            {
+                ClearSort();
+                return;
+            }
+            if (Sorter.Toggle(cell, FirstDirectionOf(cell))) ShowSortChange();
+        }
+
+        /// <summary>Back to the order the host pushed. Scrolls to the start when the list was sorted.</summary>
+        public void ClearSort()
+        {
+            if (_sorter != null) ChangeSort(ListSort.None);
+        }
+
+        /// <summary>The current sort; <see cref="ListSort.None"/> = the host's order.</summary>
+        public ListSort Sort => _sorter?.State ?? ListSort.None;
+
+        /// <summary>The current sort on subscribe, then every change (equal values are not repeated).</summary>
+        public Observable<ListSort> OnSortChanged => Sorter.OnChanged;
+
+        /// <summary>
+        /// The column to sort by at first: a column's <c>cell</c>, in that column's <c>sort</c> direction. <b>Runtime-owned</b>
+        /// (spec §4.1): once a header click or <see cref="SortBy(string)"/> / <see cref="ClearSort"/> changed the sort, a
+        /// ReSolve does not put it back.
+        /// </summary>
+        [UIAttr("sortBy"), Preserve]
+        public string SortByAttr
+        {
+            set
+            {
+                var cell = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (cell == null) ClearSort();
+                else ChangeSort(new ListSort(cell, FirstDirectionOf(cell)));
+            }
+        }
+
+        // The sort as the runtime-state lock compares it (ControlAttributeApplier): "cell asc|desc", or "" for none.
+        internal override string PeekRuntimeState()
+        {
+            var sort = Sort;
+            return sort.IsSorted ? sort.Cell + (sort.Direction == SortDirection.Ascending ? " asc" : " desc") : "";
+        }
+
+        /// <summary>A header was clicked: a sortable column sorts the list (§5.7); any other click changes nothing.</summary>
+        internal void OnHeaderClicked(Column column)
+        {
+            if (column == null || !column.Sortable || column.SortFirst is not SortDirection first) return;
+            if (Sorter.Toggle(column.Cell, first)) ShowSortChange();
+        }
+
+        private void ChangeSort(ListSort sort)
+        {
+            if (Sorter.Set(sort)) ShowSortChange();
+        }
+
+        private SortDirection FirstDirectionOf(string cell)
+        {
+            if (_table != null)
+                foreach (var c in _table.Columns)
+                    if (c.Cell == cell && c.SortFirst is SortDirection first) return first;
+            return SortDirection.Ascending;
+        }
+
+        /// <summary>The order shown changed: mark the header, re-push the host's last push in it, and go back to the start.</summary>
+        private void ShowSortChange()
+        {
+            _table?.ShowSort(Sort);
+            if (_binding == null) return;
+            _binding.Resort(this);
+            ScrollToStart();
+        }
+
+        /// <summary>Re-pushes <paramref name="binding"/>'s last push — the host's order, kept or (never sorted yet) as shown.</summary>
+        internal void Resort<T, TSlot>(ItemBinding<T, TSlot> binding) where TSlot : class, IControl
+        {
+            if (!ReferenceEquals(binding, _binding)) return;
+            OnPush(binding, binding.HostOrder ?? binding.Items);
+        }
+
+        private IReadOnlyList<T> SortPush<T, TSlot>(ItemBinding<T, TSlot> binding, IReadOnlyList<T> items)
+            where TSlot : class, IControl
+        {
+            var host = binding.HostOrder ??= new List<T>();
+            if (!ReferenceEquals(items, host))
+            {
+                // A copy: the host may edit the list it pushed, and a sort change re-pushes this order later.
+                host.Clear();
+                for (var i = 0; i < items.Count; i++) host.Add(items[i]);
+            }
+            var shown = _sorter.Apply(host, binding.SortBuffer ??= new List<T>(), out var missing);
+            if (missing != null)
+                WarnOnce(PromptUGUI.Lint.TableRules.SortKeyCode,
+                    $"sorted by '{missing}', but no SortKey was registered for it — the list shows the host's order until one is.",
+                    key: "sort-key:" + missing);
+            return shown;
+        }
+
+        // ───── table mode (spec 2026-12-09-scrolllist-table) ─────
+
+        /// <summary>True when the list is a table: it was built with <c>&lt;Column&gt;</c> children.</summary>
+        internal bool IsTable => _table != null;
+
+        internal ScrollListTable Table => _table;
+
+        /// <summary>Where a <c>&lt;Column&gt;</c> child is instantiated: the header row. Null when the list is not a table.</summary>
+        internal RectTransform ColumnHost => _table?.ColumnHost;
+
+        /// <summary>Takes a <c>&lt;Column&gt;</c> child as the next column (document order).</summary>
+        internal void AdoptColumn(Column column) => _table?.Adopt(column);
+
+        /// <summary>The table's columns in document order; empty when the list is not a table.</summary>
+        public IReadOnlyList<Column> TableColumns => _table != null ? _table.Columns : Array.Empty<Column>();
+
+        internal int PadLeft => _padL;
+        internal int PadRight => _padR;
+
+        internal void WarnTableOnce(string code, string message, string key = null) => WarnOnce(code, message, key);
+
+        /// <summary>
+        /// The height of a table's header row (spec §4.1); the viewport and the vertical bar start below it. <c>0</c> = no
+        /// header. Ignored by a list that is not a table.
+        /// </summary>
+        [UIAttr, Preserve]
+        public float HeaderHeight
+        {
+            set { if (_table != null) _table.HeaderHeight = value; }
+        }
+
+        /// <summary>How many of a table's leading columns do not scroll sideways (spec §4.1). Ignored by a list that is not a table.</summary>
+        [UIAttr, Preserve]
+        public int FrozenColumns
+        {
+            set { if (_table != null) _table.Frozen = value; }
         }
 
         /// <summary>No <c>&lt;Scrollbar&gt;</c> was authored: build the stock one. Once.</summary>
@@ -1036,7 +1223,9 @@ namespace PromptUGUI.Controls
         private void ApplyScrollbarPolicy()
         {
             if (_bar == null || _scroll == null) return;
-            var visibility = _bar.IsOverlay
+            // A table's viewport leaves room for its header, so the ScrollRect must not drive it: expand mode would stretch
+            // it over the whole list (spec 2026-12-09 §5.6). The list makes the bar's room itself.
+            var visibility = _bar.IsOverlay || _table != null
                 ? ScrollRect.ScrollbarVisibility.AutoHide
                 : ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
             _scroll.verticalScrollbarVisibility = visibility;
@@ -1249,6 +1438,7 @@ namespace PromptUGUI.Controls
             {
                 VStack.ParseTRBL(value, out _padT, out _padR, out _padB, out _padL);
                 ApplyGroupMetrics();
+                _table?.MarkDirty();   // the header lines up with the padded rows
             }
         }
 
@@ -1338,7 +1528,7 @@ namespace PromptUGUI.Controls
                 _staticCollected = true;
                 // The bar is chrome, not a slot — it lives beside the Viewport, never in Content.
                 foreach (var c in Children)
-                    if (c is not Scrollbar) _slots.Add(c);
+                    if (c is not Scrollbar && c is not Column) _slots.Add(c);
             }
             // mask 未显式写时跟随 bg sprite：有图→圆角 stencil，sprite=""→直角 RectMask2D
             // （对齐 InputField 的 mask-tracks-border 先例；显式 mask= 一旦写过即 latch，跳过这里）。
@@ -1349,9 +1539,30 @@ namespace PromptUGUI.Controls
                     ProceduralBuilders.SpriteMaskRoundedRect);
                 ApplyCrossAxisClip();
             }
+            // A table routes its authored bars per axis now that their axis= is applied (spec 2026-12-09 §5.6).
+            if (_table != null)
+            {
+                var vertical = _table.RouteBars();
+                if (vertical != null && vertical != _bar)
+                {
+                    if (_ownsBar) _bar?.Dispose();
+                    _bar = vertical;
+                    _ownsBar = false;
+                    WireScrollbar();
+                }
+            }
             // No authored <Scrollbar> arrived with the children — build the stock one now (children
             // instantiate before this apply, so by here the answer is final).
             EnsureDefaultScrollbar();
+            if (_table != null)
+            {
+                _table.EnsureDefaultHorizontalBar();
+                // Static placeholder rows are made over like bound ones, so a preview shows the table (spec 2026-12-09 §5.8).
+                if (!_bound)
+                    foreach (var row in _slots) _table.PrepareRow(row);
+                _table.MarkDirty();
+                _table.Relayout();
+            }
             SyncViewportLink();
             // A ReSolve replays the static nodes (this one) BEFORE the rows, so the rows' new heights cannot be
             // measured here: mark them stale and let the next tick re-measure (§5.11).
@@ -1434,6 +1645,10 @@ namespace PromptUGUI.Controls
                 throw new InvalidOperationException(
                     "ScrollList.itemTemplate must be set before BindItems is called");
 
+            // A table places its rows for the current columns before any is bound (spec 2026-12-09 §5.3).
+            _table?.Relayout();
+            // A list that sorts shows the push in its sort; the host's order is kept for the next sort change (§5.7).
+            if (_sorter != null) items = SortPush(binding, items);
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
             binding.Accept(items, _binding, _itemCount, ref _remap);
             var sameBinding = ReferenceEquals(binding, _binding);
@@ -1512,7 +1727,12 @@ namespace PromptUGUI.Controls
                     if (row is Control c) c.ReleaseSubscriptions();
                 }
                 // 新行（含被外部销毁的行重建）追加在 Content 末尾，下面按数据序钉回兄弟位。
-                _slots.Add(row ?? _factory(_content));
+                if (row == null)
+                {
+                    row = _factory(_content);
+                    _table?.PrepareRow(row);
+                }
+                _slots.Add(row);
             }
             foreach (var old in _prevSlots)
                 if (old != null) Retire(old);
@@ -1530,6 +1750,7 @@ namespace PromptUGUI.Controls
             for (var j = 0; j < count; j++)
             {
                 if (grid) FitCell(HostOf(_slots[j]));
+                _table?.SyncRow(_slots[j]);
                 if (!binding.TryBind(_slots[j], j))
                     throw new InvalidCastException(
                         $"itemTemplate='{_itemTemplate}' instantiated {_slots[j].GetType().Name}, " +
@@ -2049,11 +2270,14 @@ namespace PromptUGUI.Controls
                 host.SetParent(_content, worldPositionStays: false);
                 return row;
             }
-            return _factory(_content);
+            var made = _factory(_content);
+            _table?.PrepareRow(made);
+            return made;
         }
 
         private void BindRow(IControl row, int index)
         {
+            _table?.SyncRow(row);
             if (row is Control c) c.ReleaseSubscriptions();
             if (!_binding.TryBind(row, index))
                 throw new InvalidCastException(
@@ -2198,6 +2422,8 @@ namespace PromptUGUI.Controls
             // An adopted bar is a Screen-owned node and is disposed with the rest of _nodeMap; the
             // default one is ours.
             if (_ownsBar) _bar?.Dispose();
+            _table?.Dispose();
+            _sorter?.Dispose();
             _reordered.Dispose();
             _atEnd.Dispose();
             base.Dispose();

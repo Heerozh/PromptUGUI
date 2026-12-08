@@ -62,6 +62,7 @@ namespace PromptUGUI.Lint
             ["Text"] = new TextTag { Default = null },
             ["Btn"] = new TextTag { Default = 24f, OnlyWithText = true },
             ["Tab"] = new TextTag { Default = 24f, OnlyWithText = true },
+            ["Column"] = new TextTag { Default = 24f, OnlyWithText = true },
             ["Toggle"] = new TextTag { Default = 14f, OnlyWithText = true },
             ["InputField"] = new TextTag { Default = 14f },
             ["Collapsible"] = new TextTag { Default = 14f, OnlyWithText = true },

@@ -72,8 +72,8 @@ msgstr "+50 Messages"
 
 # . CommonControls screen, Tab#tabModal text-attr
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
-msgid "模态提示"
-msgstr "Modal Prompt"
+msgid "弹窗"
+msgstr "Modal"
 
 # . CommonControls screen, Text text
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
@@ -100,3 +100,48 @@ msgstr "Mute"
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
 msgid "发送"
 msgstr "Send"
+
+# . CommonControls screen, Tab#tabTable text-attr
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "表格"
+msgstr "Table"
+
+# . CommonControls screen, Btn#tableReset text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "默认顺序"
+msgstr "Default order"
+
+# . CommonControls screen, Column text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "名字"
+msgstr "Name"
+
+# . CommonControls screen, Column text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "等级"
+msgstr "Level"
+
+# . CommonControls screen, Column text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "积分"
+msgstr "Score"
+
+# . CommonControls screen, Column text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "近 7 天"
+msgstr "7 days"
+
+# . CommonControls screen, Column text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "地区"
+msgstr "Region"
+
+# . CommonControls screen, MemberRow template, Btn#promote text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "升级"
+msgstr "Level up"
+
+# . CommonControls screen, MemberRow template, Btn#remove text
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/Resources/UI/CommonControls.ui.xml
+msgid "移除"
+msgstr "Remove"

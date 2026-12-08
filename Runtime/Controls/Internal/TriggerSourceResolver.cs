@@ -275,6 +275,29 @@ namespace PromptUGUI.Controls.Internal
         }
 
         /// <summary>
+        /// Finds the <see cref="Column"/> a <c>sort-asc</c> / <c>sort-desc</c> / <c>sort-none</c> trigger listens to (spec
+        /// 2026-12-09-scrolllist-table §5.10). Resolves <b>upward</b> along the control tree, like
+        /// <see cref="FindToggleSource"/>: the natural place for one is inside the header cell whose direction it draws.
+        /// </summary>
+        public static Column FindColumn(Trigger trigger, string sourceId)
+        {
+            if (string.IsNullOrEmpty(sourceId))
+            {
+                for (var scope = trigger.Parent; scope != null; scope = scope.Parent)
+                    if (scope is Column column) return column;
+
+                throw new InvalidOperationException(
+                    $"<Trigger on=\"sort-*\"> in '{trigger.Id ?? trigger.GameObject.name}': no <Column> ancestor " +
+                    "found. Place it inside one, or use sort-asc@<id> / sort-desc@<id> / sort-none@<id>.");
+            }
+
+            var ctrl = ResolveId(trigger, sourceId, "sort-asc/sort-desc/sort-none");
+            return ctrl as Column ?? throw new InvalidOperationException(
+                $"<Trigger on=\"sort-*@{sourceId}\">: id '{sourceId}' is a {ctrl.GetType().Name}, not a <Column>. " +
+                "sort-asc / sort-desc / sort-none require a <Column>.");
+        }
+
+        /// <summary>
         /// Finds the <see cref="IExpandable"/> an <c>expand</c> / <c>collapse</c> trigger listens to
         /// — a <see cref="TabMenu"/>'s popup or a <see cref="Collapsible"/>'s fold. Resolves
         /// <b>upward</b>, like <see cref="FindStateSource"/> and for the same reason: the natural

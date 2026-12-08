@@ -40,6 +40,17 @@ namespace PromptUGUI.Controls
                 return;
             }
 
+            // A table <Column>'s sort direction (spec 2026-12-09-scrolllist-table §5.10) — registration style like
+            // checked, no Normal fallback: sort-none / sort-asc / sort-desc are exclusive on their own. Any of them
+            // replaces the column's default caret.
+            if (_spec.Kind is TriggerKind.SortNone or TriggerKind.SortAsc or TriggerKind.SortDesc)
+            {
+                var want = Column.SortShowStateOf(_spec.Kind);
+                var column = TriggerSourceResolver.FindColumn(this, _spec.SourceId);
+                column.RegisterSortShow(want, () => GameObject.SetActive(column.SortShowState == want));
+                return;
+            }
+
             // "Lifted" is a state a row is in from lift to drop (spec 2026-09-16 §4.2) — registration
             // style like checked, no Normal fallback. drop is a moment, not a state: nothing to show.
             if (_spec.Kind == TriggerKind.Lift)
@@ -105,8 +116,9 @@ namespace PromptUGUI.Controls
                 _ => throw new InvalidOperationException(
                     "<Show> only accepts state-* events (state-normal / state-hover / " +
                     "state-pressed / state-selected / state-disabled), the persistent " +
-                    "checked / unchecked, expand / collapse or ready / cooling, lift, or a drop target's drop-armed / " +
-                    $"drop-disarmed / drop-over / drop-deny / drop-out / drop-pending, got 'on=\"{OnRaw()}\"'."),
+                    "checked / unchecked, expand / collapse or ready / cooling, lift, a drop target's drop-armed / " +
+                    "drop-disarmed / drop-over / drop-deny / drop-out / drop-pending, or a <Column>'s sort-asc / " +
+                    $"sort-desc / sort-none, got 'on=\"{OnRaw()}\"'."),
             };
 
             _src = TriggerSourceResolver.FindStateSource(this, _spec.SourceId);

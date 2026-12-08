@@ -142,6 +142,8 @@ namespace PromptUGUI.Tests.EditMode.Lint
             Assert.AreEqual(1, Count(Raw(Screen("<Popover sfx='deny:x'/>")), SfxRules.ActionCode), "a popover has no deny");
             Assert.AreEqual(1, Count(Raw("<Screen name='S' sfx='click:x'/>"), SfxRules.ActionCode));
             Assert.AreEqual(1, Count(Raw(Screen("<TabBar sfx='expand:x'/>")), SfxRules.ActionCode));
+            Assert.AreEqual(1, Count(Raw(Screen("<ScrollList><Column cell='a' width='40' sfx='select:x'/></ScrollList>")),
+                                     SfxRules.ActionCode), "a table header clicks, it does not select");
         }
 
         [Test]
@@ -160,7 +162,8 @@ namespace PromptUGUI.Tests.EditMode.Lint
                 "<TabMenu sfx='expand:a collapse:b select:c'/>" +
                 "<Dropdown sfx='expand:a select:b collapse:c deny:d'/>" +
                 "<Popover sfx='expand:a collapse:b'/><Collapsible sfx='expand:a collapse:b deny:c'/>" +
-                "<Carousel sfx='flip:a'/><Frame drop='item' sfx='land:a'/>")), SfxRules.ActionCode));
+                "<Carousel sfx='flip:a'/><Frame drop='item' sfx='land:a'/>" +
+                "<ScrollList><Column cell='a' width='40' sfx='click:a deny:b'/></ScrollList>")), SfxRules.ActionCode));
             Assert.AreEqual(0, Count(Raw("<Screen name='S' sfx='open:a close:b'/>"), SfxRules.ActionCode));
         }
 

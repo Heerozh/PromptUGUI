@@ -18,7 +18,7 @@ namespace PromptUGUI.Editor.I18n
         // "text"). Deliberately NOT every control with a default-text attr — InputField's
         // "text" is the editable value (its i18n target is the "placeholder" attr) and
         // Markdown's "text" is dynamic source content, so neither is harvested here.
-        private static readonly HashSet<string> TextHostingTags = new() { "Text", "Btn", "Toggle", "Tab" };
+        private static readonly HashSet<string> TextHostingTags = new() { "Text", "Btn", "Toggle", "Tab", "Column" };
 
         /// <summary>A single self-contained document: no Import closure, no common libraries.</summary>
         public static IEnumerable<ExtractedString> Scan(string xmlSource, string localePartition)

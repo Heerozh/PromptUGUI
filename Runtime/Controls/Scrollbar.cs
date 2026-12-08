@@ -136,14 +136,16 @@ namespace PromptUGUI.Controls
             // until the next UpdateVisuals. Both directions used here are the non-reversed ones.
             var travel = Mathf.Clamp01(_bar.value) * (1f - _bar.size);
             var along = new Vector2(travel, travel + _bar.size);
+            // Where the host wants the bar to stop short of its edges (a table's header, its frozen columns).
+            var insets = _host?.ScrollbarInsets(this) ?? Vector2.zero;
 
             if (_vertical)
             {
                 rt.anchorMin = new Vector2(1f, 0f);
                 rt.anchorMax = new Vector2(1f, 1f);
                 rt.pivot = new Vector2(1f, 1f);
-                rt.sizeDelta = new Vector2(t, 0f);
-                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(t, -(insets.x + insets.y));
+                rt.anchoredPosition = new Vector2(0f, -insets.x);
 
                 _sliding.anchorMin = Vector2.zero;
                 _sliding.anchorMax = Vector2.one;
@@ -160,8 +162,8 @@ namespace PromptUGUI.Controls
                 rt.anchorMin = new Vector2(0f, 0f);
                 rt.anchorMax = new Vector2(1f, 0f);
                 rt.pivot = new Vector2(0f, 0f);
-                rt.sizeDelta = new Vector2(0f, t);
-                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(-(insets.x + insets.y), t);
+                rt.anchoredPosition = new Vector2(insets.x, 0f);
 
                 _sliding.anchorMin = Vector2.zero;
                 _sliding.anchorMax = Vector2.one;
@@ -185,6 +187,34 @@ namespace PromptUGUI.Controls
             ApplyGeometry();
             _host?.OnScrollbarChanged(this);
         }
+
+        /// <summary>The host's insets changed (<see cref="IScrollbarHost.ScrollbarInsets"/>): place the bar again.</summary>
+        internal void RefreshGeometry() => ApplyGeometry();
+
+        /// <summary>
+        /// Which of its host's axes the bar serves: <c>vertical</c> / <c>horizontal</c>, or unset = the host's own axis. Only a
+        /// table takes two bars, one per axis (spec 2026-12-09-scrolllist-table §4.1); elsewhere the host's axis wins.
+        /// </summary>
+        [UIAttr, Preserve]
+        public string Axis
+        {
+            set
+            {
+                // Anything else is the host's axis; PUI-SCROLLBAR-AXIS reports it (ScreenInstantiator mirrors the lint).
+                bool? horizontal = (value ?? "").Trim().ToLowerInvariant() switch
+                {
+                    "vertical" => false,
+                    "horizontal" => true,
+                    _ => null,
+                };
+                if (horizontal == DeclaredHorizontal) return;
+                DeclaredHorizontal = horizontal;
+                _host?.OnScrollbarChanged(this);
+            }
+        }
+
+        /// <summary>The declared <c>axis</c>: true = horizontal, false = vertical, null = not declared.</summary>
+        internal bool? DeclaredHorizontal { get; private set; }
 
         // ───── geometry ─────
 

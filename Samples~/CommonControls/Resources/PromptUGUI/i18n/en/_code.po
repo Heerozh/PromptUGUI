@@ -126,8 +126,8 @@ msgstr "First switch to the \"Form Input\" page"
 
 # . in RunTutorial()
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs:155
-msgid "切到「模态提示」页"
-msgstr "Switch to the \"Modal Prompt\" page"
+msgid "切到「弹窗」页"
+msgstr "Switch to the \"Modal\" page"
 
 # . in ChatLine()
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs:296
@@ -303,3 +303,68 @@ msgstr "The field is full"
 # : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs:401
 msgid "我：{0}"
 msgstr "Me: {0}"
+
+# . in RegionName()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "北境"
+msgstr "North"
+
+# . in RegionName()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "南岭"
+msgstr "South"
+
+# . in RegionName()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "东海"
+msgstr "East"
+
+# . in RegionName()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "西原"
+msgstr "West"
+
+# . in UpdateTableCount()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "{0} 人 · 只建了 {1} 行 · {2}"
+msgstr "{0} members · only {1} rows built · {2}"
+
+# . in UpdateTableCount()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "按「{0}」{1}"
+msgstr "by {0}, {1}"
+
+# . in UpdateTableCount()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "升序"
+msgstr "ascending"
+
+# . in UpdateTableCount()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "降序"
+msgstr "descending"
+
+# . in UpdateTableCount()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "默认顺序"
+msgstr "Default order"
+
+# . in ColumnTitle()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "名字"
+msgstr "Name"
+
+# . in ColumnTitle()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "等级"
+msgstr "Level"
+
+# . in ColumnTitle()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "积分"
+msgstr "Score"
+
+# . in ColumnTitle()
+# : Assets/Samples/PromptUGUI/1.0.0/Common Controls Demo/CommonControlsRunner.cs
+msgid "近 7 天"
+msgstr "7 days"

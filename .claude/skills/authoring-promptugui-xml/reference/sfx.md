@@ -54,6 +54,8 @@ Theme / locale ReSolve, the state a Screen opens with, autoplay, a list re-bind,
 | `<Collapsible>` | `collapsible` | `expand` · `collapse` | the header clicked | the Collapsible |
 | | | `deny` | a disabled header | the Collapsible |
 | `<Carousel>` | `carousel` | `flip` | a swipe that turned the page, a dot, a slide box's side card (a disabled carousel takes neither) | the Carousel |
+| a table `<Column>` | `column` | `click` | its title pressed (left click / Submit), whether or not the column sorts — [`controls-table.md`](controls-table.md) | the Column |
+| | | `deny` | a press on a column with `interactable="false"` | the Column |
 | `<Screen>` (page / plain) | `screen` | `open` · `close` | every normal open · start of a normal close | the Screen |
 | `<Screen>` (as a dialog) | `modal` | `open` · `close` | same | the Screen |
 | a `drag=` source | `drag` | `lift` | picked up | the source |

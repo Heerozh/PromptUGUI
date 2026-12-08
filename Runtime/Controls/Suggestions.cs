@@ -798,6 +798,8 @@ namespace PromptUGUI.Controls
             if (bar == _bar) WireScrollbar();
         }
 
+        Vector2 IScrollbarHost.ScrollbarInsets(Scrollbar bar) => Vector2.zero;
+
         private void EnsureDefaultScrollbar()
         {
             if (_bar != null) return;

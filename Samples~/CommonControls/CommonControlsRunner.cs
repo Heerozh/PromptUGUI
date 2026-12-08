@@ -8,7 +8,8 @@ using UnityEngine;
 namespace PromptUGUI.Samples.CommonControls
 {
     /// <summary>
-    /// 全控件橱窗：TabBar 六页演示所有内置控件 + 内置模态 / Toast / UI.Tutorial 新手引导 + 行虚拟化的聊天列表 + 虚拟网格的背包。
+    /// 全控件橱窗：TabBar 七页演示所有内置控件 + 内置模态 / Toast / UI.Tutorial 新手引导 + 行虚拟化的聊天列表 + 虚拟网格的背包
+    /// + 可排序、冻结首列的表格。
     /// 使用步骤：
     ///   1. 场景里建空 GameObject，挂本组件
     ///   2. 把 FarmSpriteSet.asset 拖到 Inspector 的 Sprite Sets 字段
@@ -58,6 +59,7 @@ namespace PromptUGUI.Samples.CommonControls
             BindChatInput(screen);
             BindChatFind(screen);
             BindBagPage(screen);
+            BindTablePage(screen);
 
             screen.Get<Btn>("tutorialBtn").OnClick
                   .Subscribe(_ => RunTutorial(screen)).AddTo(screen);
@@ -380,6 +382,7 @@ namespace PromptUGUI.Samples.CommonControls
         void Update()
         {
             UpdateBagCount();
+            UpdateTableCount();
             if (_chatList == null || Time.time < _chatNextAt) return;
             _chatNextAt = Time.time + 1f;
             AddChat();
@@ -468,6 +471,132 @@ namespace PromptUGUI.Samples.CommonControls
             _bagShownCells = cells;
             _bagCount.TextValue = string.Format(UI.Tr("{0} 件 · 只建了 {1} 格"), items, cells);
         }
+
+        // ⑦ 表格：<ScrollList> 写了 <Column> 就是表格。排序在库里做 —— 这里只登记每一列的取值（SortKey），
+        // 按自己的默认顺序推数据（等级降序、同级积分降序：所以按等级降序排正好就是它，同级的照推来的先后）。
+        // 列头点了就排、再点反过来，换排序会回到顶部；「默认顺序」= ClearSort。带 key 只 BindItems 一次：
+        // 升级 / 移除改了数据就再推一次 —— 表格按当前排序显示，行跟着成员走。点击订阅挂在行上（.AddTo(row)）。
+        const int TableSize = 500;
+        static readonly string[] Syllables =
+            { "An", "Bo", "Cai", "Di", "En", "Fu", "Gao", "Hua", "Jin", "Kai", "Lan", "Ming", "Ning", "Ou", "Pei", "Qin", "Rui", "Yu" };
+        readonly List<Member> _members = new();
+        readonly Subject<IReadOnlyList<Member>> _membersFeed = new();
+        ScrollList _memberList;
+        Text _tableCount;
+        int _memberSelected = -1;
+        int _tableShownItems = -1;
+        int _tableShownRows = -1;
+        ListSort _tableShownSort;
+        bool _tableCountDirty = true;
+
+        sealed class Member
+        {
+            public readonly int Id;
+            public readonly string Name;
+            public int Level;
+            public readonly long Score;
+            public readonly int Recent;
+            public readonly int Region;
+
+            public Member(int id)
+            {
+                Id = id;
+                Name = Syllables[id % Syllables.Length] + Syllables[id * 7 % Syllables.Length].ToLowerInvariant() + " " + id % 97;
+                Level = 1 + id * 37 % 60;
+                Score = id * 7919L % 50000;
+                Recent = id * 131 % 2000;
+                Region = id * 3 % 4;
+            }
+        }
+
+        static string RegionName(int region) => region switch
+        {
+            0 => UI.Tr("北境"),
+            1 => UI.Tr("南岭"),
+            2 => UI.Tr("东海"),
+            _ => UI.Tr("西原"),
+        };
+
+        void BindTablePage(IScreen screen)
+        {
+            for (var i = 0; i < TableSize; i++) _members.Add(new Member(i));
+            _memberList = screen.Get<ScrollList>("members");
+            _tableCount = screen.Get<Text>("tableCount");
+            // 每一列的取值（按列的 cell 登记）：名字按当前语言的顺序，其余是数字。地区 / 操作两列不写 sort=，列头点了不排。
+            _memberList.SortKey<Member, string>("name", m => m.Name, System.StringComparer.CurrentCulture);
+            _memberList.SortKey<Member, int>("level", m => m.Level);
+            _memberList.SortKey<Member, long>("score", m => m.Score);
+            _memberList.SortKey<Member, int>("recent", m => m.Recent);
+            _memberList.BindItems(_membersFeed, (IControl row, Member m) =>
+            {
+                // 每一样都写：这一行上一次可能显示的是别的成员
+                row.Get<Text>("name").TextValue = m.Name;
+                row.Get<Text>("level").TextValue = m.Level.ToString();
+                row.Get<Text>("score").TextValue = m.Score.ToString("N0");
+                row.Get<Text>("recent").TextValue = m.Recent.ToString();
+                row.Get<Text>("region").TextValue = RegionName(m.Region);
+                row.Get<Frame>("pick").Hidden = m.Id != _memberSelected;
+                var promote = row.Get<Btn>("promote");
+                promote.Interactable = m.Level < 60;
+                promote.OnClick.Subscribe(_ =>
+                {
+                    m.Level++;
+                    PushMembers();
+                }).AddTo(row);
+                row.Get<Btn>("remove").OnClick.Subscribe(_ =>
+                {
+                    _members.Remove(m);
+                    PushMembers();
+                }).AddTo(row);
+                // 行根是 <Btn>：点行选中；行里的两颗钮压在上面，各自照常点
+                if (row is Btn btn)
+                    btn.OnClick.Subscribe(_ =>
+                    {
+                        _memberSelected = m.Id;
+                        PushMembers();
+                    }).AddTo(row);
+            }, key: m => m.Id).AddTo(screen);
+            // 地区名随语言换：切语言时再推一次（LocaleTicks 先立即发一次，这就是第一次推送）
+            LocaleTicks.Subscribe(_ => PushMembers()).AddTo(screen);
+
+            screen.Get<Btn>("tableReset").OnClick.Subscribe(_ => _memberList.ClearSort()).AddTo(screen);
+        }
+
+        // 宿主的默认顺序：等级降序、同级积分降序
+        void PushMembers()
+        {
+            _members.Sort((a, b) => a.Level != b.Level ? b.Level.CompareTo(a.Level) : b.Score.CompareTo(a.Score));
+            _membersFeed.OnNext(_members);
+            _tableCountDirty = true;
+        }
+
+        // 「500 人 · 只建了 N 行 · 当前排序」：同背包，隐藏的列表要等显示、同步之后 SlotCount 才是真的，所以每帧看一眼、变了才写
+        void UpdateTableCount()
+        {
+            if (_memberList == null) return;
+            var items = _memberList.ItemCount;
+            var rows = _memberList.SlotCount;
+            var sort = _memberList.Sort;
+            if (!_tableCountDirty && items == _tableShownItems && rows == _tableShownRows && sort == _tableShownSort) return;
+            _tableCountDirty = false;
+            _tableShownItems = items;
+            _tableShownRows = rows;
+            _tableShownSort = sort;
+            var order = sort.IsSorted
+                ? string.Format(UI.Tr("按「{0}」{1}"), ColumnTitle(sort.Cell),
+                                sort.Direction == SortDirection.Ascending ? UI.Tr("升序") : UI.Tr("降序"))
+                : UI.Tr("默认顺序");
+            _tableCount.TextValue = string.Format(UI.Tr("{0} 人 · 只建了 {1} 行 · {2}"), items, rows, order);
+        }
+
+        static string ColumnTitle(string cell) => cell switch
+        {
+            "name" => UI.Tr("名字"),
+            "level" => UI.Tr("等级"),
+            "score" => UI.Tr("积分"),
+            "recent" => UI.Tr("近 7 天"),
+            _ => cell,
+        };
 
         void AddChat(string body = null)
         {
@@ -592,7 +721,7 @@ namespace PromptUGUI.Samples.CommonControls
                 var v0 = vol.Value;
                 await t.Step("CommonControls/masterVol", text: UI.Tr("拖动滑杆调整音量"),
                              advance: Advance.When(() => Mathf.Abs(vol.Value - v0) > 0.01f));
-                await t.Step("CommonControls/tabModal", text: UI.Tr("切到「模态提示」页"));
+                await t.Step("CommonControls/tabModal", text: UI.Tr("切到「弹窗」页"));
                 await t.Step("CommonControls/toastBtn", text: UI.Tr("点这里弹一条 Toast"));
                 await t.Step(null, text: UI.Tr("引导完成，尽情探索吧！"), advance: Advance.TapAnywhere);
             });

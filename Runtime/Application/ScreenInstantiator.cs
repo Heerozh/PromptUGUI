@@ -415,7 +415,8 @@ namespace PromptUGUI.Application
                 scrollList.PreConfigureContent(
                     VariantResolver.ResolveAttribute(node, "direction", _variants),
                     VariantResolver.ResolveAttribute(node, "columns", _variants),
-                    VariantResolver.ResolveAttribute(node, "virtualize", _variants));
+                    VariantResolver.ResolveAttribute(node, "virtualize", _variants),
+                    table: HasChild(node, Controls.Column.TagName));
 
             // Same reason for a tab group's allowSwitchOff: the tabs apply isOn before the group's own
             // attributes, and a group that still forbids switch-off makes uGUI force a tab on underneath them.
@@ -464,6 +465,21 @@ namespace PromptUGUI.Application
                     if (lintChildren)
                         foreach (var issue in PromptUGUI.Lint.SuggestionsRules.CheckOutside(node, c))
                             UILog.Warn(c, issue);
+                }
+                // <Column> is a part element of a table <ScrollList> (spec 2026-12-09-scrolllist-table §5.2): it is built in
+                // the list's header row, never in Content, and the list adopts it as its next column. Anywhere else it is
+                // reported and built in place, a lone header cell that sorts nothing.
+                if (lintChildren)
+                    foreach (var issue in PromptUGUI.Lint.TableRules.CheckOutside(node, c))
+                        UILog.Warn(c, issue);
+                if (c.Tag == Controls.Column.TagName && control is Controls.ScrollList { IsTable: true } table)
+                {
+                    InstantiateRecursive(c, table.ColumnHost, parentIsLayoutGroup: false,
+                                         childScope, nodeMap,
+                                         parentControl: control, applyOrder: applyOrder);
+                    if (nodeMap.TryGetValue(c, out var madeColumn) && madeColumn is Controls.Column column)
+                        table.AdoptColumn(column);
+                    continue;
                 }
                 // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
                 // expand mode needs it to be a DIRECT child of that transform), never into Content,
@@ -548,6 +564,7 @@ namespace PromptUGUI.Application
                 foreach (var issue in PromptUGUI.Lint.CarouselRules.CheckCarousel(node))
                     UILog.Warn(node, issue);
             else if (node.Tag == "ScrollList")
+            {
                 // The reorder rules have no mirror here: a bad reorderHold / reorderDuration is
                 // already reported by the setter that rejects it, and the handle rule needs the
                 // template body — the driver warns once at runtime when a row turns out not to have it.
@@ -555,6 +572,15 @@ namespace PromptUGUI.Application
                 // it has to ignore something (it sees the values class= merged in); no itemTemplate
                 // still throws at BindItems, and an unbounded hug just realizes every row.
                 foreach (var issue in PromptUGUI.Lint.ScrollListRules.CheckScrollList(node))
+                    UILog.Warn(node, issue);
+                // A table's declarations (spec 2026-12-09-scrolllist-table §4.3). The rows (ROW-LAYOUT, CELL) and the sort keys
+                // are the list's own to report: it sees them when it makes a row over, and when a push finds no key.
+                foreach (var issue in PromptUGUI.Lint.TableRules.CheckList(node))
+                    UILog.Warn(node, issue);
+            }
+            else if (node.Tag == PromptUGUI.Lint.TableRules.ColumnTag)
+                // Only what nothing else says: the column's setters warn about a sort= / align= they cannot use.
+                foreach (var issue in PromptUGUI.Lint.TableRules.CheckColumn(node))
                     UILog.Warn(node, issue);
             else if (node.Tag == "Scrollbar")
                 foreach (var issue in PromptUGUI.Lint.ScrollbarRules.Check(node))
@@ -604,6 +630,10 @@ namespace PromptUGUI.Application
             foreach (var issue in PromptUGUI.Lint.AnimationRules.CheckReverseOnTag(node))
                 UILog.Warn(node, issue);
 
+            // A scrolling host: axis="horizontal" on a bar of a host that is not a table.
+            foreach (var issue in PromptUGUI.Lint.ScrollbarRules.CheckAxis(node))
+                UILog.Warn(node, issue);
+
             // Universal: rotation / flip on a tag that generates no mesh — silently dropped otherwise.
             foreach (var issue in PromptUGUI.Lint.RotateFlipRules.Check(node))
                 UILog.Warn(node, issue);
@@ -621,6 +651,13 @@ namespace PromptUGUI.Application
 
         private static bool Declares(ElementNode node, string attr)
             => node.Attributes.ContainsKey(attr) || node.VariantOverrides.ContainsKey(attr);
+
+        private static bool HasChild(ElementNode node, string tag)
+        {
+            foreach (var c in node.Children)
+                if (c.Tag == tag) return true;
+            return false;
+        }
 
         private static void BindFields(Control control, GameObject prefabRoot)
         {

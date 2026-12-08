@@ -28,6 +28,9 @@ namespace PromptUGUI.Controls.Internal
         /// moves the item with it, so the snapshot still says which item each row shows (spec 2026-10-19 §5.5).
         /// </summary>
         public void Move(int from, int to);
+
+        /// <summary>Re-pushes the host's last push through <paramref name="list"/>'s current sort (spec 2026-12-09-scrolllist-table §5.7).</summary>
+        public void Resort(ScrollList list);
     }
 
     /// <summary>The key → index table of a keyed binding's last accepted push.</summary>
@@ -51,6 +54,17 @@ namespace PromptUGUI.Controls.Internal
         public int Count => _items.Count;
 
         public Type SlotType => typeof(TSlot);
+
+        // The host's own order of the last push, kept once the list sorts (spec 2026-12-09-scrolllist-table §5.7): the
+        // default order, every column's tie breaker, and what a sort change re-pushes; the sorted order is written into
+        // SortBuffer. Both stay null for a list that never sorts.
+        internal List<T> HostOrder;
+        internal List<T> SortBuffer;
+
+        /// <summary>The last accepted push, in the order the list shows it.</summary>
+        internal IReadOnlyList<T> Items => _items;
+
+        public void Resort(ScrollList list) => list.Resort(this);
 
         public bool TryBind(IControl row, int index)
         {

@@ -68,6 +68,7 @@ The plain-list contract holds as is — write every property unconditionally, su
 - **Each push is copied** into the list's own buffer (no allocation once it has grown): `bind` runs later, while scrolling, so changing your list after pushing it changes nothing on screen until the next push. Pushing the same `List<T>` instance again is fine.
 - **A hidden list only stores pushes.** Of four stacked chat channels only the shown one builds and binds rows; a hidden one does that when it shows (a push to it is just the key diff and the copy). Until then its rows still show the older data.
 - **Errors are logged, not thrown at the pusher.** A push travels through R3: a duplicate or null key rejects that push, and a throwing `bind` is reported after the rest of the window was bound — both through R3's unhandled-exception handler. A `bind` that throws while scrolling is logged as an error with the row's source location.
+- **A table's rows are these rows** (a list with `<Column>` children, [`controls-table.md`](controls-table.md)): window, measuring, keys, the pool, anchoring and sticky edges are unchanged. A row is made over once when it is built (its cells moved into column slots) and takes the current sideways offset when it enters the window. In `bind`, get cells by id as before; never re-parent or destroy a cell — hide the cell itself to leave one empty. In a sorted table, indexes (`ScrollToIndex`, `ItemCount`) are positions in the sorted order.
 
 ## Grids
 

@@ -99,7 +99,7 @@ namespace PromptUGUI.Lint
             "RawImage" => "<RawImage> is not wired up for it: its material slot belongs to tint=. Show the " +
                           "picture through an <Image> sprite, or grey the texture itself.",
             "Text" => "<Text> draws through TMP's own shader; give it a grey color= instead.",
-            "Btn" or "Tab" or "Toggle" or "Collapsible" =>
+            "Btn" or "Tab" or "Toggle" or "Collapsible" or "Column" =>
                 $"A disabled <{tag}> (interactable=\"false\") is greyed by default; to grey one picture " +
                 "inside it, put grayscale= on that <Image> / <Icon>.",
             _ => "Put it on the <Image> / <Icon> that draws the picture.",
