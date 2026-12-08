@@ -1,6 +1,6 @@
 # `<ScrollList>` 表格模式 —— 列、点表头排序、冻结列、横向滚动
 
-> 状态：**已定**（2026-12-09，作者同意 §12 的全部建议；§13-4 `headerHeight` 默认 32 保留，§13-5 排序后回顶先不做开关；分支 `feat/scrolllist-table`；
+> 状态：**已实施**（2026-12-09，实施记录见 §15；推送与开 PR 待作者确认）。**已定**（2026-12-09，作者同意 §12 的全部建议；§13-4 `headerHeight` 默认 32 保留，§13-5 排序后回顶先不做开关；分支 `feat/scrolllist-table`；
 > 计划见 `docs~/superpowers/plans/2026-12-09-scrolllist-table.md`）。
 > 需求来源：宿主工程的一张成员名单 —— 100 多行，每行十来个短字段。要像电子表格那样一行一条、紧凑地排；点列标题排序，再点反过来；
 > 表头与最左一列（名字）冻结，其余列左右拖动；最后一列是这一行的操作钮，窄屏上拖到最右边才看得到。
@@ -177,7 +177,7 @@ public ListSort Sort { get; }
 public Observable<ListSort> OnSortChanged { get; }   // 订阅时回放当前值，之后只在变化时发（去重）
 
 // ScrollList —— 表格
-public IReadOnlyList<Column> Columns { get; }  // 声明顺序；非表格模式为空
+public IReadOnlyList<Column> TableColumns { get; }  // 声明顺序；非表格模式为空（实施时改名：Columns 已是网格的列数，§15）
 
 // Column（表头的一格）
 public string Cell { get; }
@@ -463,3 +463,68 @@ members.OnSortChanged.Subscribe(SaveSortChoice).AddTo(screen);   // 想记住用
 - **M2 排序**：`ListSorter`、`SortKey` / `SortBy` / `ClearSort` / `Sort` / `OnSortChanged`、点表头、`sortBy` 运行期独占、`<Column>` 的 selected 与 `sort-*`、
   默认箭头 + 测试。
 - **M3 收尾**：其余 lint、i18n 提取、XSD、SKILL 与 reference、演示页、基准数字写进实施记录。
+
+## 15. 实施记录（2026-12-09）
+
+分支 `feat/scrolllist-table`，提交依次：spec / plan → `TableLayoutModel` → `ListSorter` → `<Column>` → 表头与行的改造 → 横向滚动、锁轴、两根条 →
+排序 → `sort-*` → lint → PlayMode → 基准 → SKILL → 演示 → 本记录。
+
+### 偏差
+
+1. 列表上的列集合叫 **`ScrollList.TableColumns`**（§4.2 写的 `Columns` 已是网格的列数）。
+2. 表格里同一个轴写两根条报 `PUI-SCROLLBAR-DUPLICATE`（按轴计），不报 `PUI-SCROLLBAR-AXIS`：它就是重复，与非表格宿主同一个代码；
+   AXIS 只管 `axis` 的取值、以及 `axis="horizontal"` 写在非表格宿主下。
+3. 多了两个 §4.3 没列的代码：`PUI-TABLE-SORTKEY`（运行期：排序列还没有取值函数，显示宿主的顺序、警告一次）；
+   `PUI-SORT-NO-SOURCE`（裸 `sort-*` 周围没有 `<Column>`，同 `PUI-CHECKED-NO-SOURCE`）。
+4. `PUI-TABLE-COLUMN` 运行期只报 setter 说不出的（缺 `cell` / `width`、`width` 不是数字）；`sort` / `align` 的坏值由 setter 自己警告、
+   说明怎么处理；`grow` 为负运行期按 0。CLI 全报。
+5. 行根是布局组（`PUI-TABLE-ROW-LAYOUT`）时，运行期不改造这一行、原样显示，并警告一次 —— 改造了会被它的布局组排乱。
+6. `<ScrollList>` 下的 `<Column>` 不再报 `PUI-LAYOUT-ANCHOR` / `-MARGIN`：它不在列表的排版流里，由 `PUI-TABLE-COLUMN-LAYOUT` 说。
+7. `<Column>` 还加进了：程序化表面（`ProceduralSurfaceRules.SurfaceTags` —— `<Column>` 从第一次提交起就带表面属性，守卫测试
+   `ProceduralAttrNamesTests` 一直红到 lint 那次提交才修）、可选中（导航）、交互命中、置灰提示、`state-*` 的源。
+8. `<Scrollbar axis>` 的坏值不由 setter 警告，改由运行期镜像的 lint（带代码）报。
+9. `ScrollList` 的 `WarnOnce` 加了去重键：同一个代码可以对不同的格子 / 排序键各报一次。
+10. 演示：竖屏页签轨放不下第七个页签，「模态提示」改成两字的「弹窗」（3 × 108 + 4 × 60 + 6 × 4 = 588）；两种语言的 `.po` 同步。
+    英文页签在横屏更挤（七个平分约 84 宽；六个时 "Display Feedback" 就已经放不下一行）。
+
+### §13 开放问题的结论
+
+1. **批次**：量出来见下表（64 对 14）。§13-1 的备选 —— 让各行 Strip 的裁剪矩形相同 —— 实测**没有用**：给每行的 `RectMask2D`
+   上下各 −100000 的 `padding`（上下交给视口裁，各行的裁剪矩形因此完全一样），draw call 仍是 64。uGUI 不在不同的 `RectMask2D`
+   之间合批，与矩形是否相同无关。已撤回，仍是每行一个 Strip。
+2. **`<Column width>`**：走通用属性管线读声明值 —— `Control.ApplyCommon` 在 `SizeSpec.Parse` 之后调一个新钩子
+   `OnDeclaredSize(SizeSpec)`，`Column` 只在 `width` 是纯数字时记下它；`rect` 由列表摆。
+3. **状态**：没有走 `IToggleSource`。`PuiButton.SetOn` 把「这一列在排序」作为持续的 on 交给 `StateBroadcaster`（静止时 = `Selected`），
+   `StateTintReactor.SetSelected` 管 `selectedColor`，`selectedSprite` 走 `overrideSprite`。
+4. / 5. 按 §12 定的办（默认 32；排序变了一律回顶，不设开关）。
+
+### 基准
+
+`ScrollListTableBenchmark`（PlayMode，编辑器，`[Explicit]`；8 列 × 80、冻结 1 列、1000 行、可见 20 行；对照组 = 同样的数据、
+一行一个 `<HStack>` 的虚拟列表；两组每轮交替，5 轮取中位数，ms）：
+
+| | 表格 | 普通虚拟列表 |
+|---|---|---|
+| 打开 Screen | 3.0 | 1.2 |
+| 首推 1000 项 + 建窗口 | 19.7 | 16.8 |
+| 其后的画布更新 | 5.0 | 6.5 |
+| 再推一次（倒序） | 3.1 | 6.3 |
+| 排序（点表头 / 宿主排好重推） | 5.6 | 8.6 |
+| 横向一帧 | 0.19 | — |
+| 往下一行 | 2.5 | 4.5 |
+| 一帧的 draw call | **64** | **14** |
+
+几次运行之间各项浮动在 ±5 % 内。打开多出表头与 8 个列头；首推多约 3 ms（每行改造一次）；之后的重推、排序、滚动都比对照组便宜
+（对照组每行一个 `HStack`，要跑布局组）。代价在 draw call：每行的 Strip 是一个 `RectMask2D`，各行可滚的格子互不合批，
+可见的每一行约多 2 个。桌面上无所谓；移动端要压，可行的办法都要改已定的设计 —— 冻结区垫不透明底（§2-C）、或把各行可滚的格子
+挪到同一个遮罩下（§2-D）—— 留给真有需要的宿主再议。
+
+### 回归
+
+- `PromptUGUI.Tests.EditMode` 全量 6200 条，红 1 条：`ClipRectRenderTests.Every_shader_honours_the_masks_softness`（`<fx>` 在遮罩软边处的裁剪），
+  `main` 上同样红，本分支没碰 shader 与 `FxImage`。之后补的 4 条表格用例另跑（`ScrollListTableTests` 50 条全过）。
+- `PromptUGUI.Tests.EditorOnly` 全量 484 条全过；`PromptUGUI.Tests.PlayMode` 全量 372 条全过（`[Explicit]` 的基准按全名另跑）。
+- 新增的用例：`TableLayoutModelTests` 12、`ListSorterTests` 12、`ColumnTests` 9、`ScrollListTableTests` 50、`TableRulesTests`（§4.3 每条正反、
+  `class=` / 变体带入、展开遍）、`ScrollListTablePlayTests` 4，另在字号下限、i18n 提取、XSD、音效 lint 的既有用例里各补一条。
+- `dotnet format --verify-no-changes --severity warn`（`.lint/PromptUGUI.Lint.slnx`）通过；演示的 `CommonControls.ui.xml` 过 UIXmlLint；
+  `Samples~` 不在宿主的编译范围里，runner 临时拷进宿主工程编过一次（无错误）后删掉。
