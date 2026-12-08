@@ -68,6 +68,10 @@ namespace PromptUGUI.Controls
         private RectTransform _pool;
         private bool _disposed;
 
+        // Table mode (spec 2026-12-09-scrolllist-table): a list with <Column> children. Fixed when the list is built
+        // (PreConfigureContent), like virtualize.
+        private ScrollListTable _table;
+
         // virtualize= (spec 2026-09-29 §4.1): asked for, and fixed, when the list is built
         // (PreConfigureContent); granted unless the list runs horizontally. Whether a virtual list is a grid
         // (columns ≥ 1, spec 2026-11-30-scrolllist-grid-virtualization) or one column is fixed at the same time.
@@ -561,8 +565,10 @@ namespace PromptUGUI.Controls
         /// <c>&lt;Text scale=&gt;</c> cell would get the scale-host wrapper that <c>&lt;Grid&gt;</c>
         /// is excluded from. Idempotent — the ordinary setters still run in the apply pass.
         /// </summary>
-        internal void PreConfigureContent(string direction, string columns, string virtualize = null)
+        internal void PreConfigureContent(string direction, string columns, string virtualize = null, bool table = false)
         {
+            // A table builds its header row now: its <Column> children are instantiated into it (spec 2026-12-09 §5.2).
+            if (table && _table == null) _table = new ScrollListTable(this, RectTransform, _viewport);
             _direction = string.IsNullOrEmpty(direction) ? "vertical" : direction;
             if (int.TryParse(columns, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
                 _columns = Math.Max(0, n);
@@ -749,6 +755,8 @@ namespace PromptUGUI.Controls
         void IScrollTickHost.OnScrollLateUpdate()
         {
             if (_inSync || _disposed) return;
+            // A column, the frozen count or the row width changed: place the header and the rows again first.
+            _table?.Relayout();
             if (Windowing) WindowTick();
             else PlainTick();
             PublishAtEnd();
@@ -995,6 +1003,44 @@ namespace PromptUGUI.Controls
             if (bar == _bar) ApplyScrollbarPolicy();
         }
 
+        // ───── table mode (spec 2026-12-09-scrolllist-table) ─────
+
+        /// <summary>True when the list is a table: it was built with <c>&lt;Column&gt;</c> children.</summary>
+        internal bool IsTable => _table != null;
+
+        internal ScrollListTable Table => _table;
+
+        /// <summary>Where a <c>&lt;Column&gt;</c> child is instantiated: the header row. Null when the list is not a table.</summary>
+        internal RectTransform ColumnHost => _table?.ColumnHost;
+
+        /// <summary>Takes a <c>&lt;Column&gt;</c> child as the next column (document order).</summary>
+        internal void AdoptColumn(Column column) => _table?.Adopt(column);
+
+        /// <summary>The table's columns in document order; empty when the list is not a table.</summary>
+        public IReadOnlyList<Column> TableColumns => _table != null ? _table.Columns : Array.Empty<Column>();
+
+        internal int PadLeft => _padL;
+        internal int PadRight => _padR;
+
+        internal void WarnTableOnce(string code, string message) => WarnOnce(code, message);
+
+        /// <summary>
+        /// The height of a table's header row (spec §4.1); the viewport and the vertical bar start below it. <c>0</c> = no
+        /// header. Ignored by a list that is not a table.
+        /// </summary>
+        [UIAttr, Preserve]
+        public float HeaderHeight
+        {
+            set { if (_table != null) _table.HeaderHeight = value; }
+        }
+
+        /// <summary>How many of a table's leading columns do not scroll sideways (spec §4.1). Ignored by a list that is not a table.</summary>
+        [UIAttr, Preserve]
+        public int FrozenColumns
+        {
+            set { if (_table != null) _table.Frozen = value; }
+        }
+
         /// <summary>No <c>&lt;Scrollbar&gt;</c> was authored: build the stock one. Once.</summary>
         private void EnsureDefaultScrollbar()
         {
@@ -1036,7 +1082,9 @@ namespace PromptUGUI.Controls
         private void ApplyScrollbarPolicy()
         {
             if (_bar == null || _scroll == null) return;
-            var visibility = _bar.IsOverlay
+            // A table's viewport leaves room for its header, so the ScrollRect must not drive it: expand mode would stretch
+            // it over the whole list (spec 2026-12-09 §5.6). The list makes the bar's room itself.
+            var visibility = _bar.IsOverlay || _table != null
                 ? ScrollRect.ScrollbarVisibility.AutoHide
                 : ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
             _scroll.verticalScrollbarVisibility = visibility;
@@ -1249,6 +1297,7 @@ namespace PromptUGUI.Controls
             {
                 VStack.ParseTRBL(value, out _padT, out _padR, out _padB, out _padL);
                 ApplyGroupMetrics();
+                _table?.MarkDirty();   // the header lines up with the padded rows
             }
         }
 
@@ -1338,7 +1387,15 @@ namespace PromptUGUI.Controls
                 _staticCollected = true;
                 // The bar is chrome, not a slot — it lives beside the Viewport, never in Content.
                 foreach (var c in Children)
-                    if (c is not Scrollbar) _slots.Add(c);
+                    if (c is not Scrollbar && c is not Column) _slots.Add(c);
+            }
+            if (_table != null)
+            {
+                // Static placeholder rows are made over like bound ones, so a preview shows the table (spec 2026-12-09 §5.8).
+                if (!_bound)
+                    foreach (var row in _slots) _table.PrepareRow(row);
+                _table.MarkDirty();
+                _table.Relayout();
             }
             // mask 未显式写时跟随 bg sprite：有图→圆角 stencil，sprite=""→直角 RectMask2D
             // （对齐 InputField 的 mask-tracks-border 先例；显式 mask= 一旦写过即 latch，跳过这里）。
@@ -1434,6 +1491,8 @@ namespace PromptUGUI.Controls
                 throw new InvalidOperationException(
                     "ScrollList.itemTemplate must be set before BindItems is called");
 
+            // A table places its rows for the current columns before any is bound (spec 2026-12-09 §5.3).
+            _table?.Relayout();
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
             binding.Accept(items, _binding, _itemCount, ref _remap);
             var sameBinding = ReferenceEquals(binding, _binding);
@@ -1512,7 +1571,12 @@ namespace PromptUGUI.Controls
                     if (row is Control c) c.ReleaseSubscriptions();
                 }
                 // 新行（含被外部销毁的行重建）追加在 Content 末尾，下面按数据序钉回兄弟位。
-                _slots.Add(row ?? _factory(_content));
+                if (row == null)
+                {
+                    row = _factory(_content);
+                    _table?.PrepareRow(row);
+                }
+                _slots.Add(row);
             }
             foreach (var old in _prevSlots)
                 if (old != null) Retire(old);
@@ -1530,6 +1594,7 @@ namespace PromptUGUI.Controls
             for (var j = 0; j < count; j++)
             {
                 if (grid) FitCell(HostOf(_slots[j]));
+                _table?.SyncRow(_slots[j]);
                 if (!binding.TryBind(_slots[j], j))
                     throw new InvalidCastException(
                         $"itemTemplate='{_itemTemplate}' instantiated {_slots[j].GetType().Name}, " +
@@ -2049,11 +2114,14 @@ namespace PromptUGUI.Controls
                 host.SetParent(_content, worldPositionStays: false);
                 return row;
             }
-            return _factory(_content);
+            var made = _factory(_content);
+            _table?.PrepareRow(made);
+            return made;
         }
 
         private void BindRow(IControl row, int index)
         {
+            _table?.SyncRow(row);
             if (row is Control c) c.ReleaseSubscriptions();
             if (!_binding.TryBind(row, index))
                 throw new InvalidCastException(
@@ -2198,6 +2266,7 @@ namespace PromptUGUI.Controls
             // An adopted bar is a Screen-owned node and is disposed with the rest of _nodeMap; the
             // default one is ours.
             if (_ownsBar) _bar?.Dispose();
+            _table?.Dispose();
             _reordered.Dispose();
             _atEnd.Dispose();
             base.Dispose();

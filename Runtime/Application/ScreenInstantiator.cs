@@ -415,7 +415,8 @@ namespace PromptUGUI.Application
                 scrollList.PreConfigureContent(
                     VariantResolver.ResolveAttribute(node, "direction", _variants),
                     VariantResolver.ResolveAttribute(node, "columns", _variants),
-                    VariantResolver.ResolveAttribute(node, "virtualize", _variants));
+                    VariantResolver.ResolveAttribute(node, "virtualize", _variants),
+                    table: HasChild(node, Controls.Column.TagName));
 
             // Same reason for a tab group's allowSwitchOff: the tabs apply isOn before the group's own
             // attributes, and a group that still forbids switch-off makes uGUI force a tab on underneath them.
@@ -468,6 +469,17 @@ namespace PromptUGUI.Application
                 // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
                 // expand mode needs it to be a DIRECT child of that transform), never into Content,
                 // and the host wires it up the moment it exists. Same shape as <Header> above.
+                // <Column> is a part element of a table <ScrollList> (spec 2026-12-09-scrolllist-table §5.2): it is built in
+                // the list's header row, never in Content, and the list adopts it as its next column.
+                if (c.Tag == Controls.Column.TagName && control is Controls.ScrollList { IsTable: true } table)
+                {
+                    InstantiateRecursive(c, table.ColumnHost, parentIsLayoutGroup: false,
+                                         childScope, nodeMap,
+                                         parentControl: control, applyOrder: applyOrder);
+                    if (nodeMap.TryGetValue(c, out var madeColumn) && madeColumn is Controls.Column column)
+                        table.AdoptColumn(column);
+                    continue;
+                }
                 if (c.Tag == PromptUGUI.Lint.ScrollbarRules.Tag)
                 {
                     if (control is Controls.Internal.IScrollbarHost scrollHost)
@@ -621,6 +633,13 @@ namespace PromptUGUI.Application
 
         private static bool Declares(ElementNode node, string attr)
             => node.Attributes.ContainsKey(attr) || node.VariantOverrides.ContainsKey(attr);
+
+        private static bool HasChild(ElementNode node, string tag)
+        {
+            foreach (var c in node.Children)
+                if (c.Tag == tag) return true;
+            return false;
+        }
 
         private static void BindFields(Control control, GameObject prefabRoot)
         {

@@ -27,6 +27,8 @@ namespace PromptUGUI.Controls
     /// </summary>
     public sealed class Column : ProceduralControl, ISfxActivationSink
     {
+        internal const string TagName = "Column";
+
         private UnityImage _bg;
         private PuiButton _btn;
         private TMP_Text _label;
