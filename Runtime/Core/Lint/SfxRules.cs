@@ -124,6 +124,7 @@ namespace PromptUGUI.Lint
             ["Btn"] = new[] { Click, Deny },
             ["Toggle"] = new[] { Checked, Unchecked, Deny },
             ["Tab"] = new[] { Select, Deselect, Deny },
+            ["Column"] = new[] { Click, Deny },
             ["TabMenu"] = new[] { Expand, Collapse, Deny },
             ["Dropdown"] = new[] { Expand, Collapse, Select, Deny },
             ["Popover"] = new[] { Expand, Collapse },

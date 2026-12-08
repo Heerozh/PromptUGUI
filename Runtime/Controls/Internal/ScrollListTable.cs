@@ -401,8 +401,17 @@ namespace PromptUGUI.Controls.Internal
         {
             if (_disposed || row is not Control rc || rc.GameObject == null) return;
             if (rc.GameObject.TryGetComponent<TableRowParts>(out _)) return;
-            var parts = rc.GameObject.AddComponent<TableRowParts>();
             var host = (RectTransform)rc.ChildHostTransform;
+            if (host.TryGetComponent<LayoutGroup>(out _))
+            {
+                // Its layout group would lay the strip and the slots out as children: leave the row as it is.
+                _list.WarnTableOnce(PromptUGUI.Lint.TableRules.RowLayoutCode,
+                    $"the row's root is a layout group ({rc.GetType().Name}) — a table moves each cell out of the root " +
+                    "into its column, so the root must position its children freely: use a <Frame> (or a <Btn>). The rows " +
+                    "are shown as they are, without columns.");
+                return;
+            }
+            var parts = rc.GameObject.AddComponent<TableRowParts>();
             parts.Host = host;
 
             parts.Strip = ProceduralBuilders.AddChild(host, StripName);
@@ -425,9 +434,10 @@ namespace PromptUGUI.Controls.Internal
                 var cell = FindCell(rc, cellName);
                 if (cell == null)
                 {
-                    _list.WarnTableOnce("table-cell:" + cellName,
+                    _list.WarnTableOnce(PromptUGUI.Lint.TableRules.CellCode,
                         $"no cell for column '{cellName}' — the row template's root has no direct child with id='{cellName}'; " +
-                        "the column stays empty in that row.");
+                        "the column stays empty in that row.",
+                        key: "cell:" + cellName);
                     continue;
                 }
                 cell.LayoutHost.SetParent(slot, worldPositionStays: false);

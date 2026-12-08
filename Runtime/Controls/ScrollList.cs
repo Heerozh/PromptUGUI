@@ -377,9 +377,10 @@ namespace PromptUGUI.Controls
 
         // A virtual list's runtime counterpart of the CLI's PUI-SCROLL-VIRTUAL-* errors: said once per code, by
         // the control that had to ignore something (VIR-P1).
-        private void WarnOnce(string code, string message)
+        // Once per list and code — or per key, for a code that can be about several things (a column's cell, a sort key).
+        private void WarnOnce(string code, string message, string key = null)
         {
-            if ((_warnedCodes ??= new HashSet<string>()).Add(code))
+            if ((_warnedCodes ??= new HashSet<string>()).Add(key ?? code))
                 UILog.Warn(this, $"[{code}] <ScrollList id='{Id}'>: {message}");
         }
 
@@ -1137,8 +1138,9 @@ namespace PromptUGUI.Controls
             }
             var shown = _sorter.Apply(host, binding.SortBuffer ??= new List<T>(), out var missing);
             if (missing != null)
-                WarnOnce("sort-key:" + missing,
-                    $"sorted by '{missing}', but no SortKey was registered for it — the list shows the host's order until one is.");
+                WarnOnce(PromptUGUI.Lint.TableRules.SortKeyCode,
+                    $"sorted by '{missing}', but no SortKey was registered for it — the list shows the host's order until one is.",
+                    key: "sort-key:" + missing);
             return shown;
         }
 
@@ -1161,7 +1163,7 @@ namespace PromptUGUI.Controls
         internal int PadLeft => _padL;
         internal int PadRight => _padR;
 
-        internal void WarnTableOnce(string code, string message) => WarnOnce(code, message);
+        internal void WarnTableOnce(string code, string message, string key = null) => WarnOnce(code, message, key);
 
         /// <summary>
         /// The height of a table's header row (spec §4.1); the viewport and the vertical bar start below it. <c>0</c> = no

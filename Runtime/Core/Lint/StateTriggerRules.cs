@@ -29,6 +29,7 @@ namespace PromptUGUI.Lint
         public const string NoToggleSourceCode = "PUI-CHECKED-NO-SOURCE";
         public const string NoListRowCode = "PUI-LIFT-NO-SOURCE";
         public const string ShowExpandSelfCode = "PUI-SHOW-EXPAND-SELF";
+        public const string NoColumnCode = "PUI-SORT-NO-SOURCE";
 
         private static readonly HashSet<string> BareListRowValues =
             new HashSet<string> { "lift", "drop" };
@@ -66,8 +67,9 @@ namespace PromptUGUI.Lint
             "state-normal", "state-hover", "state-pressed", "state-selected", "state-disabled"
         };
 
+        // A table <Column> is a header button: its Selected marks the sorting column (spec 2026-12-09-scrolllist-table §5.10).
         private static readonly HashSet<string> StateSourceTags =
-            new HashSet<string> { "Btn", "Tab", "Toggle" };
+            new HashSet<string> { "Btn", "Tab", "Toggle", "Column" };
 
         private static readonly HashSet<string> BareMenuValues =
             new HashSet<string> { "expand", "collapse" };
@@ -188,6 +190,42 @@ namespace PromptUGUI.Lint
                 if (isInvocation) state = false;
                 else if (isSource) state = !(n.Tag == "Collapsible" && child.Tag == "Header");
                 VisitShowExpand(child, state, found);
+            }
+        }
+
+        // ───── sort-asc / sort-desc / sort-none (spec 2026-12-09-scrolllist-table §5.10) ─────
+
+        private static readonly HashSet<string> BareSortValues =
+            new HashSet<string> { "sort-asc", "sort-desc", "sort-none" };
+
+        /// <summary>
+        /// Every bare (no-<c>@id</c>) <c>sort-*</c> trigger under <paramref name="root"/> — on <c>on=</c> or
+        /// <c>reverse-on=</c> — with no <c>&lt;Column&gt;</c> around it: it resolves upward to the nearest column and the
+        /// runtime hard-throws without one (<c>TriggerSourceResolver.FindColumn</c>). A walk of its own rather than one more
+        /// ancestor flag; a Template invocation on the way may expand to a column, so its subtree is left to the expanded
+        /// pass, which sees the bodies. Stamps its own source.
+        /// </summary>
+        public static IEnumerable<LintIssue> CheckSortSources(ElementNode root)
+        {
+            if (root == null) yield break;
+            var stack = new Stack<(ElementNode Node, bool InColumn)>();
+            stack.Push((root, false));
+            while (stack.Count > 0)
+            {
+                var (n, inColumn) = stack.Pop();
+                if (!inColumn && StateTriggerTags.Contains(n.Tag))
+                    foreach (var attr in new[] { "on", "reverse-on" })
+                    {
+                        if (!n.Attributes.TryGetValue(attr, out var value) || !BareSortValues.Contains(value)) continue;
+                        yield return new LintIssue(
+                            NoColumnCode, n.Tag, n.Id,
+                            $"<{n.Tag} {attr}=\"{value}\">: no <Column> around it. {value} follows a table column's sort " +
+                            $"direction and resolves upward to the nearest <Column> — place it inside one, or use {value}@<id>.")
+                            .WithSource(n.OriginSrc, n.Line, n.InvokedAt);
+                    }
+                var childInColumn = inColumn || n.Tag == TableRules.ColumnTag;
+                foreach (var c in n.Children)
+                    if (BuiltinTags.IsBuiltin(c.Tag)) stack.Push((c, childInColumn));
             }
         }
     }

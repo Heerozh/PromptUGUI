@@ -41,6 +41,7 @@ namespace PromptUGUI.Lint
         {
             ["Btn"] = new[] { "textColor" },
             ["Tab"] = new[] { "textColor" },
+            ["Column"] = new[] { "textColor" },
             ["TabMenu"] = new[] { "textColor" },
             ["Collapsible"] = new[] { "textColor" },
             ["Toggle"] = new[] { "textColor" },

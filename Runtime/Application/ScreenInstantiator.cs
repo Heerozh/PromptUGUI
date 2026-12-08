@@ -466,11 +466,12 @@ namespace PromptUGUI.Application
                         foreach (var issue in PromptUGUI.Lint.SuggestionsRules.CheckOutside(node, c))
                             UILog.Warn(c, issue);
                 }
-                // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
-                // expand mode needs it to be a DIRECT child of that transform), never into Content,
-                // and the host wires it up the moment it exists. Same shape as <Header> above.
                 // <Column> is a part element of a table <ScrollList> (spec 2026-12-09-scrolllist-table §5.2): it is built in
-                // the list's header row, never in Content, and the list adopts it as its next column.
+                // the list's header row, never in Content, and the list adopts it as its next column. Anywhere else it is
+                // reported and built in place, a lone header cell that sorts nothing.
+                if (lintChildren)
+                    foreach (var issue in PromptUGUI.Lint.TableRules.CheckOutside(node, c))
+                        UILog.Warn(c, issue);
                 if (c.Tag == Controls.Column.TagName && control is Controls.ScrollList { IsTable: true } table)
                 {
                     InstantiateRecursive(c, table.ColumnHost, parentIsLayoutGroup: false,
@@ -480,6 +481,9 @@ namespace PromptUGUI.Application
                         table.AdoptColumn(column);
                     continue;
                 }
+                // <Scrollbar> is chrome, not content: it goes next to the host's ScrollRect (uGUI's
+                // expand mode needs it to be a DIRECT child of that transform), never into Content,
+                // and the host wires it up the moment it exists. Same shape as <Header> above.
                 if (c.Tag == PromptUGUI.Lint.ScrollbarRules.Tag)
                 {
                     if (control is Controls.Internal.IScrollbarHost scrollHost)
@@ -566,7 +570,17 @@ namespace PromptUGUI.Application
                 // Nor does CheckVirtualize (VIR-P1): the list itself warns once, with the same code, when
                 // it has to ignore something (it sees the values class= merged in); no itemTemplate
                 // still throws at BindItems, and an unbounded hug just realizes every row.
+            {
                 foreach (var issue in PromptUGUI.Lint.ScrollListRules.CheckScrollList(node))
+                    UILog.Warn(node, issue);
+                // A table's declarations (spec 2026-12-09-scrolllist-table §4.3). The rows (ROW-LAYOUT, CELL) and the sort keys
+                // are the list's own to report: it sees them when it makes a row over, and when a push finds no key.
+                foreach (var issue in PromptUGUI.Lint.TableRules.CheckList(node))
+                    UILog.Warn(node, issue);
+            }
+            else if (node.Tag == PromptUGUI.Lint.TableRules.ColumnTag)
+                // Only what nothing else says: the column's setters warn about a sort= / align= they cannot use.
+                foreach (var issue in PromptUGUI.Lint.TableRules.CheckColumn(node))
                     UILog.Warn(node, issue);
             else if (node.Tag == "Scrollbar")
                 foreach (var issue in PromptUGUI.Lint.ScrollbarRules.Check(node))
@@ -614,6 +628,10 @@ namespace PromptUGUI.Application
                 foreach (var issue in PromptUGUI.Lint.AnimationRules.CheckAnimation(node))
                     UILog.Warn(node, issue);
             foreach (var issue in PromptUGUI.Lint.AnimationRules.CheckReverseOnTag(node))
+                UILog.Warn(node, issue);
+
+            // A scrolling host: axis="horizontal" on a bar of a host that is not a table.
+            foreach (var issue in PromptUGUI.Lint.ScrollbarRules.CheckAxis(node))
                 UILog.Warn(node, issue);
 
             // Universal: rotation / flip on a tag that generates no mesh — silently dropped otherwise.

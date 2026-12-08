@@ -200,17 +200,13 @@ namespace PromptUGUI.Controls
         {
             set
             {
-                bool? horizontal;
-                switch ((value ?? "").Trim().ToLowerInvariant())
+                // Anything else is the host's axis; PUI-SCROLLBAR-AXIS reports it (ScreenInstantiator mirrors the lint).
+                bool? horizontal = (value ?? "").Trim().ToLowerInvariant() switch
                 {
-                    case "": horizontal = null; break;
-                    case "vertical": horizontal = false; break;
-                    case "horizontal": horizontal = true; break;
-                    default:
-                        UILog.Warn(this, $"<Scrollbar axis='{value}'> is not vertical / horizontal; the host's axis is used.");
-                        horizontal = null;
-                        break;
-                }
+                    "vertical" => false,
+                    "horizontal" => true,
+                    _ => null,
+                };
                 if (horizontal == DeclaredHorizontal) return;
                 DeclaredHorizontal = horizontal;
                 _host?.OnScrollbarChanged(this);

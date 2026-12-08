@@ -147,6 +147,11 @@ namespace PromptUGUI.Lint
                 if (seen.Add(KeyOf(issue)))
                     yield return issue;
 
+            // A table's row template the same way: its root and its direct children, against the columns (ROW-LAYOUT, CELL).
+            foreach (var issue in TableRules.CheckRows(expanded))
+                if (seen.Add(KeyOf(issue)))
+                    yield return issue;
+
             // Rules that reason about a node's resolved configuration (GlassRules above all) can only
             // answer for ONE skin at a time. Re-derive the tree under each theme and walk again;
             // dedup means a theme that changes nothing relevant costs nothing but the walk. No flag

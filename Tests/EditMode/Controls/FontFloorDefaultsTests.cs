@@ -24,6 +24,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [TestCase("TabMenu", "<TabMenu id='c'/>")]
         [TestCase("Dropdown", "<Dropdown id='c'/>")]
         [TestCase("Cooldown", "<Cooldown id='c' countdown='true'/>")]
+        [TestCase("Column", "<ScrollList><Column id='c' cell='a' width='60' sort='asc'>Name</Column></ScrollList>")]
         public void Every_label_a_control_builds_is_at_the_table_default(string tag, string markup)
         {
             UI.LoadDocument("test",

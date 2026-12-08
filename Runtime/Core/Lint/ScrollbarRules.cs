@@ -20,6 +20,7 @@ namespace PromptUGUI.Lint
         public const string ValueCode = "PUI-SCROLLBAR-VALUE";
         public const string OverlaySpacingCode = "PUI-SCROLLBAR-OVERLAY-SPACING";
         public const string RetiredAttrCode = "PUI-SCROLLBAR-RETIRED-ATTR";
+        public const string AxisCode = "PUI-SCROLLBAR-AXIS";
 
         public const string Tag = "Scrollbar";
 
@@ -72,6 +73,18 @@ namespace PromptUGUI.Lint
                     LayoutAttrCode, n.Tag, n.Id,
                     $"<Scrollbar id='{n.Id}'>: '{attr}' has no effect — a scrollbar's rect is written by " +
                     $"the control from its orientation and thickness. {hint}");
+            }
+
+            // axis= (spec 2026-12-09-scrolllist-table §4.1): which of a table's two axes the bar serves.
+            foreach (var (name, value) in AxisValues(n))
+            {
+                if (IsPlaceholder(value)) continue;
+                var axis = value.Trim().ToLowerInvariant();
+                if (axis == "vertical" || axis == "horizontal") continue;
+                yield return new LintIssue(
+                    AxisCode, n.Tag, n.Id,
+                    $"<Scrollbar id='{n.Id}'>: {name}=\"{value}\" is not vertical / horizontal — the axis of its host the bar " +
+                    "serves (unset = the host's own).");
             }
 
             if (n.Children.Count > 0)
@@ -156,21 +169,70 @@ namespace PromptUGUI.Lint
                 "but wired to nothing.");
         }
 
-        /// <summary>Two bars under one host: the first is the bar, the rest are parked.</summary>
+        /// <summary>
+        /// Two bars under one host: the first is the bar, the rest are parked. A table takes one bar per axis (spec
+        /// 2026-12-09-scrolllist-table §5.6), so there it is two bars for the same axis.
+        /// </summary>
         public static IEnumerable<LintIssue> CheckDuplicate(ElementNode host)
         {
             if (!HostTags.Contains(host.Tag)) yield break;
-            var seen = false;
+            var table = TableRules.IsTable(host);
+            bool seenVertical = false, seenHorizontal = false;
             foreach (var c in host.Children)
             {
                 if (c.Tag != Tag) continue;
-                if (!seen) { seen = true; continue; }
+                var horizontal = table && IsDeclaredHorizontal(c);
+                if (horizontal ? !seenHorizontal : !seenVertical)
+                {
+                    if (horizontal) seenHorizontal = true;
+                    else seenVertical = true;
+                    continue;
+                }
                 yield return new LintIssue(
                     DuplicateCode, c.Tag, c.Id,
-                    $"<{host.Tag} id='{host.Id}'>: a second <Scrollbar> (id='{c.Id}') — a host takes one " +
-                    "bar; the first in document order is used and this one is parked inactive.")
+                    table
+                        ? $"<{host.Tag} id='{host.Id}'>: a second {(horizontal ? "horizontal" : "vertical")} <Scrollbar> " +
+                          $"(id='{c.Id}') — a table takes one bar per axis; the first of each in document order is used " +
+                          "and this one is parked inactive."
+                        : $"<{host.Tag} id='{host.Id}'>: a second <Scrollbar> (id='{c.Id}') — a host takes one " +
+                          "bar; the first in document order is used and this one is parked inactive.")
                     .WithSource(c.OriginSrc, c.Line, c.InvokedAt);
             }
+        }
+
+        /// <summary>
+        /// <c>axis="horizontal"</c> on a bar whose host is not a table: only a table scrolls on a second axis, so the bar
+        /// would serve the host's own axis instead.
+        /// </summary>
+        public static IEnumerable<LintIssue> CheckAxis(ElementNode host)
+        {
+            if (!HostTags.Contains(host.Tag) || TableRules.IsTable(host)) yield break;
+            foreach (var c in host.Children)
+            {
+                if (c.Tag != Tag) continue;
+                foreach (var (name, value) in AxisValues(c))
+                {
+                    if (value.Trim().ToLowerInvariant() != "horizontal") continue;
+                    yield return new LintIssue(
+                        AxisCode, c.Tag, c.Id,
+                        $"<{host.Tag} id='{host.Id}'>: <Scrollbar {name}=\"horizontal\"> — only a table (a <ScrollList> " +
+                        "with <Column> children) has a second axis; here the bar serves the host's own axis. Drop axis=.")
+                        .WithSource(c.OriginSrc, c.Line, c.InvokedAt);
+                    break;
+                }
+            }
+        }
+
+        private static bool IsDeclaredHorizontal(ElementNode bar)
+            => bar.Attributes.TryGetValue("axis", out var axis) && axis != null
+               && axis.Trim().ToLowerInvariant() == "horizontal";
+
+        private static IEnumerable<(string Name, string Value)> AxisValues(ElementNode n)
+        {
+            if (n.Attributes.TryGetValue("axis", out var axis) && axis != null) yield return ("axis", axis);
+            if (n.VariantOverrides.TryGetValue("axis", out var variants))
+                foreach (var (variant, value) in variants)
+                    if (value != null) yield return ($"axis.{variant}", value);
         }
 
         /// <summary>

@@ -918,6 +918,20 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Xsd_declares_the_table_attributes()
+        {
+            // Spec 2026-12-09-scrolllist-table §4.1: <Column>, the list's table attributes and <Scrollbar axis>.
+            var r = new ControlRegistry();
+            r.Register<Column>("Column", null, defaultTextAttr: "text");
+            r.Register<ScrollList>("ScrollList", null, runtimeStateAttr: "sortBy");
+            r.Register<PromptUGUI.Controls.Scrollbar>("Scrollbar", null);
+            var xsd = XsdGenerator.Generate(r);
+            StringAssert.Contains("name=\"Column\"", xsd);
+            foreach (var attr in new[] { "cell", "grow", "sort", "align", "selectedColor", "headerHeight", "frozenColumns", "sortBy", "axis" })
+                StringAssert.Contains($"name=\"{attr}\"", xsd, attr);
+        }
+
+        [Test]
         public void Xsd_Tab_and_Toggle_declare_selectedColor_attribute()
         {
             // Tab and Toggle expose [UIAttr] selectedColor (reflection-driven, not hardcoded).
