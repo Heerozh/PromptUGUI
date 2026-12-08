@@ -64,20 +64,120 @@ namespace PromptUGUI.Controls.Internal
         protected override void OnDisable()
         {
             IsDragging = false;
+            _partnerDrag = false;
             base.OnDisable();
+        }
+
+        // ───── a table's second axis (spec 2026-12-09-scrolllist-table §5.4) ─────
+
+        /// <summary>
+        /// A table's horizontal ScrollRect, which has no graphic of its own and so never receives an event: this one hands it
+        /// the horizontal drags and wheel turns. Null for every other list.
+        /// </summary>
+        internal PuiScrollRect AxisPartner { get; set; }
+
+        // The drag in progress was handed to AxisPartner (decided at its start, kept until its end).
+        private bool _partnerDrag;
+
+        /// <summary>
+        /// The axis a drag that starts like <paramref name="e"/> belongs to: the main direction it has moved in since the press —
+        /// unless only one axis has anything to scroll. Locked for the whole drag, as in a spreadsheet on a touch screen.
+        /// </summary>
+        private bool StartsHorizontal(PointerEventData e)
+        {
+            var partner = AxisPartner;
+            if (partner == null || !partner.IsActive() || !partner.HasRange(0)) return false;
+            if (!HasRange(1)) return true;
+            var d = e.position - e.pressPosition;
+            return Mathf.Abs(d.x) > Mathf.Abs(d.y);
+        }
+
+        /// <summary>Whether Content is longer than the viewport along <paramref name="axis"/>: something to scroll.</summary>
+        internal bool HasRange(int axis)
+        {
+            if (content == null || viewRect == null) return false;
+            return content.rect.size[axis] > viewRect.rect.size[axis] + 0.01f;
+        }
+
+        public override void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            base.OnInitializePotentialDrag(eventData);
+            // A press stops a fling on either axis.
+            AxisPartner?.OnInitializePotentialDrag(eventData);
         }
 
         public override void OnBeginDrag(PointerEventData eventData)
         {
+            _partnerDrag = eventData.button == PointerEventData.InputButton.Left && IsActive() && StartsHorizontal(eventData);
+            if (_partnerDrag)
+            {
+                // Not this list's drag: IsDragging stays false, so the list does not read it as the user scrolling it.
+                AxisPartner.OnBeginDrag(eventData);
+                return;
+            }
             base.OnBeginDrag(eventData);
             // Mirrors the base: only a left-button drag on an active ScrollRect starts one.
             if (eventData.button == PointerEventData.InputButton.Left && IsActive()) IsDragging = _input = true;
         }
 
+        public override void OnDrag(PointerEventData eventData)
+        {
+            if (_partnerDrag)
+            {
+                AxisPartner?.OnDrag(eventData);
+                return;
+            }
+            base.OnDrag(eventData);
+        }
+
         public override void OnScroll(PointerEventData data)
         {
+            if (AxisPartner != null && IsActive() && ScrollsHorizontally(data, out var horizontal))
+            {
+                // A sideways wheel (a trackpad, a tilt wheel) as it comes; Shift turns the wheel sideways — down = right.
+                var original = data.scrollDelta;
+                data.scrollDelta = horizontal;
+                try { AxisPartner.OnScroll(data); }
+                finally { data.scrollDelta = original; }
+                return;
+            }
             base.OnScroll(data);
             if (IsActive()) _input = true;
+        }
+
+        private bool ScrollsHorizontally(PointerEventData data, out Vector2 horizontal)
+        {
+            horizontal = default;
+            if (!AxisPartner.IsActive() || !AxisPartner.HasRange(0)) return false;
+            var d = data.scrollDelta;
+            if (Mathf.Abs(d.x) > Mathf.Abs(d.y))
+            {
+                horizontal = d;
+                return true;
+            }
+            if (d.y != 0f && ShiftHeld())
+            {
+                horizontal = new Vector2(d.y, 0f);
+                return true;
+            }
+            return false;
+        }
+
+        // Test seam: EditMode has no keyboard to hold Shift on.
+        internal static bool? ShiftHeldForTests;
+
+        private static bool ShiftHeld()
+        {
+            if (ShiftHeldForTests is bool forced) return forced;
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null) return keyboard.shiftKey.isPressed;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+#else
+            return false;
+#endif
         }
 
         // A drag began or the wheel turned since the last ConsumeUserInput.
@@ -96,6 +196,12 @@ namespace PromptUGUI.Controls.Internal
 
         public override void OnEndDrag(PointerEventData eventData)
         {
+            if (_partnerDrag)
+            {
+                _partnerDrag = false;
+                AxisPartner?.OnEndDrag(eventData);
+                return;
+            }
             base.OnEndDrag(eventData);
             if (eventData.button == PointerEventData.InputButton.Left) IsDragging = false;
         }

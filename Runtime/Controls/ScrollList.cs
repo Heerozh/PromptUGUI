@@ -568,7 +568,7 @@ namespace PromptUGUI.Controls
         internal void PreConfigureContent(string direction, string columns, string virtualize = null, bool table = false)
         {
             // A table builds its header row now: its <Column> children are instantiated into it (spec 2026-12-09 §5.2).
-            if (table && _table == null) _table = new ScrollListTable(this, RectTransform, _viewport);
+            if (table && _table == null) _table = new ScrollListTable(this, RectTransform, _viewport, _scroll);
             _direction = string.IsNullOrEmpty(direction) ? "vertical" : direction;
             if (int.TryParse(columns, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
                 _columns = Math.Max(0, n);
@@ -983,6 +983,13 @@ namespace PromptUGUI.Controls
 
         void IScrollbarHost.AdoptScrollbar(Scrollbar bar)
         {
+            if (_table != null)
+            {
+                // A table takes a bar per axis; which is which is known once the bars' axis= is applied (RouteBars).
+                _table.AdoptBar(bar);
+                bar.AttachHost(this);
+                return;
+            }
             if (_bar != null && _bar != bar)
             {
                 UILog.Warn(bar,
@@ -1001,7 +1008,13 @@ namespace PromptUGUI.Controls
         void IScrollbarHost.OnScrollbarChanged(Scrollbar bar)
         {
             if (bar == _bar) ApplyScrollbarPolicy();
+            _table?.OnBarChanged(bar);
         }
+
+        Vector2 IScrollbarHost.ScrollbarInsets(Scrollbar bar) => _table != null ? _table.InsetsFor(bar) : Vector2.zero;
+
+        /// <summary>The bar of the list's own axis (a table's vertical bar); null before the first apply.</summary>
+        internal Scrollbar VerticalBar => _bar;
 
         // ───── table mode (spec 2026-12-09-scrolllist-table) ─────
 
@@ -1389,14 +1402,6 @@ namespace PromptUGUI.Controls
                 foreach (var c in Children)
                     if (c is not Scrollbar && c is not Column) _slots.Add(c);
             }
-            if (_table != null)
-            {
-                // Static placeholder rows are made over like bound ones, so a preview shows the table (spec 2026-12-09 §5.8).
-                if (!_bound)
-                    foreach (var row in _slots) _table.PrepareRow(row);
-                _table.MarkDirty();
-                _table.Relayout();
-            }
             // mask 未显式写时跟随 bg sprite：有图→圆角 stencil，sprite=""→直角 RectMask2D
             // （对齐 InputField 的 mask-tracks-border 先例；显式 mask= 一旦写过即 latch，跳过这里）。
             if (!_maskExplicit)
@@ -1406,9 +1411,30 @@ namespace PromptUGUI.Controls
                     ProceduralBuilders.SpriteMaskRoundedRect);
                 ApplyCrossAxisClip();
             }
+            // A table routes its authored bars per axis now that their axis= is applied (spec 2026-12-09 §5.6).
+            if (_table != null)
+            {
+                var vertical = _table.RouteBars();
+                if (vertical != null && vertical != _bar)
+                {
+                    if (_ownsBar) _bar?.Dispose();
+                    _bar = vertical;
+                    _ownsBar = false;
+                    WireScrollbar();
+                }
+            }
             // No authored <Scrollbar> arrived with the children — build the stock one now (children
             // instantiate before this apply, so by here the answer is final).
             EnsureDefaultScrollbar();
+            if (_table != null)
+            {
+                _table.EnsureDefaultHorizontalBar();
+                // Static placeholder rows are made over like bound ones, so a preview shows the table (spec 2026-12-09 §5.8).
+                if (!_bound)
+                    foreach (var row in _slots) _table.PrepareRow(row);
+                _table.MarkDirty();
+                _table.Relayout();
+            }
             SyncViewportLink();
             // A ReSolve replays the static nodes (this one) BEFORE the rows, so the rows' new heights cannot be
             // measured here: mark them stale and let the next tick re-measure (§5.11).

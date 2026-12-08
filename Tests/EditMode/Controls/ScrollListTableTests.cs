@@ -8,8 +8,10 @@ using PromptUGUI.Controls.Internal;
 using R3;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using Scrollbar = PromptUGUI.Controls.Scrollbar;
 using Text = PromptUGUI.Controls.Text;
 
 namespace PromptUGUI.Tests.EditMode.Controls
@@ -36,6 +38,17 @@ namespace PromptUGUI.Tests.EditMode.Controls
             + "<Text id='region' anchor='stretch' margin='0,4'>{{region}}</Text>"
             + "</Frame></Template>";
 
+        // A row that is a button with a press offset (its children live in the offset holder). The frozen name cell has a
+        // button on its left 20; the level cell is a button; the other cells are text, which lets the click through to the row.
+        private const string BtnRowTemplate =
+            "<Template name='BtnRow'><Param name='name' default=''/>"
+            + "<Btn width='stretch' height='20' pressedOffset='0,-2'>"
+            + "<Frame id='name' anchor='stretch'><Btn id='who' anchor='stretch' margin='0,40,0,0'>{{name}}</Btn></Frame>"
+            + "<Frame id='level' anchor='stretch'><Btn id='act' anchor='stretch'>Go</Btn></Frame>"
+            + "<Text id='score' anchor='stretch'>s</Text>"
+            + "<Text id='region' anchor='stretch'>r</Text>"
+            + "</Btn></Template>";
+
         // Name 60 (frozen) | Level 40 | Score 50 | Region 70: F = 60, S = 160.
         private const string Columns =
             "<Column id='cName' cell='name' width='60'>Name</Column>"
@@ -43,15 +56,17 @@ namespace PromptUGUI.Tests.EditMode.Controls
             + "<Column id='cScore' cell='score' width='50' sort='desc'>Score</Column>"
             + "<Column id='cRegion' cell='region' width='70'>Region</Column>";
 
+        private const string OverlayBars = "<Scrollbar overlay='true'/><Scrollbar axis='horizontal' overlay='true'/>";
+
         private PromptUGUI.Application.Screen _screen;
 
         private ScrollList Open(string attrs = "", string children = "", string columns = Columns, string width = "200",
-                                string header = "16")
+                                string header = "16", string bars = OverlayBars, string template = "Row")
         {
-            var xml = "<?xml version='1.0' encoding='utf-8'?>\n<PromptUGUI version='1'>" + RowTemplate
+            var xml = "<?xml version='1.0' encoding='utf-8'?>\n<PromptUGUI version='1'>" + RowTemplate + BtnRowTemplate
                     + "<Screen name='S'><Frame id='box' anchor='top-left' width='600' height='400'>"
-                    + $"<ScrollList id='sl' anchor='top-left' width='{width}' height='200' itemTemplate='Row' headerHeight='{header}'"
-                    + $" frozenColumns='1' {attrs}>{columns}<Scrollbar overlay='true'/>{children}</ScrollList>"
+                    + $"<ScrollList id='sl' anchor='top-left' width='{width}' height='200' itemTemplate='{template}' headerHeight='{header}'"
+                    + $" frozenColumns='1' {attrs}>{columns}{bars}{children}</ScrollList>"
                     + "</Frame></Screen></PromptUGUI>";
             UI.LoadDocument("test", xml);
             _screen = UI.Open("S");
@@ -62,6 +77,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         private static void Tick(ScrollList list) => ((IScrollTickHost)list).OnScrollLateUpdate();
+
+        // A frame as a later drag sees it: the list's tick, then the canvas's layout pass (Content gets its height).
+        private static void Settle(ScrollList list)
+        {
+            Tick(list);
+            Canvas.ForceUpdateCanvases();
+        }
 
         private sealed class Member
         {
@@ -288,6 +310,303 @@ namespace PromptUGUI.Tests.EditMode.Controls
             // 400 − (60 + 40 + 50 + 70) = 180 → name 240.
             Assert.AreEqual(240f, Col("cName").RectTransform.rect.width, 0.01f);
             Assert.AreEqual(240f, PartsOf(list.Slots[0]).Strip.offsetMin.x, 0.01f);
+        }
+
+        // ───── 3. the horizontal offset ─────
+
+        [Test]
+        public void The_horizontal_offset_moves_the_header_strip_and_every_row_strip()
+        {
+            var list = Open();   // 200 wide: 60 frozen + 140 of view for 160 of scrolled columns → 20 to scroll
+            Bind(list, Members(5));
+            Tick(list);
+            Assert.AreEqual(20f, list.Table.Model.MaxOffset, 0.01f);
+
+            list.Table.HorizontalOffset = 15f;
+            Assert.AreEqual(-15f, list.Table.HeaderInner.anchoredPosition.x, 0.01f);
+            foreach (var row in list.Slots)
+            {
+                var parts = PartsOf(row);
+                Assert.AreEqual(-15f, parts.Inner.anchoredPosition.x, 0.01f);
+                Assert.AreEqual(0f, parts.Slots[0].anchoredPosition.x, 0.01f, "the frozen cell does not move");
+            }
+            Assert.AreEqual(0f, Col("cName").RectTransform.anchoredPosition.x, 0.01f, "nor its header");
+
+            list.Table.HorizontalOffset = 500f;
+            Assert.AreEqual(20f, list.Table.HorizontalOffset, 0.01f, "clamped to what can be scrolled");
+        }
+
+        [Test]
+        public void A_row_that_enters_the_window_takes_the_current_offset()
+        {
+            var list = Open("virtualize='true'");
+            Bind(list, Members(200));
+            Tick(list);
+            list.Table.HorizontalOffset = 10f;
+            var content = list.ContentRect;
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 2400f);
+            list.RefreshWindow();
+            Tick(list);
+            foreach (var row in list.Slots)
+                Assert.AreEqual(-10f, PartsOf(row).Inner.anchoredPosition.x, 0.01f);
+        }
+
+        [Test]
+        public void A_wider_list_snaps_the_offset_back_into_range()
+        {
+            var list = Open();
+            Bind(list, Members(3));
+            Tick(list);
+            list.Table.HorizontalOffset = 20f;
+            list.RectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 400f);
+            Canvas.ForceUpdateCanvases();
+            Tick(list);
+            Assert.AreEqual(0f, list.Table.Model.MaxOffset, 0.01f);
+            Assert.AreEqual(0f, list.Table.HorizontalOffset, 0.01f);
+            Assert.AreEqual(0f, PartsOf(list.Slots[0]).Inner.anchoredPosition.x, 0.01f);
+        }
+
+        // ───── 4. one axis per drag ─────
+
+        private static PointerEventData PointerAt(Vector2 at) => new(EventSystem.current)
+        {
+            button = PointerEventData.InputButton.Left,
+            pressPosition = at,
+            position = at,
+        };
+
+        private static void Drag(PuiScrollRect scroll, Vector2 from, Vector2 by)
+        {
+            var e = PointerAt(from);
+            scroll.OnInitializePotentialDrag(e);
+            e.position = from + by * 0.5f;
+            scroll.OnBeginDrag(e);
+            e.position = from + by;
+            scroll.OnDrag(e);
+            scroll.OnEndDrag(e);
+        }
+
+        [Test]
+        public void A_drag_that_starts_sideways_scrolls_sideways_only()
+        {
+            var list = Open();
+            Bind(list, Members(30));   // 600 of rows in 184: both axes can scroll
+            Settle(list);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            var horizontal = list.Table.HorizontalScroll;
+            var y0 = list.ContentRect.anchoredPosition.y;
+
+            Drag(vertical, new Vector2(500f, 500f), new Vector2(-40f, 6f));
+            Assert.Less(horizontal.content.anchoredPosition.x, -0.5f, "moved left");
+            Assert.AreEqual(y0, list.ContentRect.anchoredPosition.y, 0.01f, "not up or down");
+            Assert.IsFalse(vertical.IsDragging, "the list did not see a drag of its own");
+        }
+
+        [Test]
+        public void A_drag_that_starts_up_or_down_scrolls_up_or_down_only()
+        {
+            var list = Open();
+            Bind(list, Members(30));
+            Settle(list);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            var x0 = list.Table.HorizontalScroll.content.anchoredPosition.x;
+
+            Drag(vertical, new Vector2(500f, 500f), new Vector2(-6f, 40f));
+            Assert.Greater(list.ContentRect.anchoredPosition.y, 0.5f, "moved up: further down the list");
+            Assert.AreEqual(x0, list.Table.HorizontalScroll.content.anchoredPosition.x, 0.01f, "not sideways");
+        }
+
+        [Test]
+        public void Without_rows_to_scroll_every_drag_is_sideways()
+        {
+            var list = Open();
+            Bind(list, Members(3));   // fits: nothing to scroll up or down
+            Settle(list);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            Drag(vertical, new Vector2(500f, 500f), new Vector2(-10f, 40f));
+            Assert.Less(list.Table.HorizontalScroll.content.anchoredPosition.x, -0.5f);
+        }
+
+        [Test]
+        public void A_sideways_wheel_scrolls_sideways_and_a_plain_one_up_or_down()
+        {
+            var list = Open();
+            Bind(list, Members(30));
+            Settle(list);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            var horizontal = list.Table.HorizontalScroll;
+
+            var e = PointerAt(new Vector2(500f, 500f));
+            e.scrollDelta = new Vector2(-8f, 1f);
+            vertical.OnScroll(e);
+            Assert.AreNotEqual(0f, horizontal.content.anchoredPosition.x, "sideways");
+            Assert.AreEqual(new Vector2(-8f, 1f), e.scrollDelta, "the event is given back as it came");
+
+            var x = horizontal.content.anchoredPosition.x;
+            e.scrollDelta = new Vector2(0f, -1f);
+            vertical.OnScroll(e);
+            Assert.Greater(list.ContentRect.anchoredPosition.y, 0f, "a plain wheel scrolls the rows");
+            Assert.AreEqual(x, horizontal.content.anchoredPosition.x, 0.01f);
+        }
+
+        // ───── 5. clipping and hits ─────
+
+        [Test]
+        public void A_cell_scrolled_under_the_frozen_columns_cannot_be_hit()
+        {
+            var list = Open();
+            Bind(list, Members(3));
+            Tick(list);
+            list.Table.HorizontalOffset = 20f;
+            var parts = PartsOf(list.Slots[0]);
+            var mask = parts.Strip.GetComponent<RectMask2D>();
+            var overFrozen = RectTransformUtility.WorldToScreenPoint(null, parts.Slots[0].TransformPoint(parts.Slots[0].rect.center));
+            var overStrip = RectTransformUtility.WorldToScreenPoint(null, parts.Strip.TransformPoint(parts.Strip.rect.center));
+            Assert.IsFalse(mask.IsRaycastLocationValid(overFrozen, null), "the strip ends where the frozen columns begin");
+            Assert.IsTrue(mask.IsRaycastLocationValid(overStrip, null));
+        }
+
+        // ───── 8. bars ─────
+
+        [Test]
+        public void The_vertical_bar_starts_below_the_header_and_the_horizontal_one_right_of_the_frozen_columns()
+        {
+            var list = Open();
+            var vbar = list.VerticalBar;
+            var hbar = list.Table.HorizontalBar;
+            Assert.IsTrue(vbar.IsVertical);
+            Assert.IsFalse(hbar.IsVertical);
+            Assert.AreEqual(-16f, vbar.RectTransform.anchoredPosition.y, 0.01f);
+            Assert.AreEqual(184f, vbar.RectTransform.rect.height, 0.01f);
+            Assert.AreEqual(60f, hbar.RectTransform.anchoredPosition.x, 0.01f);
+            Assert.AreEqual(140f, hbar.RectTransform.rect.width, 0.01f);
+        }
+
+        [Test]
+        public void A_bar_that_is_not_overlay_takes_its_room_while_it_shows()
+        {
+            var bars = "<Scrollbar thickness='10' spacing='0'/><Scrollbar axis='horizontal' thickness='8' spacing='0'/>";
+            var list = Open(bars: bars);
+            Assert.AreEqual(-10f, list.ViewportRect.offsetMax.x, 0.01f, "the vertical bar's room");
+            Assert.AreEqual(8f, list.ViewportRect.offsetMin.y, 0.01f, "the horizontal bar's room");
+            Assert.AreEqual(190f, list.Table.Header.rect.width, 0.01f, "the header stops where the rows do");
+
+            list.VerticalBar.GameObject.SetActive(false);
+            list.Table.HorizontalBar.GameObject.SetActive(false);
+            Tick(list);
+            Assert.AreEqual(0f, list.ViewportRect.offsetMax.x, 0.01f);
+            Assert.AreEqual(0f, list.ViewportRect.offsetMin.y, 0.01f);
+            Assert.AreEqual(200f, list.Table.Header.rect.width, 0.01f);
+        }
+
+        [Test]
+        public void Without_authored_bars_a_table_builds_one_per_axis()
+        {
+            var list = Open(bars: "");
+            Assert.IsNotNull(list.VerticalBar);
+            Assert.IsNotNull(list.Table.HorizontalBar);
+            Assert.AreNotSame(list.VerticalBar, list.Table.HorizontalBar);
+        }
+
+        [Test]
+        public void A_second_bar_for_the_same_axis_is_parked()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex("PUI-SCROLLBAR"));
+            var list = Open(bars: "<Scrollbar id='v1' overlay='true'/><Scrollbar id='v2' overlay='true'/>");
+            Assert.AreSame(_screen.Get<Scrollbar>("v1"), list.VerticalBar);
+            Assert.IsFalse(_screen.Get<Scrollbar>("v2").GameObject.activeSelf);
+        }
+
+        // ───── rows that are buttons (2, 5) ─────
+
+        private const string ButtonRows = "<BtnRow name='a'/><BtnRow name='b'/><BtnRow name='c'/>";
+
+        [Test]
+        public void A_row_root_with_a_press_offset_keeps_its_slots_in_the_offset_holder()
+        {
+            var list = Open(template: "BtnRow", children: ButtonRows);
+            foreach (var row in list.Slots)
+            {
+                var parts = PartsOf(row);
+                var holder = ((Control)row).ChildHostTransform;
+                Assert.AreNotSame(row.RectTransform, holder, "the press offset made a holder");
+                Assert.AreSame(holder, parts.Host);
+                Assert.AreSame(holder, parts.Strip.parent);
+                Assert.AreSame(holder, parts.Slots[0].parent);
+                Assert.AreSame(parts.Slots[0], CellHost(row, "name").parent);
+            }
+        }
+
+        // What a click at a point of a row goes to: the last graphic in draw order (depth-first) that takes the pointer
+        // there — what GraphicRaycaster picks, without a rendered frame — then the click handler up from it.
+        private static GameObject ClickTargetAt(IControl row, float x)
+        {
+            var rt = row.RectTransform;
+            var r = rt.rect;
+            var at = RectTransformUtility.WorldToScreenPoint(null, rt.TransformPoint(new Vector3(r.xMin + x, r.center.y)));
+            var root = rt.GetComponentInParent<Canvas>().rootCanvas.transform;
+            GameObject top = null;
+            foreach (var g in root.GetComponentsInChildren<Graphic>())
+                if (g.raycastTarget && g.isActiveAndEnabled
+                    && RectTransformUtility.RectangleContainsScreenPoint(g.rectTransform, at, null, g.raycastPadding)
+                    && g.Raycast(at, null))
+                    top = g.gameObject;
+            return top == null ? null : ExecuteEvents.GetEventHandler<IPointerClickHandler>(top);
+        }
+
+        [Test]
+        public void A_button_in_a_frozen_cell_and_the_row_button_each_take_their_clicks()
+        {
+            var list = Open(template: "BtnRow", children: ButtonRows);
+            list.Table.HorizontalOffset = 20f;
+            var row = list.Slots[1];
+            Assert.AreSame(row.Get("who").GameObject, ClickTargetAt(row, 10f), "the frozen cell's button");
+            Assert.AreSame(row.GameObject, ClickTargetAt(row, 150f), "text lets the click through to the row");
+            Assert.AreSame(row.Get("act").GameObject, ClickTargetAt(row, 70f), "a scrolled cell's button, in view");
+        }
+
+        [Test]
+        public void A_button_scrolled_under_the_frozen_columns_does_not_take_the_click()
+        {
+            var list = Open(template: "BtnRow", children: ButtonRows);
+            var row = list.Slots[0];
+            list.Table.HorizontalOffset = 0f;
+            Assert.AreSame(row.Get("act").GameObject, ClickTargetAt(row, 70f));
+            // Offset 20: the level column (the button) spans 40..80 of the row, half of it under the frozen name column.
+            list.Table.HorizontalOffset = 20f;
+            Assert.AreSame(row.GameObject, ClickTargetAt(row, 50f), "clipped: the row gets it, not the hidden button");
+            Assert.AreSame(row.Get("act").GameObject, ClickTargetAt(row, 70f), "the part still in view does");
+        }
+
+        // ───── 4. more of the axis rules ─────
+
+        [Test]
+        public void Without_a_horizontal_range_every_drag_is_up_or_down()
+        {
+            var list = Open(width: "400");   // 60 + 160 fit in 400
+            Bind(list, Members(30));
+            Settle(list);
+            Assert.AreEqual(0f, list.Table.Model.MaxOffset, 0.01f);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            Drag(vertical, new Vector2(500f, 500f), new Vector2(-40f, 6f));
+            Assert.Greater(list.ContentRect.anchoredPosition.y, 0.5f, "the list took it");
+            Assert.AreEqual(0f, list.Table.HorizontalOffset, 0.01f);
+        }
+
+        [Test]
+        public void Shift_turns_the_wheel_sideways()
+        {
+            var list = Open();
+            Bind(list, Members(30));
+            Settle(list);
+            var vertical = list.GameObject.GetComponent<PuiScrollRect>();
+            var e = PointerAt(new Vector2(500f, 500f));
+            e.scrollDelta = new Vector2(0f, -1f);
+            PuiScrollRect.ShiftHeldForTests = true;
+            try { vertical.OnScroll(e); }
+            finally { PuiScrollRect.ShiftHeldForTests = null; }
+            Assert.Greater(list.Table.HorizontalOffset, 0f, "wheel down + Shift = further right");
+            Assert.AreEqual(0f, list.ContentRect.anchoredPosition.y, 0.01f, "not up or down");
         }
     }
 }
