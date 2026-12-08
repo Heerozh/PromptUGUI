@@ -20,7 +20,8 @@ namespace PromptUGUI.Tests.PlayMode.Perf
     /// 8 texts per row in an <c>&lt;HStack&gt;</c> — no header, no sideways scrolling, no sorting of its own (its host
     /// sorts and pushes again). Per round, each list on a Screen of its own, the two alternating: open, first push (and
     /// the canvas update after it), a second push in another order, a sort, one frame of sideways scrolling, one row of
-    /// scrolling down, and the batches of a rendered frame. Logs medians. Explicit: run it by its full name.
+    /// scrolling down, and the batches of a rendered frame. Then the draw calls once more with a <c>&lt;Btn&gt;</c> in every
+    /// scrolled cell (a material the frozen text column does not have). Logs medians. Explicit: run it by its full name.
     /// </summary>
     [Explicit, Category("Perf")]
     public class ScrollListTableBenchmark
@@ -40,6 +41,16 @@ namespace PromptUGUI.Tests.PlayMode.Perf
             return sb.ToString();
         }
 
+        // The first cell text (frozen in the table), the others buttons: a surface and a label each.
+        private static string ButtonCells(string attrs)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"<Text id='c0' {attrs} fontSize='12' wrap='false'>x</Text>");
+            for (var c = 1; c < Columns; c++)
+                sb.Append($"<Btn id='c{c}' {attrs} fontSize='12'>x</Btn>");
+            return sb.ToString();
+        }
+
         private static string HeaderColumns()
         {
             var sb = new System.Text.StringBuilder();
@@ -55,13 +66,26 @@ namespace PromptUGUI.Tests.PlayMode.Perf
             + Cells("anchor='stretch' margin='0,4'") + "</Frame></Template>"
             + $"<Template name='PlainRow'><HStack width='stretch' height='{RowHeight}' spacing='0'>"
             + Cells("width='80'") + "</HStack></Template>"
+            + $"<Template name='TableBtnRow'><Frame width='stretch' height='{RowHeight}'>"
+            + ButtonCells("anchor='stretch' margin='2,4'") + "</Frame></Template>"
+            + $"<Template name='PlainBtnRow'><HStack width='stretch' height='{RowHeight}' spacing='0'>"
+            + ButtonCells("width='80' height='20'") + "</HStack></Template>"
             + "<Screen name='Table'><Frame anchor='stretch'>"
             + $"<ScrollList id='l' anchor='top-left' width='400' height='{RowHeight * 21}' itemTemplate='TableRow' virtualize='true'"
-            + $" headerHeight='{RowHeight}' frozenColumns='1'>" + HeaderColumns()
+            + $" headerHeight='{RowHeight}' frozenColumns='1' mask=''>" + HeaderColumns()
             + "<Scrollbar overlay='true'/><Scrollbar axis='horizontal' overlay='true'/></ScrollList>"
             + "</Frame></Screen>"
             + "<Screen name='Plain'><Frame anchor='stretch'>"
-            + $"<ScrollList id='l' anchor='top-left' width='400' height='{RowHeight * 20}' itemTemplate='PlainRow' virtualize='true'>"
+            + $"<ScrollList id='l' anchor='top-left' width='400' height='{RowHeight * 20}' itemTemplate='PlainRow' virtualize='true' mask=''>"
+            + "<Scrollbar overlay='true'/></ScrollList>"
+            + "</Frame></Screen>"
+            + "<Screen name='TableBtn'><Frame anchor='stretch'>"
+            + $"<ScrollList id='l' anchor='top-left' width='400' height='{RowHeight * 21}' itemTemplate='TableBtnRow' virtualize='true'"
+            + $" headerHeight='{RowHeight}' frozenColumns='1' mask=''>" + HeaderColumns()
+            + "<Scrollbar overlay='true'/><Scrollbar axis='horizontal' overlay='true'/></ScrollList>"
+            + "</Frame></Screen>"
+            + "<Screen name='PlainBtn'><Frame anchor='stretch'>"
+            + $"<ScrollList id='l' anchor='top-left' width='400' height='{RowHeight * 20}' itemTemplate='PlainBtnRow' virtualize='true' mask=''>"
             + "<Scrollbar overlay='true'/></ScrollList>"
             + "</Frame></Screen></PromptUGUI>";
 
@@ -166,6 +190,31 @@ namespace PromptUGUI.Tests.PlayMode.Perf
 
         private static long EditorBatches() => s_batches != null ? System.Convert.ToInt64(s_batches.GetValue(null)) : -1;
 
+        // Only the draw calls of a rendered frame (the rows with buttons): opened, pushed, scrolled sideways a little.
+        private static IEnumerator MeasureDrawCalls(string screenName, List<Member> members, long[] result)
+        {
+            var screen = UI.Open(screenName);
+            var list = screen.Get<ScrollList>("l");
+            var tick = (IScrollTickHost)list;
+            var feed = new Subject<IReadOnlyList<Member>>();
+            list.BindItems(feed, (IControl row, Member m) =>
+            {
+                row.Get<Text>("c0").TextValue = m.Values[0];
+                for (var c = 1; c < Columns; c++) row.Get<Btn>("c" + c).Text = m.Values[c];
+            }, key: m => m.Id);
+            feed.OnNext(members);
+            tick.OnScrollLateUpdate();
+            if (list.Table != null) list.Table.HorizontalOffset = 37f;
+            tick.OnScrollLateUpdate();
+            Canvas.ForceUpdateCanvases();
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForEndOfFrame();
+            result[0] = EditorBatches();
+            UI.Close(screenName);
+            yield return null;
+        }
+
         [UnityTest, Timeout(600000)]
         public IEnumerator Table_against_a_plain_virtual_list()
         {
@@ -186,6 +235,10 @@ namespace PromptUGUI.Tests.PlayMode.Perf
                 tables.Add(t);
                 plains.Add(p);
             }
+            var tableBtn = new long[1];
+            var plainBtn = new long[1];
+            yield return MeasureDrawCalls("TableBtn", members, tableBtn);
+            yield return MeasureDrawCalls("PlainBtn", members, plainBtn);
             Debug.Log($"Table vs plain virtual list — {Rows} rows × {Columns} columns, median of {rounds} rounds, ms\n"
                       + Line("open", tables, plains, x => x.Open)
                       + Line("first push + window", tables, plains, x => x.Push)
@@ -195,7 +248,8 @@ namespace PromptUGUI.Tests.PlayMode.Perf
                       + Line("one frame sideways", tables, plains, x => x.Sideways)
                       + Line("one row down", tables, plains, x => x.Down)
                       + $"draw calls of a frame: table {Median(tables.Select(x => (double)x.Batches))} | "
-                      + $"plain {Median(plains.Select(x => (double)x.Batches))}");
+                      + $"plain {Median(plains.Select(x => (double)x.Batches))}\n"
+                      + $"draw calls, a button in every scrolled cell: table {tableBtn[0]} | plain {plainBtn[0]}");
         }
 
         private static string Line(string what, List<Round> tables, List<Round> plains, System.Func<Round, double> pick)

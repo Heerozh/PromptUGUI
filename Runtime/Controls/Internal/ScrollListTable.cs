@@ -35,6 +35,8 @@ namespace PromptUGUI.Controls.Internal
         internal const string HScrollName = "HScroll";
 
         internal const float DefaultHeaderHeight = 32f;
+        // How far a row strip's clip reaches above and below the row: past any viewport, which then sets the vertical edge.
+        private const float StripVerticalReach = 100000f;
 
         private readonly ScrollList _list;
         private readonly RectTransform _root;
@@ -415,7 +417,11 @@ namespace PromptUGUI.Controls.Internal
             parts.Host = host;
 
             parts.Strip = ProceduralBuilders.AddChild(host, StripName);
-            parts.Strip.gameObject.AddComponent<RectMask2D>();
+            // The strip clips sideways only (at the frozen edge and at the row's end) and leaves the top and the bottom to
+            // the viewport. uGUI batches graphics under different RectMask2Ds only when their clip rects are equal: with
+            // every row's strip clipping to the same rect, the scrolled cells of all the rows share draw calls.
+            var stripMask = parts.Strip.gameObject.AddComponent<RectMask2D>();
+            stripMask.padding = new Vector4(0f, -StripVerticalReach, 0f, -StripVerticalReach);
             parts.Inner = ProceduralBuilders.AddChild(parts.Strip, InnerName);
             parts.Inner.anchorMin = new Vector2(0f, 0f);
             parts.Inner.anchorMax = new Vector2(0f, 1f);

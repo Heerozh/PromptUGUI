@@ -489,9 +489,9 @@ members.OnSortChanged.Subscribe(SaveSortChoice).AddTo(screen);   // 想记住用
 
 ### §13 开放问题的结论
 
-1. **批次**：量出来见下表（64 对 14）。§13-1 的备选 —— 让各行 Strip 的裁剪矩形相同 —— 实测**没有用**：给每行的 `RectMask2D`
-   上下各 −100000 的 `padding`（上下交给视口裁，各行的裁剪矩形因此完全一样），draw call 仍是 64。uGUI 不在不同的 `RectMask2D`
-   之间合批，与矩形是否相同无关。已撤回，仍是每行一个 Strip。
+1. **批次**：§13-1 的备选（让各行 Strip 的裁剪矩形相同）**是有用的**，已做，见下面「PR 开着时的修补」。
+   起初在这里写的「实测没有用、uGUI 不在不同的 `RectMask2D` 之间合批」是错的：那次实测的格子与冻结列同是字，
+   冻结格与可滚格在各行之间交错，正好把合批打断了，看起来像是矩形相同也不合批。
 2. **`<Column width>`**：走通用属性管线读声明值 —— `Control.ApplyCommon` 在 `SizeSpec.Parse` 之后调一个新钩子
    `OnDeclaredSize(SizeSpec)`，`Column` 只在 `width` 是纯数字时记下它；`rect` 由列表摆。
 3. **状态**：没有走 `IToggleSource`。`PuiButton.SetOn` 把「这一列在排序」作为持续的 on 交给 `StateBroadcaster`（静止时 = `Selected`），
@@ -515,9 +515,26 @@ members.OnSortChanged.Subscribe(SaveSortChoice).AddTo(screen);   // 想记住用
 | 一帧的 draw call | **64** | **14** |
 
 几次运行之间各项浮动在 ±5 % 内。打开多出表头与 8 个列头；首推多约 3 ms（每行改造一次）；之后的重推、排序、滚动都比对照组便宜
-（对照组每行一个 `HStack`，要跑布局组）。代价在 draw call：每行的 Strip 是一个 `RectMask2D`，各行可滚的格子互不合批，
-可见的每一行约多 2 个。桌面上无所谓；移动端要压，可行的办法都要改已定的设计 —— 冻结区垫不透明底（§2-C）、或把各行可滚的格子
-挪到同一个遮罩下（§2-D）—— 留给真有需要的宿主再议。
+（对照组每行一个 `HStack`，要跑布局组）。代价在 draw call，见下面「PR 开着时的修补」（这张表的 64 是修补前、
+默认视口量的）。
+
+### PR 开着时的修补（2026-12-09，在宿主工程中接入时发现）
+
+- **每行的 Strip 只裁左右**：`RectMask2D.padding` 上下各放出 `StripVerticalReach`（100000），上下交给视口。uGUI 在不同的
+  `RectMask2D` 之间只要裁剪矩形相同就合批：视口是直角的 `RectMask2D`（列表写 `sprite="none"` 或 `mask=""`）时，各行 Strip
+  与它求交后矩形完全一样，各行可滚的格子合进同一批。视口是圆角模板遮罩时没有公共的矩形可交，各行照旧各自一批（和修补前一样）。
+  点击不受影响：格子自己的矩形还在本行里，Strip 的射线过滤只多放过本来就点不到格子的地方。
+- **基准**加了一组「可滚的格子都是 `<Btn>`」的行，两张列表都改成直角视口（`mask=""`）；同上 8 列、冻结 1 列、可见 20 行，一帧的 draw call：
+
+| | 表格（修补前） | 表格（修补后） | 普通虚拟列表 |
+|---|---|---|---|
+| 格子都是字 | 56 | 56 | 12 |
+| 可滚的格子是钮 | 55 | 17 | 14 |
+
+- **剩下的**：冻结格与可滚格**共用的材质**（通常是字）在各行之间交错，同一材质的连续段被两种裁剪矩形来回打断，照旧每行约一次 ——
+  上表「格子都是字」那一行。要省掉得把冻结格与可滚格分进两个容器（§2-D，拆行），这次不做。
+- 用例：`ScrollListTableTests.Every_rows_strip_clips_to_the_same_rect`（先红：11 行 11 个矩形）。表格的 EditMode 用例 51 条、
+  `ScrollListTablePlayTests` + `ScrollListVirtualPlayTests` 18 条全过。
 
 ### 回归
 

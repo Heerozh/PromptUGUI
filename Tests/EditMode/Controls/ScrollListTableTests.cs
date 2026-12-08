@@ -545,6 +545,29 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.IsTrue(mask.IsRaycastLocationValid(overStrip, null));
         }
 
+        [Test]
+        public void Every_rows_strip_clips_to_the_same_rect()
+        {
+            // uGUI batches graphics under different RectMask2Ds only when their clip rects are equal: a strip clips sideways
+            // only and leaves the top and bottom to a rectangular viewport (mask=""), so the scrolled cells of all the rows
+            // can share draw calls.
+            var list = Open("virtualize='true' mask=''");
+            Assert.IsNotNull(list.ViewportRect.GetComponent<RectMask2D>(), "a rectangular viewport");
+            Bind(list, Members(20));
+            Tick(list);
+            list.Table.HorizontalOffset = 20f;
+            var clippers = new List<RectMask2D>();
+            var rects = new HashSet<Rect>();
+            foreach (var row in list.Slots)
+            {
+                clippers.Clear();
+                MaskUtilities.GetRectMasksForClip(PartsOf(row).Strip.GetComponent<RectMask2D>(), clippers);
+                rects.Add(Clipping.FindCullAndClipWorldRect(clippers, out _));
+            }
+            Assert.Greater(list.SlotCount, 3);
+            Assert.AreEqual(1, rects.Count, string.Join(" ", rects));
+        }
+
         // ───── 8. bars ─────
 
         [Test]

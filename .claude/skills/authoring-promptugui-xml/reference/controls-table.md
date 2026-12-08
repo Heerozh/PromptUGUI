@@ -156,11 +156,19 @@ while it shows — the list makes it (the header follows). Everything else is as
 
 ## Cost
 
-Each row's strip is its own `RectMask2D`, and uGUI does not batch graphics under different `RectMask2D`s:
-the scrolled cells of every visible row are their own draw call(s). Measured (8 columns, 1 frozen, 20 rows
-in view, text cells): 64 draw calls a frame against 14 for the same rows in a plain list. Building and
-pushing cost about the same as a plain virtual list of `<HStack>` rows (a first push of 1000 items with its
-window built: about 20 ms against 17 ms in the editor; a re-push, a sort and a row of scrolling cost less than the
+Each row's scrolled cells sit in a strip of their own, a `RectMask2D`. A strip clips only sideways and leaves the
+top and the bottom to the viewport, so under a **rectangular viewport** (`sprite="none"` or `mask=""` on the list)
+every strip clips to the same rect, and uGUI batches the scrolled cells of all the rows together. What still breaks
+up row by row is a material that the frozen and the scrolled cells both use — typically their text: the frozen and the
+scrolled runs alternate, about one draw call per visible row for each such material. Under a rounded (stencil)
+viewport the strips have no common rect, and every material in the scrolled cells costs a draw call per row.
+
+Measured (8 columns, 1 frozen, 20 rows in view, rectangular viewports), draw calls a frame against the same rows in
+a plain list: text in every cell, 56 against 12; a button in every scrolled cell, 17 against 14. For a big table on
+mobile: a rectangular viewport, and few materials shared between the frozen columns and the others.
+
+Building and pushing cost about the same as a plain virtual list of `<HStack>` rows (a first push of 1000 items with
+its window built: about 20 ms against 17 ms in the editor; a re-push, a sort and a row of scrolling cost less than the
 plain list's, whose rows run a layout group).
 
 ## Recipe (C#)
