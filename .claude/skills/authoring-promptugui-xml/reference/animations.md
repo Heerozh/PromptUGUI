@@ -50,6 +50,8 @@
 | `ready`            | The nearest `<Cooldown>` runs out (remaining goes from above 0 to 0 — its clock, `Stop()`, or a pushed `value`). Persistent pair with `cooling`; resolves to the **nearest** Cooldown (see below). → [`controls-cooldown.md`](controls-cooldown.md) |
 | `cooling`          | The nearest `<Cooldown>` starts (remaining goes from 0 to above 0). A re-time (`Start` while cooling) is not an edge |
 | `ready@<id>` · `cooling@<id>` | Same, but the source is the `<Cooldown>` with `<id>` (lexical scope)                                                                                                                  |
+| `sort-asc` · `sort-desc` · `sort-none` | The nearest **`<Column>`** around the trigger (a table's header cell) starts sorting the list ascending / descending, or stops sorting it. Three exclusive persistent states, like `checked` / `unchecked`; established, not fired, for the direction a Screen opens with. → [`controls-table.md`](controls-table.md) |
+| `sort-asc@<id>` · `sort-desc@<id>` · `sort-none@<id>` | Same, but the source is the `<Column>` with `<id>` (lexical scope) |
 | `manual`           | Does not auto-fire; C# must call `Fire()`                                                                                                                                                                         |
 
 **`expand` / `collapse` are not called `open` / `close`** — `on="open"` / `on="close"` already mean "the Screen opened / is closing". They exist because the panel that opens is an internal node you cannot wrap in an `<Animation>`: a `<TabMenu>`'s popup, a `<Collapsible>`'s body, a `<Popover>`'s panel (the node itself, placed by the popover).
@@ -97,7 +99,7 @@ On a **`<Show>`** the pair is a persistent state, like `checked`: `<Show on="exp
 
 **`hover-enter` vs `state-hover`**: `hover-enter` / `press` are **raw pointer events** (`PointerEventRelay`, `IPointer*Handler`, downward source) — they fire on any pointer enter / down regardless of interactable state. `state-hover` / `state-pressed` come from the control's **Selectable state machine** (disabled-aware, drag-cancel-aware, upward source); a disabled `<Btn>` / `<Tab>` / `<Toggle>` never emits `state-hover` / `state-pressed`, only `state-disabled`.
 
-**`@id` resolution is LEXICAL, nearest scope first** (every `@id` form: `click` / `hover-*` / `press` / `state-*` / `expand` / `collapse` / `checked` / `unchecked` / `ready` / `cooling`). The id is looked for in the trigger's own subtree, then in each enclosing scope walking outward — which is where a Template instance's shared id table lives, so two invocations of one template never see each other's ids — and finally among the Screen's top-level ids. That is what lets a trigger point at a **sibling**:
+**`@id` resolution is LEXICAL, nearest scope first** (every `@id` form: `click` / `hover-*` / `press` / `state-*` / `expand` / `collapse` / `checked` / `unchecked` / `ready` / `cooling` / `sort-*`). The id is looked for in the trigger's own subtree, then in each enclosing scope walking outward — which is where a Template instance's shared id table lives, so two invocations of one template never see each other's ids — and finally among the Screen's top-level ids. That is what lets a trigger point at a **sibling**:
 
 ```xml
 <VStack width="150">
@@ -286,6 +288,7 @@ What happens on `UI.Close` (and on `Router.Back()` / a modal button): the Screen
 - `on="close"` may not carry an endless `loop=` (`PUI-CLOSE-LOOP`)
 - a bare `on="ready"` / `on="cooling"` (or `reverse-on=`) needs exactly one `<Cooldown>` at the nearest level that has any — two is `PUI-CD-AMBIGUOUS`, none anywhere is `PUI-CD-NO-SOURCE` (both also errors at `UI.Open`)
 - a bare `on="lift"` / `on="drop"` needs a `drag=` source or a `<ScrollList>` row around it (`PUI-LIFT-NO-SOURCE`); a bare `drop-armed` … `receive` (on `on=` or `reverse-on=`) needs a `drop=` control around it (`PUI-DROP-NO-SOURCE`) — both also errors at `UI.Open`
+- a bare `on="sort-asc|sort-desc|sort-none"` (or `reverse-on=`) needs a `<Column>` around it (`PUI-SORT-NO-SOURCE`; also an error at `UI.Open`)
 
 ## Patterns
 

@@ -624,6 +624,7 @@ same at 100 items as at 10,000 (only the key diff and the copy of each push grow
   `ScrollToStart()`. In a virtual grid `ScrollToIndex(i)` puts item *i*'s row at the top, and the cell is
   already `cellSize` when `bind` runs (also in a plain grid), so measuring it there is safe.
 - **`SlotCount` / the rows are the realized ones**; `ItemCount` is the item count of the last push.
+- **A sorted list** (a table's header click, or `SortBy`): indexes — `ScrollToIndex(i)`, `ItemCount` — are positions in the sorted order. See **Tables**.
 - A hidden list binds when it shows. A throwing `bind` never leaves the list half-built: on a push
   the first error goes through R3 after the rest is bound; while scrolling it is logged as an error.
 
@@ -695,6 +696,43 @@ list.OnReordered.Subscribe(e =>              // Observable<(int From, int To)>
 - `lift` / `drop` visuals are XML-side row hooks (`<Animation on="lift" reverse-on="drop">`,
   `<Show on="lift">`); a `<Trigger on="lift">` inside the row exposes them to C# as `OnFire` like
   any other trigger.
+
+### Tables (`<ScrollList>` with `<Column>` children)
+
+A `<ScrollList>` with `<Column>` children is a table — header row, cells lined up in columns, frozen leading columns,
+sideways scrolling (XML skill `reference/controls-table.md`). From C# it is the same list — `BindItems` with or without
+a key, `ScrollTo*`, `stickToEnd` — plus sorting. **The library sorts**; the host gives it one value per column and pushes
+in its own default order. A click on a sortable title sorts; nothing to subscribe for that.
+
+```csharp
+var members = screen.Get<ScrollList>("members");
+members.SortKey<Member, int>("level", m => m.Level);                  // per column cell; T = BindItems' item type
+members.SortKey<Member, string>("name", m => m.Name, StringComparer.CurrentCulture);
+members.BindItems(roster.Members, Bind, key: m => m.Id).AddTo(screen); // the host's order = the default order
+
+members.SortBy("score", SortDirection.Descending);   // set a sort
+members.SortBy("level");                             // what a click on its title does: its sort= direction, or reversed
+members.ClearSort();                                 // back to the host's order
+ListSort now = members.Sort;                         // .Cell (null = unsorted), .Direction, .IsSorted
+members.OnSortChanged.Subscribe(Save).AddTo(screen); // replays the current sort, then changes only
+foreach (var column in members.TableColumns) { }     // the <Column>s in document order (empty for a plain list)
+```
+
+- **Stable on the host's order**: only the sorting column is compared; equal values keep the order they were pushed in,
+  both ways. Push "by level, then by score" and sorting by level descending gives exactly that back.
+- A sort change re-pushes the last push in the new order — keyed rows follow their items, nothing is rebuilt — and scrolls
+  back to the top (vertically only). Every later push is shown in the current sort. Cost: one `O(N log N)` index sort per
+  push while sorted.
+- `SortKey` may come after the sort is set (an XML `sortBy=` does): until then the list shows the host's order and warns
+  once (`PUI-TABLE-SORTKEY`), then sorts at once. The same cell again replaces its key. A key registered for another
+  item type than the pushes throws `InvalidOperationException` at the next push.
+- `sortBy=` is runtime-owned: once a click or `SortBy` / `ClearSort` changed the sort, a ReSolve does not put it back.
+- In a sorted list, indexes (`ScrollToIndex(i)`, `ItemCount`) are positions in the sorted order.
+- A plain list (no `<Column>`) sorts the same way, from code only: `SortKey` + `SortBy` from your own buttons.
+- `Column` (`TableColumns[i]`, or `screen.Get<Column>(id)`): `Cell`, `IsSorted`, `Direction`, `OnClick` (every click,
+  sortable or not), `OnState` (`Selected` = the sorting column), `Hidden` (hides the column and its cell in every row).
+- **Bind contract**: get cells by id as before (`row.Get<Text>("score")` — the cell moved into its column, its id scope did
+  not). Never re-parent or destroy a cell in `bind`; to leave one cell empty, hide the cell itself.
 
 ### Drag and drop (`drag=` / `drop=`)
 
@@ -1623,6 +1661,9 @@ DATA PUSH      Dropdown.BindOptions(Observable<IEnumerable<string>>)
                ScrollList.IsAtEnd / .OnAtEndChanged  Observable<bool> (replay + dedupe); stickToEnd="true" follows the end
                ScrollList.OnReordered  Observable<(int From, int To)> — <ScrollList reorder="true">; rows already permuted;
                                        apply RemoveAt(From)+Insert(To) to your data and push; IsReordering while lifted
+               ScrollList.SortKey<T,V>(cell, t=>v[, comparer])   the value a column (cell) sorts by — tables and plain lists
+               ScrollList.SortBy(cell[, dir]) / .ClearSort() / .Sort / .OnSortChanged   stable on the host's order; a change
+                                       re-pushes + ScrollToStart; ListSort{Cell, Direction}; .TableColumns = the <Column>s
 DRAG & DROP    UI.Drag.OnDrop          Observable<DropEvent> — any accepted drop (after target.OnDrop); structure is back:
                                        push inside; e.Source/Target, Data/TargetData (DragData), SourceIndex/TargetIndex
                control.DragData        what it stands for (source item / target slot); set in the bind

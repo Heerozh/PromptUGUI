@@ -1,8 +1,8 @@
-# State visuals (Btn / Tab / Toggle / `<Suggestions>` rows)
+# State visuals (Btn / Tab / Toggle / table `<Column>` / `<Suggestions>` rows)
 
 > Part of the **authoring-promptugui-xml** skill. Main reference: [`../SKILL.md`](../SKILL.md). Read this before using any `*Color` / `*Modulate` / `selectedColor` / `<Show on="state-*">` / `pressedSprite` / `disabledSprite` / `selectedSprite` / `pressedOffset` / `selectedOffset`. For the `state-*` `on=` event values and `<Trigger>` / `<Animation>`, see [`animations.md`](animations.md).
 
-`<Btn>`, `<Tab>`, and `<Toggle>` all broadcast their uGUI interaction state. `<Btn>` emits `Normal` / `Hover` / `Pressed` / `Disabled` (Selectable's navigation-`Selected` is not a state of its own: in Pointer mode it reads as `Hover` while the pointer is inside and `Normal` once it leaves, so a click leaves neither a stuck highlight nor a dead hover; in Directional mode it is the focus state). `<Tab>` and `<Toggle>` also emit `Selected` (= the active/`isOn` control at rest; transient Hover/Pressed/Disabled override it and it reverts on release). Three ways to react, in increasing power:
+`<Btn>`, `<Tab>`, and `<Toggle>` all broadcast their uGUI interaction state. `<Btn>` emits `Normal` / `Hover` / `Pressed` / `Disabled` (Selectable's navigation-`Selected` is not a state of its own: in Pointer mode it reads as `Hover` while the pointer is inside and `Normal` once it leaves, so a click leaves neither a stuck highlight nor a dead hover; in Directional mode it is the focus state). `<Tab>` and `<Toggle>` also emit `Selected` (= the active/`isOn` control at rest; transient Hover/Pressed/Disabled override it and it reverts on release). A table's `<Column>` (a header cell, [`controls-table.md`](controls-table.md)) emits the same five as `<Tab>`, with **`Selected` = the column sorts the list** — `selectedColor` / `selectedModulate` / `selectedSprite` / `<Show on="state-selected">` mark the sorting column. Three ways to react, in increasing power:
 
 ## 1. State colour — two families
 
@@ -73,7 +73,7 @@ When a `<Btn>` / `<Tab>` / `<Toggle>` enters the Disabled state and **no** `disa
 
 ## 2. Artwork swap — `<Show on="state-...">`
 
-`<Show>` is a no-visual wrapper whose subtree is visible **only while** the nearest ancestor `<Btn>` / `<Tab>` / `<Toggle>` is in that state (hidden otherwise, via `SetActive` — never destroyed). Sibling `<Show>` blocks under one source control are mutually exclusive; an unclaimed state falls back to the `state-normal` block. Valid `on=` values are `state-*`, the persistent `checked` / `unchecked`, `ready` / `cooling` (a `<Cooldown>`) and `expand` / `collapse` (a `<TabMenu>` / `<Collapsible>` / `<Popover>` open / closed — `<Show on="expand@pop">` lights the button that opens a popover), `lift` (visible while a `drag=` source or a `<ScrollList reorder>` row is being dragged — see [`drag-drop.md`](drag-drop.md) / [`reorder.md`](reorder.md)), and a `drop=` target's `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` (independent registration-style blocks: an armed, hovered target shows its `drop-armed` and `drop-over` blocks at once — see [`drag-drop.md`](drag-drop.md)); any other, e.g. `on="click"` or `on="receive"`, is an error. Wrap two `<Image>` siblings to swap artwork per state:
+`<Show>` is a no-visual wrapper whose subtree is visible **only while** the nearest ancestor `<Btn>` / `<Tab>` / `<Toggle>` is in that state (hidden otherwise, via `SetActive` — never destroyed). Sibling `<Show>` blocks under one source control are mutually exclusive; an unclaimed state falls back to the `state-normal` block. Valid `on=` values are `state-*`, the persistent `checked` / `unchecked`, `ready` / `cooling` (a `<Cooldown>`) and `expand` / `collapse` (a `<TabMenu>` / `<Collapsible>` / `<Popover>` open / closed — `<Show on="expand@pop">` lights the button that opens a popover), `lift` (visible while a `drag=` source or a `<ScrollList reorder>` row is being dragged — see [`drag-drop.md`](drag-drop.md) / [`reorder.md`](reorder.md)), and a `drop=` target's `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` (independent registration-style blocks: an armed, hovered target shows its `drop-armed` and `drop-over` blocks at once — see [`drag-drop.md`](drag-drop.md)), and a table `<Column>`'s `sort-asc` / `sort-desc` / `sort-none` (§6); any other, e.g. `on="click"` or `on="receive"`, is an error. Wrap two `<Image>` siblings to swap artwork per state:
 
 ```xml
 <Btn id="play">
@@ -206,3 +206,18 @@ The four sections above are all about uGUI's **transient** interaction machine, 
 - **Every path counts as a change**: a click, `IsOn = …` from C#, or a `ToggleGroup` mate taking the selection away all raise the matching edge.
 - **`interactable="false"` does not enter into it.** A disabled control still has an `isOn`, and `checked` still reflects it — unlike `state-hover` / `state-pressed`, which a disabled control never emits.
 - **First-frame establishment**: a control already in that state as the Screen opens dispatches once, and an `<Animation>` on that dispatch writes its **end state without playing** — an `isOn="true"` header shows its chevron already turned instead of spinning it on frame 1. Every later flip animates normally — unless C# makes it with `SetIsOn(on, animate: false)` / `ClearSelection(animate: false)`, which lands the same way. See [`animations.md`](animations.md) → *First-frame establishment*.
+
+## 6. A table column's sort direction — `sort-asc` / `sort-desc` / `sort-none`
+
+A `<Column>` has a second persistent state beside `Selected`: the direction it sorts the list in. `<Show on="sort-asc">` /
+`<Show on="sort-desc">` / `<Show on="sort-none">` are three exclusive blocks, registration-style like `checked` (no Normal
+fallback, visible from the first frame, unaffected by hover); a bare one resolves upward to the nearest `<Column>`
+(`PUI-SORT-NO-SOURCE` without one), `sort-*@<id>` names one. Writing **any** of them under a column replaces its default
+caret — the direction is then drawn by the blocks. `<Trigger>` / `<Animation>` take the same values ([`animations.md`](animations.md)).
+
+```xml
+<Column cell="score" width="52" sort="desc" text="Score" selectedColor="accent/0.25">
+  <Show on="sort-desc"><Icon name="arrow-down" anchor="right" size="10x10" margin="_,4,_,_"/></Show>
+  <Show on="sort-asc"><Icon name="arrow-up" anchor="right" size="10x10" margin="_,4,_,_"/></Show>
+</Column>
+```
