@@ -98,7 +98,10 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private static Member[] Members(int count) =>
             Enumerable.Range(0, count).Select(i => new Member
             {
-                Name = "m" + i, Level = i % 4, Score = (i * 37) % 100, Region = "r" + (i % 3),
+                Name = "m" + i,
+                Level = i % 4,
+                Score = (i * 37) % 100,
+                Region = "r" + (i % 3),
             }).ToArray();
 
         private static void Bind(ScrollList list, IReadOnlyList<Member> members) =>
@@ -312,6 +315,80 @@ namespace PromptUGUI.Tests.EditMode.Controls
             // 400 − (60 + 40 + 50 + 70) = 180 → name 240.
             Assert.AreEqual(240f, Col("cName").RectTransform.rect.width, 0.01f);
             Assert.AreEqual(240f, PartsOf(list.Slots[0]).Strip.offsetMin.x, 0.01f);
+        }
+
+        [Test]
+        public void A_headerHeight_variant_moves_the_viewport_and_the_vertical_bar()
+        {
+            var list = Open("headerHeight.portrait='30'");
+            UI.Variants.Set("portrait", true);
+            Tick(list);
+            Assert.AreEqual(30f, list.Table.Header.rect.height, 0.01f);
+            Assert.AreEqual(-30f, list.ViewportRect.offsetMax.y, 0.01f);
+            Assert.AreEqual(-30f, list.VerticalBar.RectTransform.anchoredPosition.y, 0.01f, "the bar starts below it");
+        }
+
+        [Test]
+        public void A_parked_row_is_placed_for_the_layout_made_while_it_was_away()
+        {
+            var list = Open("virtualize='true'");
+            Bind(list, Members(200));
+            Tick(list);
+            var content = list.ContentRect;
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 1500f);   // the top rows go to the pool
+            list.RefreshWindow();
+            Tick(list);
+            Col("cName").Hidden = true;   // the frozen column goes: F = 0
+            Tick(list);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 0f);       // and they come back
+            list.RefreshWindow();
+            Tick(list);
+            foreach (var row in list.Slots)
+            {
+                var parts = PartsOf(row);
+                Assert.IsFalse(parts.Slots[0].gameObject.activeSelf);
+                Assert.AreEqual(0f, parts.Strip.offsetMin.x, 0.01f);
+            }
+        }
+
+        [Test]
+        public void A_cells_attributes_replayed_by_a_ReSolve_still_read_against_its_slot()
+        {
+            var list = Open(children: "<Row name='p1' level='3'/><Row name='p2' level='1'/>");
+            UI.Variants.Set("portrait", true);   // a ReSolve replays the static rows' attributes
+            Tick(list);
+            foreach (var row in list.Slots)
+            {
+                var name = CellHost(row, "name");
+                Assert.AreSame(PartsOf(row).Slots[0], name.parent);
+                Assert.AreEqual(4f, name.offsetMin.x, 0.01f);
+                Assert.AreEqual(52f, name.rect.width, 0.01f);
+            }
+        }
+
+        // ───── 9. virtualization ─────
+
+        [Test]
+        public void A_thousand_row_table_builds_a_window_and_keeps_its_place_on_a_keyed_push()
+        {
+            var list = Open("virtualize='true'");
+            var members = Members(1000);
+            // One feed: a push from another BindItems call is a new data source and starts over (VIR-P4).
+            var feed = new Subject<IReadOnlyList<Member>>();
+            list.BindItems(feed, (IControl row, Member m) => row.Get<Text>("name").TextValue = m.Name, key: m => m.Name);
+            feed.OnNext(members);
+            Tick(list);
+            var content = list.ContentRect;
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 20f * 500f);   // the middle
+            list.RefreshWindow();
+            Tick(list);
+            Assert.Less(list.SlotCount, 30, "a window, not the list");
+            var y = content.anchoredPosition.y;
+            var shown = Shown(list);
+            feed.OnNext(members);   // the same items again, keyed
+            Tick(list);
+            Assert.AreEqual(y, content.anchoredPosition.y, 0.5f, "the view stays where it was");
+            CollectionAssert.AreEqual(shown, Shown(list));
         }
 
         // ───── 3. the horizontal offset ─────

@@ -16,12 +16,12 @@ namespace PromptUGUI.Controls.Internal
     {
         private interface IKey
         {
-            Type ItemType { get; }
+            public Type ItemType { get; }
         }
 
         private interface IKey<in T> : IKey
         {
-            void Sort(IReadOnlyList<T> items, int[] index, int count, bool descending);
+            public void Sort(IReadOnlyList<T> items, int[] index, int count, bool descending);
         }
 
         private sealed class Key<T, TValue> : IKey<T>
