@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PromptUGUI.Application;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -81,8 +82,9 @@ namespace PromptUGUI.Controls.Internal
     /// </summary>
     internal static class PopupChain
     {
-        /// <summary>How far above its host's root canvas a depth-0 panel sorts; its catcher sits one
-        /// below. Router layering keeps the next page depth clear of it (RPL §4.3).</summary>
+        /// <summary>How far above its layer a depth-0 panel sorts — its host's root canvas, or the top
+        /// routed Page when that is higher (<see cref="PanelOrder"/>); its catcher sits one below. Router
+        /// layering keeps the next page depth clear of it (RPL §4.3).</summary>
         internal const int SortingOffset = 2;
 
         private static readonly List<IPopupEntry> s_stack = new();
@@ -143,10 +145,17 @@ namespace PromptUGUI.Controls.Internal
         /// being disposed, and so are the hosts of anything above it.</summary>
         internal static void Remove(IPopupEntry entry) => s_stack.Remove(entry);
 
+        /// <summary>
+        /// A panel's sortingOrder: <see cref="SortingOffset"/> + 2 per level of the chain, above the higher of its
+        /// host's root canvas and the top routed Page (popover spec 2026-10-19 §4.9 / §18). A child page that does
+        /// not fill the screen leaves its parent's controls in reach, and what opens from one of them must not draw
+        /// under that page. Whether a new layer covers an entry still goes by its host's root
+        /// (<see cref="DismissBelow"/>): a page switch closes it as before.
+        /// </summary>
         internal static int PanelOrder(IPopupEntry entry)
         {
             var depth = Mathf.Max(0, s_stack.IndexOf(entry));
-            return entry.HostRootOrder + SortingOffset + 2 * depth;
+            return Mathf.Max(entry.HostRootOrder, UI.Router.TopPageOrder) + SortingOffset + 2 * depth;
         }
 
         internal static int BlockerOrder(IPopupEntry entry) => PanelOrder(entry) - 1;

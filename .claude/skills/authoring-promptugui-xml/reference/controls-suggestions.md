@@ -35,7 +35,7 @@ search.Suggestions.OnSubmit.Subscribe(s => Debug.Log(s.IsChosen ? $"chose #{s.Ch
 
 - **Only as a direct child of `<InputField>`**, at most one per field. Anywhere else it stays closed (`PUI-SUGGEST-OUTSIDE`); a second one is parked inactive (`PUI-SUGGEST-DUPLICATE`).
 - Its own children: `<Decor>` and `<Scrollbar>` only (`PUI-SUGGEST-CHILD`). Rows come from `itemTemplate`.
-- The node **is the panel**: it hangs under the field's GameObject (that is what keeps the field focused — below), and a nested Canvas lifts it above the page, out of any ancestor mask. It sorts like every popup (`<TabMenu>`'s panel): above its page, below the modal band.
+- The node **is the panel**: it hangs under the field's GameObject (that is what keeps the field focused — below), and a nested Canvas lifts it above the page, out of any ancestor mask. It sorts like every popup (`<TabMenu>`'s panel): above its page — or above the top routed Page, when a child page leaves the field in reach — below the modal band.
 
 ## Attributes
 

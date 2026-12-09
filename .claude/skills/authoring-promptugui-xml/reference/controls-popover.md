@@ -53,7 +53,7 @@ menu.OpenAt(eventData.position);
 - **Not** directly inside a `<ScrollList>` / `<TabBar>` / `<TabMenu>` / `<Carousel>` / `<Pages>` (it would be taken for a row, a tab, a card or a page), and **not** inside a `<Btn>` / `<Tab>` / `<Toggle>` (the panel would take that control's hover, press and disabled looks) — `PUI-POPOVER-PARENT`.
 - **Its children are the panel's content**, laid out top to bottom like a `<VStack>`. A `flow="false"` child is free-positioned as usual (a backdrop, a badge); `<Decor>` decorates the panel.
 - **Nesting**: a popover may hold another popover, a `<TabMenu>`, a field with `<Suggestions>` (see *Nesting*).
-- The node **is the panel**: a nested Canvas lifts it above the page and out of every ancestor mask. It sorts like every popup: above its page, below the modal band.
+- The node **is the panel**: a nested Canvas lifts it above the page and out of every ancestor mask. It sorts like every popup: above its page, below the modal band. When a routed child page that does not fill the screen is open over its page, it sorts above that child page instead — a trigger left in reach opens a panel that is seen (see *Nesting*).
 
 ## Attributes
 
@@ -167,6 +167,7 @@ menu.OpenAt(eventData.position);
 - B is A's child when B's host **or B's anchor** is inside A's panel — a popover opened from a button in another popover is its child wherever it is declared. Escape and a press inside the parent close the child first.
 - Opening a popup that is no open popup's descendant closes the whole chain first (`Replaced`).
 - Each level sorts two orders above the one below it. On a routed page the page step (`PageSortingOrderStep`, 10 by default) bounds how deep a chain can go without passing the next page (2 + 2k < step: depth 3 at the default); deeper, the Console warns once and it still opens.
+- The chain starts two above the higher of its screen and the top routed Page. A child page that leaves its parent's controls uncovered (a transparent full-screen page, a side panel) therefore has a popover opened from the parent drawn over it, not under it. Whether a new layer covers the popover still goes by its own screen: opening or switching a page closes it (`Covered`), as before.
 
 ## `expand` / `collapse` and `<Show>`
 

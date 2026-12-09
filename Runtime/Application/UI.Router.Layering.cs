@@ -109,6 +109,28 @@ namespace PromptUGUI.Application
             /// <summary>Routed Modals in the chain: the modal-band values ad-hoc dialogs sort above (spec §7).</summary>
             internal static int RoutedModalCount => CountAhead(_chain.Count, RouteKind.Modal);
 
+            /// <summary>
+            /// The highest sortingOrder among the routed Pages in the chain, or <see cref="int.MinValue"/> with none:
+            /// what a popup sorts above even when its own page is lower (popover spec 2026-10-19 §18). A page that does
+            /// not fill the screen leaves its parent's controls in reach, and a popup two above that parent would draw
+            /// under it. Read from the canvases, so an <c>onEnter</c> that moved its page is honoured.
+            /// </summary>
+            internal static int TopPageOrder
+            {
+                get
+                {
+                    var order = int.MinValue;
+                    foreach (var node in _chain)
+                    {
+                        if (node.Def.Kind != RouteKind.Page) continue;
+                        var root = UI.Get(node.ScreenKey)?.RootGameObject;
+                        var canvas = root != null ? root.GetComponent<Canvas>() : null;
+                        if (canvas != null) order = Mathf.Max(order, canvas.sortingOrder);
+                    }
+                    return order;
+                }
+            }
+
             // Nodes of `kind` ahead of chain index `index`.
             private static int CountAhead(int index, RouteKind kind)
             {
