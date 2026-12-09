@@ -36,6 +36,13 @@ namespace PromptUGUI.Controls
                 // node has been measured and applied (a row bound into a hidden page). See TmpPrimer.
                 TmpPrimer.Prime(_tmp);
                 _tmp.color = ProceduralBuilders.DefaultLabelColor;
+                // An unwritten `align` is the documented left + middle, not TMP's own top-left: a
+                // one-line label in a box taller than its line sits in the middle of the box, the
+                // way the label a <Btn> draws does. ParseAlign(null) is that default, so the two
+                // cannot drift apart. A prefab-backed text keeps the alignment its prefab was given.
+                var (h, v) = ParseAlign(null);
+                _tmp.horizontalAlignment = h;
+                _tmp.verticalAlignment = v;
             }
             // TMP defaults to true, which silently put every <Text> in the raycast list — text is
             // click-through unless the author writes raycastTarget="true" (spec 2026-09-15 §3), or

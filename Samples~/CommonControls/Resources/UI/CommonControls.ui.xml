@@ -636,7 +636,7 @@
           <Skin/>
           <VStack anchor="stretch" spacing="10" padding="12">
             <Text height="24" fontSize="16">这一页有退场动画</Text>
-            <Text height="stretch" fontSize="13">点「关闭」：UI.Close 先封输入、再把入场倒放，播完才销毁。</Text>
+            <Text height="stretch" fontSize="13" align="top">点「关闭」：UI.Close 先封输入、再把入场倒放，播完才销毁。</Text>
             <Btn id="close" class="btn" height="30" fontSize="15">关闭</Btn>
           </VStack>
         </Frame>
