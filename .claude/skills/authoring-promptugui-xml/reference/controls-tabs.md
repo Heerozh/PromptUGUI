@@ -304,8 +304,10 @@ never closes it, and there is no `expanded=` attribute — a menu always starts 
 
 The panel gets its own `Canvas` with `overrideSorting` while open, which is what lifts it above the
 page **and** frees it from an ancestor mask — a `<TabMenu>` inside a `<ScrollList>` still drops a
-full, unclipped menu. It hangs below the handle, left-aligned; it flips above when there is not
-enough room below and more above, and slides back inside the right edge if it would overflow.
+full, unclipped menu. It sorts like every popup: two above its page — or above the top routed Page,
+when a child page leaves the handle in reach — and below the modal band. It hangs below the handle,
+left-aligned; it flips above when there is not enough room below and more above, and slides back
+inside the right edge if it would overflow.
 
 ### Animating the rows
 

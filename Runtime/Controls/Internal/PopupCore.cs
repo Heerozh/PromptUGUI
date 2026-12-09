@@ -65,7 +65,8 @@ namespace PromptUGUI.Controls.Internal
     /// <summary>
     /// The popup machinery that used to be private to <see cref="TabMenu"/> (spec 2026-10-18 §4.1),
     /// shared by every control that drops a panel over the page: lifting the panel above its host's
-    /// root canvas, the optional full-screen catcher, the Escape listener, the directional-focus cage,
+    /// root canvas (or the top routed Page, when that is higher: <see cref="PopupChain.PanelOrder"/>),
+    /// the optional full-screen catcher, the Escape listener, the directional-focus cage,
     /// placement, the open / close transition and what is put back on close.
     ///
     /// <para>Not a control: the host builds the panel and its content, owns the panel's surface, and
