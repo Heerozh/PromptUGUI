@@ -41,6 +41,17 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.AreEqual(VerticalAlignmentOptions.Middle, t.TmpComponent.verticalAlignment);
         }
 
+        // --- align unwritten: the documented default, left + middle, not TMP's own top-left. A one-line
+        // label in a box taller than its line then sits in the middle of the box, not against its top.
+
+        [Test]
+        public void Align_Unwritten_IsLeftMiddle()
+        {
+            var t = OpenText("");
+            Assert.AreEqual(HorizontalAlignmentOptions.Left, t.TmpComponent.horizontalAlignment);
+            Assert.AreEqual(VerticalAlignmentOptions.Middle, t.TmpComponent.verticalAlignment);
+        }
+
         // --- align: vertical-only values default horizontal to Left.
 
         [TestCase("top", VerticalAlignmentOptions.Top)]
