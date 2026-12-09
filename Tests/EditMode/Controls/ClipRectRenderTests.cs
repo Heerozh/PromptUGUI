@@ -8,14 +8,32 @@ using UnityEngine.UI;
 namespace PromptUGUI.Tests.EditMode.Controls
 {
     /// <summary>
-    /// The library's own UI shaders clip to a <c>RectMask2D</c> exactly like Unity's UI/Default: the same
-    /// coverage ramp at the clip edge (not a hard step at the pixel centre, which drew one column further),
-    /// and the mask's <c>softness</c> honoured. One mask, one row per shader, every row sampled across the
-    /// mask's edge and compared with the UI/Default row. Same explicit <c>Camera.Render()</c> harness as
-    /// <see cref="CornerFilletRenderTests"/>.
+    /// The library's own UI shaders clip to a <c>RectMask2D</c> exactly like the running engine's UI/Default:
+    /// the same coverage at the clip edge — whichever of Unity's two edges this build draws, see
+    /// <see cref="PromptUGUI.Controls.Internal.ClipEdgeBias"/> — and the mask's <c>softness</c> honoured. One
+    /// mask, one row per shader, every row sampled across the mask's edge and compared with the UI/Default
+    /// row. Same explicit <c>Camera.Render()</c> harness as <see cref="CornerFilletRenderTests"/>.
+    ///
+    /// <para>Two projections. UI/Default measures its pixel in view units, not canvas units: through the
+    /// perspective camera that comes out at a few hundredths of a canvas unit, so the edge's sub-pixel shape
+    /// barely shows, but the clip-space <c>w</c> term is exercised. The orthographic camera has one world
+    /// unit per pixel, so the pixel is the half pixel a Screen Space - Overlay canvas gets, and a difference
+    /// in where the ramp sits is a difference of whole shades.</para>
+    ///
+    /// <para>The target is float and the comparison is made on sRGB-encoded values, as the eye sees them on
+    /// black. An 8-bit target would blend at 8-bit precision, and the library's shaders blend straight alpha
+    /// where UI/Default writes premultiplied colour: the faintest edge pixel — a coverage under half a step —
+    /// rounds to nothing in the one and reaches the target's sRGB encoding in the other, 6/255 apart on black
+    /// for a reason that has nothing to do with the clip.</para>
     /// </summary>
     public class ClipRectRenderTests
     {
+        public enum Projection
+        {
+            Perspective,
+            PixelOrtho,
+        }
+
         private const int Size = 256;
 
         private Camera _ui;
@@ -36,7 +54,10 @@ namespace PromptUGUI.Tests.EditMode.Controls
             _sprite = Sprite.Create(_white, new Rect(0f, 0f, 8f, 8f), new Vector2(0.5f, 0.5f), 100f);
             UI.SpriteResolver = _ => _sprite;
 
-            _uiRt = new RenderTexture(Size, Size, 24) { name = "ClipRectUIRT" };
+            _uiRt = new RenderTexture(Size, Size, 24, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear)
+            {
+                name = "ClipRectUIRT",
+            };
             _ui = new GameObject("ClipRectUICamera").AddComponent<Camera>();
             _ui.clearFlags = CameraClearFlags.SolidColor;
             _ui.backgroundColor = Color.black;
@@ -62,8 +83,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         // Rows wider than the mask, so its right edge crosses each row's uniform interior.
         private static readonly string[] Rows = { "fx", "linear", "panel" };
 
-        private PromptUGUI.Application.Screen Render(float maskWidth, int softness, string dumpName)
+        private PromptUGUI.Application.Screen Render(float maskWidth, int softness, Projection projection,
+            string dumpName)
         {
+            _ui.orthographic = projection == Projection.PixelOrtho;
+            _ui.orthographicSize = Size * 0.5f;
             UI.UnloadAll();
             UI.LoadDocument("t", $@"<?xml version='1.0' encoding='utf-8'?>
 <PromptUGUI version='1'><Screen name='S'>
@@ -85,16 +109,40 @@ namespace PromptUGUI.Tests.EditMode.Controls
             _ui.Render();
 
             if (_shot != null) Object.DestroyImmediate(_shot);
-            _shot = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
+            _shot = new Texture2D(Size, Size, TextureFormat.RGBAFloat, false, linear: true);
             var previous = RenderTexture.active;
             RenderTexture.active = _uiRt;
             _shot.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
             _shot.Apply();
             RenderTexture.active = previous;
             var path = Path.Combine(UnityEngine.Application.temporaryCachePath, dumpName);
-            File.WriteAllBytes(path, _shot.EncodeToPNG());
+            File.WriteAllBytes(path, EncodeDump());
             Debug.Log($"PromptUGUI clip-rect render dump: {path}");
             return screen;
+        }
+
+        // The float shot as the 8-bit sRGB picture a person would look at.
+        private byte[] EncodeDump()
+        {
+            var linear = _shot.GetPixels();
+            var srgb = new Color32[linear.Length];
+            for (var i = 0; i < linear.Length; i++)
+            {
+                var c = linear[i];
+                srgb[i] = new Color(Mathf.LinearToGammaSpace(c.r), Mathf.LinearToGammaSpace(c.g),
+                    Mathf.LinearToGammaSpace(c.b), 1f);
+            }
+            var png = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
+            try
+            {
+                png.SetPixels32(srgb);
+                png.Apply();
+                return png.EncodeToPNG();
+            }
+            finally
+            {
+                Object.DestroyImmediate(png);
+            }
         }
 
         private Vector2 ScreenPoint(Vector3 world) => RectTransformUtility.WorldToScreenPoint(_ui, world);
@@ -113,7 +161,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             return Mathf.RoundToInt((ScreenPoint(corners[0]).y + ScreenPoint(corners[1]).y) * 0.5f);
         }
 
-        private float Luma(int x, int y) => _shot.GetPixel(x, y).r;
+        private float Luma(int x, int y) => Mathf.LinearToGammaSpace(_shot.GetPixel(x, y).r);
 
         private void AssertRowsClipLikeUIDefault(PromptUGUI.Application.Screen s, int reach)
         {
@@ -133,19 +181,26 @@ namespace PromptUGUI.Tests.EditMode.Controls
             }
         }
 
-        [TestCase(101f)]
-        [TestCase(101.37f)]
-        [TestCase(101.71f)]
-        public void Every_shader_clips_its_edge_like_UI_Default(float maskWidth)
+        // 100 puts the edge on a pixel boundary (the last column inside is half a pixel from it), 101 on a
+        // pixel centre, the other two in between.
+        [TestCase(101f, Projection.Perspective)]
+        [TestCase(101.37f, Projection.Perspective)]
+        [TestCase(101.71f, Projection.Perspective)]
+        [TestCase(100f, Projection.PixelOrtho)]
+        [TestCase(101f, Projection.PixelOrtho)]
+        [TestCase(101.37f, Projection.PixelOrtho)]
+        [TestCase(101.71f, Projection.PixelOrtho)]
+        public void Every_shader_clips_its_edge_like_UI_Default(float maskWidth, Projection projection)
         {
-            var s = Render(maskWidth, softness: 0, $"cliprect_{maskWidth:F2}.png");
+            var s = Render(maskWidth, softness: 0, projection, $"cliprect_{projection}_{maskWidth:F2}.png");
             AssertRowsClipLikeUIDefault(s, reach: 3);
         }
 
-        [Test]
-        public void Every_shader_honours_the_masks_softness()
+        [TestCase(Projection.Perspective)]
+        [TestCase(Projection.PixelOrtho)]
+        public void Every_shader_honours_the_masks_softness(Projection projection)
         {
-            var s = Render(101f, softness: 24, "cliprect_soft.png");
+            var s = Render(101f, softness: 24, projection, $"cliprect_{projection}_soft.png");
             var edge = MaskRightEdgePx(s);
             var plainY = RowY(s, "plain");
             Assume.That(Luma(Mathf.RoundToInt(edge) - 6, plainY), Is.InRange(0.1f, 0.9f),
