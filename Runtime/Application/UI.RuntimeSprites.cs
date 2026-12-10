@@ -57,14 +57,20 @@ namespace PromptUGUI.Application
         public static bool UnregisterRuntimeSpriteSet(string setName) => RuntimeSpriteSets.Unregister(setName);
 
         /// <summary>
-        /// Clears every runtime registration (sprite sets, .po catalogs). No version guard: the dev host has no
-        /// Enter/Exit Play Mode hooks, and with Domain Reload off a second Play session would otherwise re-register
-        /// into a table still holding the previous session's destroyed sprites (spec §6.7).
+        /// Clears what game code sets up at boot: runtime sprite sets, .po catalogs,
+        /// the Router's routes / guards / <c>Changed</c> subscribers, and gamepad
+        /// navigation. No version guard: the dev host has no Enter/Exit Play Mode hooks,
+        /// and with Domain Reload off a second Play session would otherwise re-register
+        /// into a table still holding the previous session's destroyed sprites
+        /// (spec §6.7), throw <c>route 'x' already mapped</c> when it maps its routes,
+        /// and find navigation still "enabled" on a destroyed EventSystem.
         /// </summary>
         internal static void ClearRuntimeRegistrations()
         {
             RuntimeSpriteSets.Clear();
             Locale.ClearRuntimeCatalogs();
+            Router.ClearRuntimeRegistrations();
+            Navigation.ClearRuntimeState();
         }
 
         // Before any user RuntimeInitializeOnLoadMethod of a later phase; games must not register in this phase.

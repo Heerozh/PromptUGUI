@@ -21,6 +21,24 @@ namespace PromptUGUI.Tests.EditMode.Navigation
         }
 
         [Test]
+        public void ClearRuntimeRegistrations_LetsTheNextSessionEnableAgain()
+        {
+            UI.UseGamepadNavigation();
+            UI.Navigation.NoteDirectionalInput();
+            // Domain Reload off: Unity destroys the previous session's scene,
+            // controller included
+            Object.DestroyImmediate(UI.Navigation.Controller);
+
+            UI.ClearRuntimeRegistrations();
+
+            Assert.IsFalse(UI.Navigation.IsEnabled);
+            Assert.AreEqual(UI.Navigation.NavMode.Pointer, UI.Navigation.Mode);
+            UI.UseGamepadNavigation();
+            Assert.IsTrue(UI.Navigation.Controller != null,
+                "Enable attaches a controller again");
+        }
+
+        [Test]
         public void NoteInput_FlipsMode()
         {
             UI.UseGamepadNavigation();
