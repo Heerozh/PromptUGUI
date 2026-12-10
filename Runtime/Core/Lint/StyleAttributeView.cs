@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -20,6 +21,7 @@ namespace PromptUGUI.Lint
     /// rather than guess. That is the same reasoning behind <see cref="StyleRules"/> deliberately
     /// having no "unknown class name" check.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class StyleAttributeView
     {
         /// <summary>No styles known — every class reference is unresolvable.</summary>

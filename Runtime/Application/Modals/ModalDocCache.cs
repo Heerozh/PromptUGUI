@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Modals
@@ -5,6 +6,7 @@ namespace PromptUGUI.Application.Modals
     /// <summary>
     /// 内置 / 自定义 modal & overlay XML 的加载缓存。UI.Modal 与 LoadingOverlay 共用。
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ModalDocCache
     {
         private static readonly System.Collections.Generic.HashSet<string> _loaded = new();

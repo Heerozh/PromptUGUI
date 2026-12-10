@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
+    [NoAutoStaticsCleanup]
     public static partial class UI
     {
         private static readonly Dictionary<string, ScreenDef> _docs = new();
@@ -256,6 +258,7 @@ namespace PromptUGUI.Application
         /// 的 W&gt;=H 锁宽逻辑保持一致。一次切换只发一次 Changed：打开的 Screen
         /// 每次转屏只重解算一遍，看不到两个都激活 / 都不激活的中间态。
         /// </summary>
+        [NoAutoStaticsCleanup]
         public static class Orientation
         {
             public static bool AutoTrack { get; set; } = true;
@@ -271,6 +274,7 @@ namespace PromptUGUI.Application
             }
         }
 
+        [NoAutoStaticsCleanup]
         public static partial class Locale
         {
             // The locale in effect: TrResolver, the font table and the locale variant all follow it. A switch
@@ -354,6 +358,7 @@ namespace PromptUGUI.Application
             }
         }
 
+        [NoAutoStaticsCleanup]
         public static partial class Theme
         {
             public static string Current { get; private set; }
@@ -1473,6 +1478,7 @@ namespace PromptUGUI.Application
 #endif
 
 #if UNITY_EDITOR
+        [NoAutoStaticsCleanup]
         public static class HotReload
         {
             public static System.Func<string, string> AssetPathToSrc { get; set; }

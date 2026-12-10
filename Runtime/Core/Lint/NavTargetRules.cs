@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -22,6 +23,7 @@ namespace PromptUGUI.Lint
     /// <c>ExplicitNavigationResolver</c>) for missing ids; no ScreenInstantiator mirror needed.
     /// </para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class NavTargetRules
     {
         public const string NonSelectableCode = "PUI-NAV-ON-NON-SELECTABLE";

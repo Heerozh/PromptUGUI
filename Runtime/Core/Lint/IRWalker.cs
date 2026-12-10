@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -7,6 +8,7 @@ namespace PromptUGUI.Lint
     /// Walks a parsed <see cref="UIDocument"/> and applies all lint rules to each node.
     /// Used by the <c>UIXmlLint</c> CLI; pure C# so it can be unit-tested without Unity.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class IRWalker
     {
         /// <summary>Sentinel empty set passed for template bodies (no screen id context).</summary>

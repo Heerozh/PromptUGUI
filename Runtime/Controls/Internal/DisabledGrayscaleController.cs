@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using R3;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -23,6 +24,7 @@ namespace PromptUGUI.Controls.Internal
     /// 捕获，禁用中不重捕，避免把灰度态误当原始态。每次访问 graphic 前判空（销毁安全，呼应
     /// <see cref="StateTintReactor"/>）。</para>
     /// </remarks>
+    [NoAutoStaticsCleanup]
     internal sealed class DisabledGrayscaleController : MonoBehaviour
     {
         private const string GrayscaleResourcePath = "PromptUGUI/Material/UI-Grayscale";

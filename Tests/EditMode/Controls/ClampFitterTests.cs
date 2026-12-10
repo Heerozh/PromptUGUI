@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using PromptUGUI.Controls.Internal;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -7,6 +8,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
 {
     // Drives ClampFitter directly (no UI.Open): a hand-built parent RT + child RT carrying the
     // fractional anchors ApplyCommon would have written. Spec 2026-08-30-clamp-size-design §5.1.
+    [NoAutoStaticsCleanup]
     public class ClampFitterTests
     {
         private GameObject _root;

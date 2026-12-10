@@ -1,4 +1,5 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Controls.Internal
 {
@@ -10,6 +11,7 @@ namespace PromptUGUI.Controls.Internal
     /// a state colour) snap. Scoped to the call, not to a control: the tab a group turns off on the way runs
     /// inside the same call and lands too.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class InstantState
     {
         // Single-threaded UI: a depth, so a nested call (a bind callback selecting from inside one) is fine.

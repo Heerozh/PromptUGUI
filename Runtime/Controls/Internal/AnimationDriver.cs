@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using LitMotion;
 using LitMotion.Extensions;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -35,6 +36,7 @@ namespace PromptUGUI.Controls.Internal
         public IRevealTarget Reveal;
     }
 
+    [NoAutoStaticsCleanup]
     internal static class AnimationDriver
     {
         // Every <Animation> motion runs on unscaled time (spec 2026-09-16-close-transition CLS-D8):

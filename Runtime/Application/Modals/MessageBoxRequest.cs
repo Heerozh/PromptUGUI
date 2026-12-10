@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application.Modals
 {
@@ -63,6 +64,7 @@ namespace PromptUGUI.Application.Modals
         }
     }
 
+    [NoAutoStaticsCleanup]
     public static class MessageBox
     {
         // 必须带 .ui 后缀：Unity 只剥离 .ui.xml 文件名的最后 .xml，所以

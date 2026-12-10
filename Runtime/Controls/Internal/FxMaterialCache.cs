@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -91,6 +92,7 @@ namespace PromptUGUI.Controls.Internal
     /// glow is tweened frame-by-frame walks through unique keys without ever allocating or destroying
     /// a Material. Steady-state allocation is zero (slots are structs).</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class FxMaterialCache
     {
         internal const string ShaderResourcePath = "PromptUGUI/Material/UI-ImageFx";

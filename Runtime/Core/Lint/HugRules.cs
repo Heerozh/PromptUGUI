@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -10,6 +11,7 @@ namespace PromptUGUI.Lint
     /// <c>SizeSpec</c> (Core/Layout) is outside the CLI compile set, and "does this node declare a
     /// hug" needs no parse.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class HugRules
     {
         public const string TagCode = "PUI-HUG-TAG";

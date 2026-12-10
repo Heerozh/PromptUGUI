@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -9,6 +10,7 @@ namespace PromptUGUI.Application
     {
         /// <summary>Markdown rendering facade. The Markdig backend (gated asmdef) injects
         /// <see cref="Renderer"/> at domain load and re-injects on every <see cref="UI.OnReset"/>.</summary>
+        [NoAutoStaticsCleanup]
         public static class Markdown
         {
             public static IMarkdownRenderer Renderer { get; set; }

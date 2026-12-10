@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEditor.PackageManager;
@@ -43,6 +44,7 @@ namespace PromptUGUI.Editor
     /// importer existed, which adding an override-only importer does not reimport.
     /// </summary>
     [InitializeOnLoad]
+    [NoAutoStaticsCleanup]
     internal static class UiXmlImporterAssigner
     {
         /// <summary>Stops the postprocessor, so a test can put a file back the way an upgrade finds it.</summary>

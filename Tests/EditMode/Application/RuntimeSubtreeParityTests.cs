@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Tests.EditMode.Application
@@ -16,6 +17,7 @@ namespace PromptUGUI.Tests.EditMode.Application
     /// and rect count; then with every hidden node shown, which is when a component that has been waiting for its
     /// Awake gets it — what the player sees once the code shows it.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class RuntimeSubtreeParityTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

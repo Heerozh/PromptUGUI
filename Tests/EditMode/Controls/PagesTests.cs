@@ -3,6 +3,7 @@ using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -246,6 +247,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         // ── Open-time deferral ────────────────────────────────────────────────────────────
 
         /// <summary>Records whether everything between it and its Screen's root was switched on when it was applied.</summary>
+        [NoAutoStaticsCleanup]
         private sealed class Probe : Control
         {
             public static bool? ActiveAtApply;

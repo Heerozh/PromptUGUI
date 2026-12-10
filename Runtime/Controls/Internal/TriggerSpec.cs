@@ -1,4 +1,5 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Controls.Internal
 {
@@ -21,6 +22,7 @@ namespace PromptUGUI.Controls.Internal
         SortAsc, SortDesc, SortNone,
     }
 
+    [NoAutoStaticsCleanup]
     internal sealed class TriggerSpec
     {
         public TriggerKind Kind;

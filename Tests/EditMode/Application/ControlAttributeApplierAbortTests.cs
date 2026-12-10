@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
+using Unity.Scripting.LifecycleManagement;
 using PromptScreen = PromptUGUI.Application.Screen;
 
 namespace PromptUGUI.Tests.EditMode.Application
@@ -76,6 +77,7 @@ namespace PromptUGUI.Tests.EditMode.Application
         }
 
         // hidden / interactable are written at the end of ApplyCommon; OnAfterApply runs after them.
+        [NoAutoStaticsCleanup]
         private sealed class ThrowAfterApply : Control
         {
             public static bool Armed;

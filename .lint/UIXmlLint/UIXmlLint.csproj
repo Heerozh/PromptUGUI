@@ -36,6 +36,11 @@
     <Compile Include="..\..\Runtime\Core\IR\**\*.cs" />
     <Compile Include="..\..\Runtime\Core\Lint\**\*.cs" />
     <Compile Include="..\..\Runtime\Core\Template\**\*.cs" />
+    <!--
+      Core's static lookup tables carry [NoAutoStaticsCleanup] (Unity's static-state
+      analyzer). Outside Unity the attribute comes from this pure C# polyfill.
+    -->
+    <Compile Include="..\..\Runtime\NoAutoStaticsCleanupAttribute.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

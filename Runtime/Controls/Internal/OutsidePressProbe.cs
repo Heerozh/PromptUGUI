@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 #if ENABLE_INPUT_SYSTEM
@@ -20,6 +21,7 @@ namespace PromptUGUI.Controls.Internal
     /// fixed / manual update mode cannot make one fall between frames; without the Input System the legacy
     /// <c>Input</c> is polled.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class OutsidePressProbe
     {
         internal readonly struct Press

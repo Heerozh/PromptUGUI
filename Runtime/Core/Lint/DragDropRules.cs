@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -9,6 +10,7 @@ namespace PromptUGUI.Lint
     /// lint codes that report them. Pure C#: the runtime setters parse through these same functions, so
     /// the CLI and a running Screen accept and refuse exactly the same spellings.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class DragDropRules
     {
         public const string ValueCode = "PUI-DRAG-VALUE";

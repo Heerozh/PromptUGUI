@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -10,6 +11,7 @@ namespace PromptUGUI.Controls.Internal
     /// lazy-loaded from Resources on first use; only the material setter is ever
     /// touched (never the getter), so no per-graphic material instance is created.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ImageTint
     {
         private const string LinearLightTintResourcePath = "PromptUGUI/Material/UI-LinearLightTint";

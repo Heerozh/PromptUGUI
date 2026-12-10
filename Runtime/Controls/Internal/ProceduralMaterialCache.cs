@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PromptUGUI.Application;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -280,6 +281,7 @@ namespace PromptUGUI.Controls.Internal
     /// modes keep separate spare stacks — a material's shader is fixed at construction, so an opaque
     /// spare can never be handed out as a glass panel.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ProceduralMaterialCache
     {
         internal const string ShaderResourcePath = "PromptUGUI/Material/UI-ProceduralPanel";

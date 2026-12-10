@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.IR
 {
@@ -17,6 +18,7 @@ namespace PromptUGUI.IR
     /// attributes a template invocation may merge onto the instance root: it adds <c>padding</c>/<c>spacing</c>
     /// and omits <c>flow</c>).</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class CommonAttributes
     {
         public static readonly HashSet<string> All = new()

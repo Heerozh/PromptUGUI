@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -21,6 +22,7 @@ namespace PromptUGUI.Controls.Internal
     /// <para><b>Starts on demand</b>, with the first cooldown that runs; a project without one never
     /// subscribes.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class CooldownClock
     {
         private static readonly List<Cooldown> _running = new();

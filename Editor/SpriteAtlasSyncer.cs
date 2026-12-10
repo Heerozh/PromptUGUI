@@ -8,6 +8,7 @@ using PromptUGUI.Application;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.U2D;
 using UnityEngine;
@@ -15,6 +16,7 @@ using UnityEngine.U2D;
 
 namespace PromptUGUI.Editor
 {
+    [NoAutoStaticsCleanup]
     public static class SpriteAtlasSyncer
     {
         private const string DynamicMarker = "{{";

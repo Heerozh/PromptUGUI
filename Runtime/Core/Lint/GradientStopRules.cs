@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -22,6 +23,7 @@ namespace PromptUGUI.Lint
     /// silence, here it would mean a hard CLI error, so the permissive answer is the safe one in
     /// each case.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class GradientStopRules
     {
         public const string NoSurfaceCode = "PUI-GRADIENT-STOP-NO-SURFACE";

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Lint
     /// mutually exclusive things and the runtime silently picks one. The alternative to reporting is
     /// an author staring at a button wondering why the sprite they set has no effect.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class ProceduralSurfaceRules
     {
         public const string SpriteConflictCode = "PUI-PROC-SPRITE-CONFLICT";

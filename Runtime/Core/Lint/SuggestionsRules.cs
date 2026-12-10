@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -12,6 +13,7 @@ namespace PromptUGUI.Lint
     /// the rest are self-checks on the node. <c>ScreenInstantiator</c> warns with the same issues at
     /// runtime where the control itself does not already say so.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class SuggestionsRules
     {
         public const string OutsideCode = "PUI-SUGGEST-OUTSIDE";

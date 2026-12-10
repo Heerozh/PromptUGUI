@@ -1,5 +1,6 @@
 using PromptUGUI.Application;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -38,6 +39,7 @@ namespace PromptUGUI.Controls.Internal
     // the first time uGUI rebuilds it, and draws nothing. Note that EditMode tests never run a
     // canvas rebuild, so only a real render (or CanvasRebuildTests) catches its absence.
     [RequireComponent(typeof(CanvasRenderer))]
+    [NoAutoStaticsCleanup]
     internal sealed class ProceduralPanel : MaskableGraphic, ISelfGrayscale
     {
         private ColorSpec _fill = ColorSpec.Solid(Color.clear);

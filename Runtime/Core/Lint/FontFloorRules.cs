@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -22,6 +23,7 @@ namespace PromptUGUI.Lint
     /// (<see cref="CanvasScaleMath"/>, <see cref="ScaleSyntax"/>, <see cref="VariantLookup"/>).
     /// One finding per node: the worst target leads, with the fix, and the others follow.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class FontFloorRules
     {
         public const string Code = "PUI-FONT-FLOOR";

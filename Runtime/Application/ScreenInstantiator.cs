@@ -6,6 +6,7 @@ using PromptUGUI.IR;
 using PromptUGUI.Lint;
 using PromptUGUI.Registry;
 using PromptUGUI.Variants;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -19,6 +20,7 @@ namespace PromptUGUI.Application
         public List<ElementNode> ApplyOrder;
     }
 
+    [NoAutoStaticsCleanup]
     public sealed class ScreenInstantiator
     {
         private readonly ControlRegistry _registry;

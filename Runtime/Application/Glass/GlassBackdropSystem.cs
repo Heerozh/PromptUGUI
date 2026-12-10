@@ -1,4 +1,5 @@
 #if PROMPTUGUI_HAS_URP
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -30,6 +31,7 @@ namespace PromptUGUI.Application.Glass
     /// scene behind it rather than as a white slab. On an SDR display the matrix is the
     /// identity.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class GlassBackdropSystem
     {
         // The two blur levels the shader interpolates between with `frost`.

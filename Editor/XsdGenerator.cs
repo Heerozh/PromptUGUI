@@ -7,10 +7,12 @@ using System.Text;
 using System.Xml;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 
 namespace PromptUGUI.Editor
 {
+    [NoAutoStaticsCleanup]
     public static class XsdGenerator
     {
         /// <summary>Collect all `<Template name="...">` bare names from the given

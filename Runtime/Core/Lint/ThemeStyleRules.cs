@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Template;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -15,6 +16,7 @@ namespace PromptUGUI.Lint
     /// to the public API just to type one lint parameter would be the tail wagging the dog. The only
     /// consumers are <see cref="DocumentLinter"/> and the tests, both of which see internals.
     /// </remarks>
+    [NoAutoStaticsCleanup]
     internal static class ThemeStyleRules
     {
         public const string ShapeCode = "PUI-THEME-STYLE-SHAPE";

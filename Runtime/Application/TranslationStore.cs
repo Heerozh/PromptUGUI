@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.I18n;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
@@ -8,6 +9,7 @@ namespace PromptUGUI.Application
     /// catalogs (<c>UI.Locale.RegisterRuntimeCatalog</c>) sit on top as ordered layers, so one can be removed
     /// without disturbing the base it overrode (spec 2026-10-01-runtime-sprite-sets-design §8.2).
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class TranslationStore
     {
         private readonly Dictionary<(string locale, string ctx, string msgid), string> _entries = new();

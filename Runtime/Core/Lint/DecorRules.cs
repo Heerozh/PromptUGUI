@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -22,6 +23,7 @@ namespace PromptUGUI.Lint
     /// <c>class="tab-tick"</c> is complete once the pack is merged in, and reporting it against the
     /// raw text would flag the idiomatic form as broken.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class DecorRules
     {
         public const string KindCode = "PUI-DECOR-KIND";

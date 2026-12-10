@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -22,6 +23,7 @@ namespace PromptUGUI.Lint
     /// are deferred to runtime ScopedIds resolution.
     /// </para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class StateTriggerRules
     {
         public const string NoSourceCode = "PUI-STATE-NO-SOURCE";

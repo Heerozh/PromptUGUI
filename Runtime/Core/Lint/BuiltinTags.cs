@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -15,6 +16,7 @@ namespace PromptUGUI.Lint
     /// Kept in sync with <c>BuiltinPrimitives</c> by <c>BuiltinTagsTests</c> — add new
     /// builtins here when you register them there, or the guard test fails.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class BuiltinTags
     {
         internal static readonly HashSet<string> All = new()

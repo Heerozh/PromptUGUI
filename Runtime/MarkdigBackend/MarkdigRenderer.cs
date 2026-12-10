@@ -7,10 +7,12 @@ using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.MarkdigBackend
 {
+    [NoAutoStaticsCleanup]
     public sealed class MarkdigRenderer : IMarkdownRenderer
     {
         private static readonly MarkdownPipeline Pipeline =

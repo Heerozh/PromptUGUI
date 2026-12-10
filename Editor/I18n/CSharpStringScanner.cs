@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using System.Text;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Editor.I18n
 {
+    [NoAutoStaticsCleanup]
     internal static class CSharpStringScanner
     {
         // Identifiers that look like methods (`name(...)`) but aren't, when used as the

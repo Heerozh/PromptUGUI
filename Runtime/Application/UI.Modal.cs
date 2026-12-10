@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.Application.Modals;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
 {
     public static partial class UI
     {
+        [NoAutoStaticsCleanup]
         public static class Modal
         {
             private sealed class Slot

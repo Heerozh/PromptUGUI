@@ -3,12 +3,14 @@ using PromptUGUI.Controls.Internal;
 using PromptUGUI.Registry;
 using R3;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityImage = UnityEngine.UI.Image;
 
 namespace PromptUGUI.Controls
 {
+    [NoAutoStaticsCleanup]
     public sealed class InputField : ProceduralControl
     {
         private const float DefaultWidth = 160f;

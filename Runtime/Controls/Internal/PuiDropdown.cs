@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -18,6 +19,7 @@ namespace PromptUGUI.Controls.Internal
     /// <c>EscapeChain</c> closes an open list itself — and a layer that covers the page hides it,
     /// since TMP sorts the list above everything.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class PuiDropdown : TMP_Dropdown
     {
         // Open = TMP's click catcher is up: it goes the moment Hide() starts the fade-out.

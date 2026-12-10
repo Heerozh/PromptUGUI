@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -15,6 +16,7 @@ namespace PromptUGUI.Controls.Internal
     /// event by event — the host sits deeper than the ScrollRect (that is why uGUI found it first), and
     /// the ScrollRect must still see a scroll exactly as it would have without it.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class LiftGesture
     {
         internal const float DefaultTouchHold = 0.4f;

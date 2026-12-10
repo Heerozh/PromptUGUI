@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using LitMotion;
 using PromptUGUI.Application;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -18,6 +19,7 @@ namespace PromptUGUI.Controls.Internal
     /// one is ever live (DND-D13). The per-frame work runs from a hidden runner, not from the source: the
     /// source may be switched off mid-drag, and noticing that is part of the job.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class DragSession
     {
         internal const string PlaceholderName = "DragPlaceholder";
@@ -1107,6 +1109,7 @@ namespace PromptUGUI.Controls.Internal
         /// The hidden per-frame driver (P14), and the Escape key source while dragging — a back press goes through
         /// <see cref="EscapeChain"/> like every other, so one press is decided once however many listeners heard it.
         /// </summary>
+        [NoAutoStaticsCleanup]
         private sealed class Runner : MonoBehaviour
         {
             private static Runner s_instance;

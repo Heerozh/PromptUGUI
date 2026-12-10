@@ -4,6 +4,7 @@ using PromptUGUI.Application;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
 using PromptUGUI.Template;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Editor.I18n
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Editor.I18n
     /// Walks a parsed UIDocument and yields one ExtractedString per translatable string found
     /// in Text/Btn element content or "text" attributes.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class XmlStringScanner
     {
         // Tags whose textContent and "text" attr are translatable: built-ins that render

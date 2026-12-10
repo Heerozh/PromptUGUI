@@ -4,6 +4,7 @@ using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,6 +13,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
     // width="clamp(min, N%, max)" through the real pipeline (UI.Open → ApplyCommon → ClampFitter →
     // LayoutRebuilder). Spec 2026-08-30-clamp-size-design §5.1 / §5.4. The parent Frame carries a
     // NUMERIC size so the geometry is independent of the EditMode canvas size.
+    [NoAutoStaticsCleanup]
     public class ControlApplyCommonClampTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

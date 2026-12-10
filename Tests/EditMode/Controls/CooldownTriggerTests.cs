@@ -4,6 +4,7 @@ using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using PromptUGUI.Parser;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using Animation = PromptUGUI.Controls.Animation;
 
@@ -37,6 +38,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         /// <summary>Counts every fire, the one dispatched inside <c>UI.Open</c> included.</summary>
+        [NoAutoStaticsCleanup]
         private sealed class CountingTrigger : Trigger
         {
             public static int Fired;

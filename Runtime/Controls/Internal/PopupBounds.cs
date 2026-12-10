@@ -1,4 +1,5 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -9,6 +10,7 @@ namespace PromptUGUI.Controls.Internal
     /// Only the keyboard's height is used: <c>TouchScreenKeyboard.area</c>'s origin differs between
     /// platforms, and a portrait keyboard always sits at the bottom.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class PopupBounds
     {
         /// <summary>Test injection: the whole bounds, in the root canvas's local space.</summary>

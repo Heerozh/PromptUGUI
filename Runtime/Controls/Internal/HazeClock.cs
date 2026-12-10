@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -22,6 +23,7 @@ namespace PromptUGUI.Controls.Internal
     /// before the canvases are drawn (and from <c>Canvas.ForceUpdateCanvases</c>, which is what an
     /// EditMode render test calls), on every platform, with no MonoBehaviour to host.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class HazeClock
     {
         internal static readonly int TimeId = Shader.PropertyToID("_PuguiUnscaledTime");

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -10,6 +11,7 @@ namespace PromptUGUI.Lint
     /// in the child loop (<see cref="CheckOutside"/> / <see cref="CheckDuplicate"/> /
     /// <see cref="CheckInAdd"/>); the rest are self-checks on the node.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class ScrollbarRules
     {
         public const string OutsideCode = "PUI-SCROLLBAR-OUTSIDE";

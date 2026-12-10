@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -43,6 +44,7 @@ namespace PromptUGUI.Lint
     /// <see cref="MaskAttributeRules"/> ARE dual-emitted because their failure modes (e.g.
     /// `mask="self"` on `Frame`) silently break visible clipping.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class PureContainerVisualAttrRules
     {
         public const string VisualAttrCode = "PUI-CONTAINER-VISUAL-ATTR";

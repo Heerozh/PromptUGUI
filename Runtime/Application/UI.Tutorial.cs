@@ -1,12 +1,14 @@
 using System;
 using PromptUGUI.Application.Modals;
 using PromptUGUI.Application.Tutorial;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
 {
     public static partial class UI
     {
+        [NoAutoStaticsCleanup]
         public static class Tutorial
         {
             public static string XmlSrc { get; set; } = "PromptUGUI/Tutorial/TutorialOverlay.ui";

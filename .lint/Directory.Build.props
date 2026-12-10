@@ -73,8 +73,12 @@
         CS0649  field never assigned
         CS0168  variable declared but never used
         CS0219  variable assigned but never used
+        CS0436  source type conflicts with an imported one: the defines above stop at
+                UNITY_6000_0_OR_NEWER, so Runtime/NoAutoStaticsCleanupAttribute.cs (a
+                polyfill for Unity < 6000.5) compiles here even when Local.props points at
+                a newer Unity whose Unity.Scripting.dll has the real attribute
     -->
-    <NoWarn>$(NoWarn);CS8019;CS1591;CS0067;CS0414;CS0649;CS0168;CS0219</NoWarn>
+    <NoWarn>$(NoWarn);CS8019;CS1591;CS0067;CS0414;CS0649;CS0168;CS0219;CS0436</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

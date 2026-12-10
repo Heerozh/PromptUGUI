@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Modals
@@ -9,6 +10,7 @@ namespace PromptUGUI.Application.Modals
     /// 层带。每个 <see cref="Loading.Open"/> 各自一份 overlay Screen,由
     /// <see cref="LoadingHandle"/> 一一对应控制关闭。
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class LoadingOverlay
     {
         internal sealed class LoadingEntry

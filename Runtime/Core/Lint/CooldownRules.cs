@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Lint
     /// bare <c>ready</c> / <c>cooling</c> trigger resolves to the NEAREST Cooldown, which no per-node
     /// rule can see.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class CooldownRules
     {
         public const string Tag = "Cooldown";

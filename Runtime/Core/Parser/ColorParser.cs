@@ -1,3 +1,5 @@
+using Unity.Scripting.LifecycleManagement;
+
 namespace PromptUGUI.Parser
 {
     /// <summary>
@@ -5,6 +7,7 @@ namespace PromptUGUI.Parser
     /// Matches ColorUtility.TryParseHtmlString behavior: accepts hex literals and CSS named colors.
     /// Used by both UIDocumentParser (runtime) and UIXmlLint CLI (build-time).
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ColorParser
     {
         /// <summary>

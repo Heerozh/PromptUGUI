@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -13,6 +14,7 @@ namespace PromptUGUI.Lint
     /// and <c>&lt;TabBar&gt;</c> / <c>&lt;TabMenu&gt;</c> / <c>&lt;Collapsible&gt;</c> silently read 0.
     /// <c>&lt;Scrollbar padding&gt;</c> is a different grammar (<c>along,across</c> floats, ScrollbarRules).
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class PaddingRules
     {
         public const string Code = "PUI-PADDING-INT";

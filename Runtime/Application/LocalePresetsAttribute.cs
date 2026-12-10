@@ -1,7 +1,9 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
 {
+    [NoAutoStaticsCleanup]
     public sealed class LocalePresetsAttribute : PropertyAttribute
     {
         public static readonly (string code, string display)[] Defaults = {

@@ -1,5 +1,6 @@
 using PromptUGUI.Application;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,6 +16,7 @@ namespace PromptUGUI.Controls.Internal
     /// node whose Image came from a prefab rather than from <c>OnAttached</c>; the attribute is
     /// dropped with one warning rather than throwing, because the rest of the screen is fine.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ImageFxApplier
     {
         private static bool _warnedPlainImage;

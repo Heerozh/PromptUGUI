@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -27,6 +28,7 @@ namespace PromptUGUI.Lint
     /// (spec 2026-09-17-common-attr-runtime-state-design): that changes nothing here, because
     /// self-healing is a statement about an UNTOUCHED node.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class VariantBaseRules
     {
         public const string NoBaseCode = "PUI-VARIANT-NO-BASE";
