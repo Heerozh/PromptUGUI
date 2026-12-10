@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityImage = UnityEngine.UI.Image;
 
 namespace PromptUGUI.Controls.Internal
 {
+    [NoAutoStaticsCleanup]
     internal static class ProceduralBuilders
     {
         // 默认配色对齐 Unity 6 标准控件（菜单 GameObject → UI → … 创建出来的 prefab）

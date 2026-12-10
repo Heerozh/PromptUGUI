@@ -1,4 +1,5 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Internal
@@ -9,6 +10,7 @@ namespace PromptUGUI.Application.Internal
     /// <see cref="ScreenSizeOverride"/> 注入屏幕尺寸并直接调用 <see cref="Apply"/>。
     /// </summary>
     [DisallowMultipleComponent]
+    [NoAutoStaticsCleanup]
     internal sealed class OrientationTracker : MonoBehaviour
     {
         // 仅测试注入：默认 null → 走真实 Screen.width/height

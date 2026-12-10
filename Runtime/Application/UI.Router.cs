@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
     public static partial class UI
     {
+        [NoAutoStaticsCleanup]
         public static partial class Router
         {
             private static readonly Dictionary<string, RouteNode> _routes = new();

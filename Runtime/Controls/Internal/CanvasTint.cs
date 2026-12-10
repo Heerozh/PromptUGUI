@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,6 +12,7 @@ namespace PromptUGUI.Controls.Internal
     /// into the vertex colours at batch time. <c>*Modulate</c> lives here so that a graphic's own
     /// colour stays with whoever set it — its <c>color=</c>, a Variant, a theme, code.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class CanvasTint
     {
         private static readonly List<TMP_SubMeshUI> s_subMeshes = new List<TMP_SubMeshUI>();

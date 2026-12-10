@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using PromptUGUI.Controls;
 using PromptUGUI.Lint;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -15,6 +16,7 @@ namespace PromptUGUI.Application
         /// state and teardown raise nothing. The library plays nothing: subscribe and map <see cref="SfxCue.Key"/> to audio;
         /// throttling, variation and mixing are the game's.
         /// </summary>
+        [NoAutoStaticsCleanup]
         public static class Sfx
         {
             private static Subject<SfxCue> s_cues = new();

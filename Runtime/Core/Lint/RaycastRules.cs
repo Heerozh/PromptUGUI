@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -19,6 +20,7 @@ namespace PromptUGUI.Lint
     /// a click-through panel is not broken, it is undecided, and a Console warning on every open
     /// would be noise.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class RaycastRules
     {
         public const string Attr = "raycastTarget";

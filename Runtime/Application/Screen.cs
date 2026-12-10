@@ -6,6 +6,7 @@ using PromptUGUI.IR;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -87,6 +88,7 @@ namespace PromptUGUI.Application
         public IControl Instantiate(string template, RectTransform parent);
     }
 
+    [NoAutoStaticsCleanup]
     public sealed class Screen : IScreen
     {
         private readonly ScreenInstantiator _instantiator;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PromptUGUI.Application;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -22,6 +23,7 @@ namespace PromptUGUI.Controls.Internal
     /// not when a colour does.</para>
     /// </summary>
     [RequireComponent(typeof(CanvasRenderer))]
+    [NoAutoStaticsCleanup]
     internal sealed class GlassGroupPanel : MaskableGraphic
     {
         /// <summary>
@@ -516,6 +518,7 @@ namespace PromptUGUI.Controls.Internal
         /// Tiny scratch-list pool: SyncMembers needs a snapshot of the previous membership, and it
         /// runs on every Variant ReSolve — allocating a List there would be garbage on a UI event.
         /// </summary>
+        [NoAutoStaticsCleanup]
         private static class ListPool
         {
             private static readonly Stack<List<ProceduralPanel>> _pool = new();

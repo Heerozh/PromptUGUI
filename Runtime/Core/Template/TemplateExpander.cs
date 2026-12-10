@@ -1,8 +1,10 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Template
 {
+    [NoAutoStaticsCleanup]
     public static class TemplateExpander
     {
         // 通用属性集合：模板调用上写的这些不算 Param

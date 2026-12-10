@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -26,6 +27,7 @@ namespace PromptUGUI.Application
     /// <para>只覆盖经 <c>UI.SourceResolver</c> 的 src；模态框的入口 xml 在调用方手上、label 未必是真 src，
     /// 由 <c>UI</c> 组合 fetch 时绕过（spec §2.D）。spec：2026-09-14 document-load §5。</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class DocumentCache
     {
         private static readonly Dictionary<string, UIDocument> s_docs = new();

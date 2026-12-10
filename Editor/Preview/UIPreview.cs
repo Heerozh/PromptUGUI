@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -30,6 +31,7 @@ namespace PromptUGUI.Editor.Preview
     /// MonoBehaviour; the overlay logic (<see cref="UIPreviewOverlay"/>) stays here.</para>
     /// </summary>
     [InitializeOnLoad]
+    [NoAutoStaticsCleanup]
     public static class UIPreview
     {
         private const string MenuPath = "Tools/PromptUGUI/UI Preview _F8";

@@ -8,6 +8,7 @@ using PromptUGUI.Lint;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityImage = UnityEngine.UI.Image;
@@ -25,6 +26,7 @@ namespace PromptUGUI.Controls
     /// parent's layout and owns its geometry (<see cref="Control.OwnsGeometry"/>); a
     /// <see cref="PopupCore"/> lifts it, places it and runs the popup chain's rules.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class Popover : ProceduralControl, IExpandable
     {
         // spec 2026-11-23-ui-sfx-cues §7.6: the trigger's real click opening or closing it.

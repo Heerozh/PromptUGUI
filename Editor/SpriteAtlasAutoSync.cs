@@ -1,10 +1,12 @@
 using System;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine;
 
 namespace PromptUGUI.Editor
 {
+    [NoAutoStaticsCleanup]
     public sealed class SpriteAtlasAutoSync : AssetPostprocessor
     {
         private const string PrefKey = "PromptUGUI.SpriteAtlas.AutoSyncOnSave";

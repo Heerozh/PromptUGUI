@@ -2,10 +2,12 @@ using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Layout;
 using PromptUGUI.Registry;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls
 {
+    [NoAutoStaticsCleanup]
     public abstract class Control : IControl
     {
         public string Id { get; internal set; }

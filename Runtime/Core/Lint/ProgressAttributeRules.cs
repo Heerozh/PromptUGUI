@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -9,6 +10,7 @@ namespace PromptUGUI.Lint
     /// Consumed by both <c>IRWalker</c> (UIXmlLint CLI) and <c>ScreenInstantiator</c>
     /// (runtime warnings). Single source of truth — mirrors MaskAttributeRules.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class ProgressAttributeRules
     {
         public const string ValueRangeCode = "PUI-PROG-VALUE-RANGE";

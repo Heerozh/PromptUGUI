@@ -1,6 +1,7 @@
 using System;
 using PromptUGUI.Application.Toasts;
 using PromptUGUI.Controls;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -10,6 +11,7 @@ namespace PromptUGUI.Application
         /// <summary>
         /// 轻量提示文字子系统（spec §3）。独立于模态：不进 dialog 栈、不挡输入、定时自淡出。
         /// </summary>
+        [NoAutoStaticsCleanup]
         public static class Toast
         {
             public static string XmlSrc { get; set; } = "PromptUGUI/Toast.ui";   // 带 .ui 后缀

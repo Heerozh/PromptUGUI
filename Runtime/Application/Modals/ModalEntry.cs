@@ -1,5 +1,6 @@
 using System;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Modals
@@ -18,6 +19,7 @@ namespace PromptUGUI.Application.Modals
     }
 
     // How many token registrations dialogs hold right now (test seam: a long-lived token must not collect them).
+    [NoAutoStaticsCleanup]
     internal static class ModalTokenRegistrations
     {
         internal static int Live;

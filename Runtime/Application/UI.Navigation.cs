@@ -1,4 +1,5 @@
 using PromptUGUI.Application.Navigation;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
@@ -7,6 +8,7 @@ namespace PromptUGUI.Application
         /// <summary>Convenience alias — identical to <see cref="Navigation.Enable"/>.</summary>
         public static void UseGamepadNavigation() => Navigation.Enable();
 
+        [NoAutoStaticsCleanup]
         public static partial class Navigation
         {
             public enum NavMode { Pointer, Directional }

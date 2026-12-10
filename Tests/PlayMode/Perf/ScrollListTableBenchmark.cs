@@ -7,6 +7,7 @@ using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Debug = UnityEngine.Debug;
@@ -24,6 +25,7 @@ namespace PromptUGUI.Tests.PlayMode.Perf
     /// scrolled cell (a material the frozen text column does not have). Logs medians. Explicit: run it by its full name.
     /// </summary>
     [Explicit, Category("Perf")]
+    [NoAutoStaticsCleanup]
     public class ScrollListTableBenchmark
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

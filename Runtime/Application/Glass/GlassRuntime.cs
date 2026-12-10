@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -19,6 +20,7 @@ namespace PromptUGUI.Application
     /// <c>SetGlobalFloat</c> reaches all of them for free, and the branch it feeds is uniform across
     /// every fragment, so the GPU never diverges on it.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class GlassRuntime
     {
         internal const string BackdropAvailableProperty = "_PUGUI_GlassBackdropAvailable";

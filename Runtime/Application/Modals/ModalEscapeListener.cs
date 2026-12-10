@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 #if ENABLE_INPUT_SYSTEM
@@ -12,6 +13,7 @@ namespace PromptUGUI.Application.Modals
     /// popup. It decides nothing: each press goes to <see cref="EscapeChain.Dispatch"/>, which acts
     /// once per press however many listeners heard it (spec 2026-10-18 §4.4).
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class ModalEscapeListener : MonoBehaviour
     {
         private bool _alsoCancelButton;

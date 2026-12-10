@@ -1,6 +1,7 @@
 // Editor/I18n/PlayModeLocaleMenu.cs
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -17,6 +18,7 @@ namespace PromptUGUI.Editor.I18n
     /// <see cref="EditorApplication.update"/> while playing.
     /// </summary>
     [InitializeOnLoad]
+    [NoAutoStaticsCleanup]
     internal static class PlayModeLocaleMenu
     {
         private sealed class Overlay

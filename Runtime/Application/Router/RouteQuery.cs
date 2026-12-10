@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
     /// <summary>路由查询参数的只读包装。从 URL 的 ?k=v&... 或 Open 传入的字典构造。</summary>
+    [NoAutoStaticsCleanup]
     public sealed class RouteQuery
     {
         public static readonly RouteQuery Empty = new(new Dictionary<string, string>(0));

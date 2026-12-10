@@ -1,3 +1,5 @@
+using Unity.Scripting.LifecycleManagement;
+
 namespace PromptUGUI.Lint
 {
     /// <summary>
@@ -12,6 +14,7 @@ namespace PromptUGUI.Lint
     /// to derive this. <c>ProceduralAttrNamesTests</c> guards the mirror against drift, the same way
     /// <c>BuiltinTagsTests</c> guards <c>BuiltinTags</c>.
     /// </remarks>
+    [NoAutoStaticsCleanup]
     public static class ProceduralAttrNames
     {
         /// <summary>

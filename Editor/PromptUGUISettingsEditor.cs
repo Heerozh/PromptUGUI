@@ -1,10 +1,12 @@
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine;
 
 namespace PromptUGUI.Editor
 {
     [CustomEditor(typeof(PromptUGUISettings))]
+    [NoAutoStaticsCleanup]
     public sealed class PromptUGUISettingsEditor : UnityEditor.Editor
     {
         public override void OnInspectorGUI()

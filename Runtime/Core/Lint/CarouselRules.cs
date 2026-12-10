@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -8,6 +9,7 @@ namespace PromptUGUI.Lint
     /// 卡片的 anchor/margin 交给现有 LayoutGroupChildRules（Carousel 在 selfIsLayoutGroup 名单里）；
     /// 这里只管两件 layout-group 规则不覆盖的事：卡片不能写 size，以及 dots= 锚点合法性。
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class CarouselRules
     {
         public const string CardSizeCode = "PUI-CAROUSEL-CARD-SIZE";

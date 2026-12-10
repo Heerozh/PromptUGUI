@@ -1,9 +1,11 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
 {
     [DisallowMultipleComponent]
+    [NoAutoStaticsCleanup]
     internal sealed class SafeAreaTracker : MonoBehaviour
     {
         // 仅测试注入。生产代码不应触碰这些字段。

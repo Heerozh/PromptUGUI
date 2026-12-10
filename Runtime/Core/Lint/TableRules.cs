@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -13,6 +14,7 @@ namespace PromptUGUI.Lint
     /// <c>ScreenInstantiator</c> mirrors the declarations, a column's setters say what they do with a value they cannot
     /// use, and the list warns once for a row it cannot make over and for a sort with no key.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class TableRules
     {
         public const string OutsideCode = "PUI-TABLE-OUTSIDE";

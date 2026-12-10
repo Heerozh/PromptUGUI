@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using TMPro;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
 {
     [CreateAssetMenu(menuName = "PromptUGUI/Settings", fileName = "PromptUGUI_Settings")]
+    [NoAutoStaticsCleanup]
     public sealed class PromptUGUISettings : ScriptableObject
     {
         [Serializable]

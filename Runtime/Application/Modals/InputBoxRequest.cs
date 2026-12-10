@@ -1,5 +1,6 @@
 using System;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application.Modals
 {
@@ -55,6 +56,7 @@ namespace PromptUGUI.Application.Modals
         }
     }
 
+    [NoAutoStaticsCleanup]
     public static class InputBox
     {
         // 必须带 .ui 后缀：Unity 只剥离 .ui.xml 文件名的最后 .xml。

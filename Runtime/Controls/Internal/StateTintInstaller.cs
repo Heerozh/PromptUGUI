@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,6 +14,7 @@ namespace PromptUGUI.Controls.Internal
     /// truth. One reactor per control (spec 2026-11-30 screen-open-cost §3.4). Shared by Btn / Tab / Toggle.
     /// Idempotent: re-runs on each Variant ReSolve, reusing the reactor.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class StateTintInstaller
     {
         // Scratch for the fan-out of one install; the reactor copies what it keeps. Main thread only.

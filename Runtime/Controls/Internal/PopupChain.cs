@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -80,6 +81,7 @@ namespace PromptUGUI.Controls.Internal
     /// opens on top of it, anything else first closes the whole chain — so with no nesting this is
     /// exactly "opening one closes the other" (TM-D9).
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class PopupChain
     {
         /// <summary>How far above its layer a depth-0 panel sorts — its host's root canvas, or the top

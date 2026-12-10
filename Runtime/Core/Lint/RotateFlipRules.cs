@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Lint
     /// parser drops them silently, which is exactly the kind of nothing-happens this rule exists to
     /// turn into a message.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class RotateFlipRules
     {
         public const string TagCode = "PUI-FLIP-TAG";

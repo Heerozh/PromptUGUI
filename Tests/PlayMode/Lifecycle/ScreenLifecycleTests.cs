@@ -6,6 +6,7 @@ using PromptUGUI.Controls;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.TestTools;
 using PromptGrid = PromptUGUI.Controls.Grid;
@@ -197,6 +198,7 @@ namespace PromptUGUI.Tests.Lifecycle
         }
 
         // Test probe: records the GameObject's hierarchy-active state at OnAttached time.
+        [NoAutoStaticsCleanup]
         private sealed class ActiveProbe : Control
         {
             public static bool Recorded;

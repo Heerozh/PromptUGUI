@@ -3,6 +3,7 @@ using LitMotion;
 using LitMotion.Extensions;
 using PromptUGUI.Application;
 using PromptUGUI.Application.Modals;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityImage = UnityEngine.UI.Image;
@@ -74,6 +75,7 @@ namespace PromptUGUI.Controls.Internal
     /// <see cref="TabBar"/> / <see cref="TabMenu"/>. The panel stays in the host's subtree (TM-D8):
     /// an overriding nested Canvas lifts it and frees it from ancestor masks.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class PopupCore : IPopupEntry, IDisposable
     {
         /// <summary>Name of the full-screen click catcher, on the root canvas while a popup is open.</summary>

@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -22,6 +23,7 @@ namespace PromptUGUI.Controls.Internal
     // Same as the base class; spelled out rather than trusting attribute inheritance.
     [ExecuteAlways]
     [DisallowMultipleComponent]
+    [NoAutoStaticsCleanup]
     internal sealed class PuiScrollRect : ScrollRect
     {
         private Vector2 _written = new Vector2(float.NaN, float.NaN);

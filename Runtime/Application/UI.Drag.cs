@@ -1,6 +1,7 @@
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Application
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Application
         /// The XML declares what can be picked up (<c>drag="kind"</c>) and where it can go
         /// (<c>drop="kinds"</c>); C# hears what went where and keeps the data in step.
         /// </summary>
+        [NoAutoStaticsCleanup]
         public static class Drag
         {
             internal const int DefaultSortingOrder = 4000;

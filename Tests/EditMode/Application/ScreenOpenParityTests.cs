@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using PromptScreen = PromptUGUI.Application.Screen;
 
@@ -12,6 +13,7 @@ namespace PromptUGUI.Tests.EditMode.Application
     /// activated first, applied on the active tree (spec 2026-11-30 screen-open-cost §3.1). Each sample is opened both
     /// ways and compared node by node with <see cref="ParitySnapshot"/>: as built, then with every hidden node shown.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class ScreenOpenParityTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

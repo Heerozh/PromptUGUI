@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine;
 
@@ -30,6 +31,7 @@ namespace PromptUGUI.Editor.ConsoleLog
     ///   • <c>LogEntry.callstackTextStartUTF16</c> is the offset in <c>message</c> where the callstack
     ///     begins — the clean split point between body and stack.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ConsoleLogReader
     {
         private const int ShowTimestampFlag = 1 << 10; // ConsoleWindow.ConsoleFlags.ShowTimestamp

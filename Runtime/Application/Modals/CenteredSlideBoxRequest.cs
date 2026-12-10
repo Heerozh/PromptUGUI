@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityImage = UnityEngine.UI.Image;
 
 namespace PromptUGUI.Application.Modals
@@ -161,6 +162,7 @@ namespace PromptUGUI.Application.Modals
                    onCancel: () => close(default));
     }
 
+    [NoAutoStaticsCleanup]
     public static class CenteredSlideBox
     {
         // 必须带 .ui 后缀（Unity 只剥 .ui.xml 的最后 .xml）。可写 = 换皮入口。

@@ -1,4 +1,5 @@
 using PromptUGUI.Controls;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Toasts
@@ -7,6 +8,7 @@ namespace PromptUGUI.Application.Toasts
     /// Toast 的定位来源（spec §4）。预设 Top/Bottom/Center、坐标、控件引用、控件路径四选一。
     /// 解析在"显示时刻"进行，落到 toast 自己 Canvas 的本地坐标系。
     /// </summary>
+    [NoAutoStaticsCleanup]
     public readonly struct ToastPosition
     {
         internal enum Kind { Unspecified = 0, Top, Bottom, Center, Coord, Control, ControlPath }

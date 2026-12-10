@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -34,6 +35,7 @@ namespace PromptUGUI.Application
     /// waiting for what. Sets live apart from <c>UI.SpriteResolver</c>, so reinstalling that resolver (or a
     /// sprite hot reload) never touches them.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class RuntimeSpriteSets
     {
         internal enum KeyState { Loading, Ready, Missing }

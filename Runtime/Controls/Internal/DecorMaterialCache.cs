@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PromptUGUI.Application;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -66,6 +67,7 @@ namespace PromptUGUI.Controls.Internal
     /// for why <c>CanvasRenderer</c> leaves per-instance materials as the only option and why the
     /// released ones are pooled rather than destroyed.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class DecorMaterialCache
     {
         internal const string ShaderResourcePath = "PromptUGUI/Material/UI-Decor";

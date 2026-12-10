@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using LitMotion;
 using PromptUGUI.Application;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -38,6 +39,7 @@ namespace PromptUGUI.Controls.Internal
     /// fill transition with a gradient endpoint snaps instead of fading (no Color-lerp for a vertex
     /// gradient). Modulates are solid, so the multiplier always fades.</para>
     /// </remarks>
+    [NoAutoStaticsCleanup]
     internal sealed class StateTintReactor : MonoBehaviour
     {
         /// <summary>uGUI Selectable default colour fade duration.</summary>

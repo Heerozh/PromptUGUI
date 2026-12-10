@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -31,6 +32,7 @@ namespace PromptUGUI.Controls.Internal
     // Graphic's own [RequireComponent(typeof(CanvasRenderer))] does NOT carry over to a subclass
     // added via AddComponent at runtime — see the same note on ProceduralPanel.
     [RequireComponent(typeof(CanvasRenderer))]
+    [NoAutoStaticsCleanup]
     internal sealed class FxImage : UnityEngine.UI.Image, ISelfGrayscale
     {
         private float _blur;

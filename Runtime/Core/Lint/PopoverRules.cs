@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -11,6 +12,7 @@ namespace PromptUGUI.Lint
     /// <c>ScreenInstantiator</c> mirrors only <see cref="LayoutAttrCode"/> at runtime: the setters throw or
     /// warn for the rest themselves.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class PopoverRules
     {
         public const string Tag = "Popover";

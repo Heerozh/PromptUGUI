@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PromptUGUI.Application.Modals;
 using PromptUGUI.Controls;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Toasts
@@ -10,6 +11,7 @@ namespace PromptUGUI.Application.Toasts
     /// Toast 子系统（spec §6/§8）。克隆 LoadingOverlay 的 materialize pump + epoch teardown，
     /// 再加分组堆叠布局与 Stacked/Sequential 准入。每条 toast 一份 Screen。
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class ToastOverlay
     {
         internal sealed class ToastEntry

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PromptUGUI.IR;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -10,6 +11,7 @@ namespace PromptUGUI.Application
     /// loaders register, runtime looks up. Hot reload routes through <c>ReplaceFromSrc</c>.
     /// Public surface is <c>UI.Theme.*</c>; this class is internal to keep the surface tight.
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class ThemeStore
     {
         public static ThemeStore Instance { get; } = new();

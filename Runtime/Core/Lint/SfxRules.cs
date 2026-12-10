@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -8,6 +9,7 @@ namespace PromptUGUI.Lint
     /// One element's parsed <c>sfx=</c> (spec 2026-11-23-ui-sfx-cues §5.1): a key for every action of the element
     /// (<see cref="Bare"/>) and keys for named actions. A key of <see cref="SfxRules.None"/> mutes. Immutable.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class SfxSpec
     {
         /// <summary>Nothing written: every action falls through to the next element of the chain.</summary>
@@ -78,6 +80,7 @@ namespace PromptUGUI.Lint
     /// site), and <c>lift</c> / <c>land</c> / <c>return</c> are allowed everywhere because drag and drop or reorder can
     /// be switched on by the call site, the enclosing list, or C#.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class SfxRules
     {
         public const string Attr = "sfx";

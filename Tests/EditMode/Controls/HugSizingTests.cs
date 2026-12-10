@@ -3,6 +3,7 @@ using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -14,6 +15,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
     /// 2026-08-31-hug-reveal-flip-checked-design §1.4. The outer Frame carries a NUMERIC size so the
     /// geometry never depends on the EditMode canvas size.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class HugSizingTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

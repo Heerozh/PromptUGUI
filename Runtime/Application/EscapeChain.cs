@@ -1,5 +1,6 @@
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -30,6 +31,7 @@ namespace PromptUGUI.Application
     /// The gamepad's East button goes from the popup straight to the field — it never closes a modal;
     /// the gamepad's Start is Escape for every step but the field's.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class EscapeChain
     {
         private static int s_lastPress = int.MinValue;

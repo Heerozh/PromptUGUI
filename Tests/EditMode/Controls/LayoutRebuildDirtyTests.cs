@@ -1,6 +1,7 @@
 using System.Reflection;
 using NUnit.Framework;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -21,6 +22,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
     /// whether anything landed back in it. The queue de-duplicates per layout root, so this answers
     /// "was the layout dirtied at all", not "how many times" — the former is the contract.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class LayoutRebuildDirtyTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

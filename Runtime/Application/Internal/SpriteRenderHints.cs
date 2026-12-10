@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application.Internal
@@ -8,6 +9,7 @@ namespace PromptUGUI.Application.Internal
     /// Resources.UnloadUnusedAssets 仍可回收；重导入后旧 id 失配无害。
     /// 填充口：UI.ResolveSprite 的 Resources 分支、SpriteResolverHelpers.BuildLookup、
     /// ProceduralBuilders.GetDefaultSprite。</summary>
+    [NoAutoStaticsCleanup]
     internal static class SpriteRenderHints
     {
         // 存 EntityId 而非 Sprite 引用：HashSet<Sprite> 会强引用、把 tiled 资产永久钉住

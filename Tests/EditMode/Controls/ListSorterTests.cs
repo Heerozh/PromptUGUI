@@ -5,6 +5,7 @@ using NUnit.Framework;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Tests.EditMode.Controls
 {
@@ -12,6 +13,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
     /// The sort behind a table's headers (spec 2026-12-09-scrolllist-table §5.7): a value per column registered by the host,
     /// compared alone — equal values keep the host's order, in both directions.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class ListSorterTests
     {
         private class Member

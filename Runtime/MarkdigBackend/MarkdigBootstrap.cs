@@ -1,3 +1,4 @@
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.Scripting;
 
@@ -12,6 +13,7 @@ using UnityEngine.Scripting;
 
 namespace PromptUGUI.MarkdigBackend
 {
+    [NoAutoStaticsCleanup]
     internal static class MarkdigBootstrap
     {
         private static bool _hooked;

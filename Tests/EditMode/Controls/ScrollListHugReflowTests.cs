@@ -4,6 +4,7 @@ using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using R3;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Tests.EditMode.Controls
@@ -16,6 +17,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
     /// back down to Content (<see cref="LayoutLink"/>). <see cref="HugSizingTests"/> only binds before
     /// the first layout pass, which the root's own pending rebuild happens to cover.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class ScrollListHugReflowTests
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

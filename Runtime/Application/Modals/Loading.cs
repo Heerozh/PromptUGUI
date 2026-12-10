@@ -1,9 +1,12 @@
+using Unity.Scripting.LifecycleManagement;
+
 namespace PromptUGUI.Application.Modals
 {
     /// <summary>
     /// "加载中" overlay 的门面。挡屏、转圈、不接受用户输入,由代码主动关闭。
     /// 不是 modal —— 坐在 dialog 栈之下,与 dialog 共存。
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class Loading
     {
         // .ui 后缀:Unity 只剥离 .ui.xml 文件名的最后 .xml

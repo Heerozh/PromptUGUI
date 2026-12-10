@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using PromptUGUI.IR;
+using Unity.Scripting.LifecycleManagement;
 
 namespace PromptUGUI.Lint
 {
@@ -24,6 +25,7 @@ namespace PromptUGUI.Lint
     /// per texture, in texels, only when the fragment really stays on the lod-0 kernel
     /// (spec §14.5).</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class ImageFxRules
     {
         public const string TagCode = "PUI-FX-TAG";

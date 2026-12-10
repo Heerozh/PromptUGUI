@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using PromptUGUI.Controls;
 using PromptUGUI.IR;
 using PromptUGUI.Lint;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
@@ -25,6 +26,7 @@ namespace PromptUGUI.Application
     /// calls, with no node in hand).</item>
     /// </list>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class UILog
     {
         // ── the outlets ──────────────────────────────────────────────────────────────────────

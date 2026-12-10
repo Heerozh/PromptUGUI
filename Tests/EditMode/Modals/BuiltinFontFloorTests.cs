@@ -3,6 +3,7 @@ using NUnit.Framework;
 using PromptUGUI.IR;
 using PromptUGUI.Lint;
 using PromptUGUI.Parser;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Tests.Modals
@@ -13,6 +14,7 @@ namespace PromptUGUI.Tests.Modals
     /// the narrowest and the shortest modern phones, both ways round, and a 1080p laptop at 150%
     /// (2026-10-12 font-floor spec §15). A skin edit that shrinks their text turns this red.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public class BuiltinFontFloorTests
     {
         private static readonly FontFloorPolicy Policy = new FontFloorPolicy

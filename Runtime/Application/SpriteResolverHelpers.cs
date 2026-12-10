@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Application
 {
+    [NoAutoStaticsCleanup]
     public static partial class SpriteResolverHelpers
     {
         public static void UseSpriteSetResolver(string resourcesSubpath = "SpriteSets")

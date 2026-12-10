@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using LitMotion;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -16,6 +17,7 @@ namespace PromptUGUI.Controls.Internal
     /// running one. Unscaled time (a pause menu still animates). Instant when the duration is 0 or the
     /// editor is not playing — EditMode tests assert the end state in the same frame.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal static class SettleFlight
     {
         private sealed class Flight
