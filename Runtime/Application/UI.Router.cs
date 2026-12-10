@@ -87,6 +87,19 @@ namespace PromptUGUI.Application
             /// <summary>清空注册表(不动活动链路;teardown 另走 ResetForTestsInternal)。</summary>
             public static void Clear() => _routes.Clear();
 
+            /// <summary>
+            /// <c>UI.ClearRuntimeRegistrations</c> 的一部分：游戏代码启动时登记的路由表、守卫与
+            /// <see cref="Changed"/> 的订阅。关了域重载时不清，下一次 Play 启动时再 Map 就抛
+            /// <c>route 'x' already mapped</c>，上一次的守卫和订阅也还在（守卫连 <see cref="Clear"/>
+            /// 都清不掉）。活动链路归 teardown（<c>CancelAllForTeardown</c>）；scheme / 过渡这类设置留着。
+            /// </summary>
+            internal static void ClearRuntimeRegistrations()
+            {
+                _routes.Clear();
+                _guards.Clear();
+                Changed = null;
+            }
+
             private static string Req(string name) =>
                 string.IsNullOrEmpty(name)
                     ? throw new RouteException("route name required")

@@ -25,6 +25,30 @@ namespace PromptUGUI.Tests.Router
         }
 
         [Test]
+        public void ClearRuntimeRegistrations_DropsRoutes_SoTheNextSessionMapsAgain()
+        {
+            // Domain Reload off: the next Play session maps the same routes at boot again
+            UI.Router.Map("home", "Screens/Home");
+
+            UI.ClearRuntimeRegistrations();
+
+            Assert.IsFalse(UI.Router.IsMapped("home"));
+            Assert.DoesNotThrow(() => UI.Router.Map("home", "Screens/Home"));
+        }
+
+#if UNITY_6000_5_OR_NEWER
+        [Test]
+        public void EnteringPlayMode_DropsRoutes()
+        {
+            UI.Router.Map("home", "Screens/Home");
+
+            UI.OnEnteringPlayModeForTests();
+
+            Assert.IsFalse(UI.Router.IsMapped("home"));
+        }
+#endif
+
+        [Test]
         public void Map_NullSrc_Throws()
             => Assert.Throws<RouteException>(() => UI.Router.Map("home", null));
 

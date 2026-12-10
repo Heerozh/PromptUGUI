@@ -172,6 +172,22 @@ namespace PromptUGUI.Application
 
             // ─────────────────────────────────────────────────────────────────────────────
 
+            /// <summary>
+            /// <c>UI.ClearRuntimeRegistrations</c> 的一部分。关了域重载时，上一次 Play 的控制器随场景
+            /// 销毁了，<see cref="IsEnabled"/> 却还是 true：<see cref="Enable"/> 直接返回，新场景的
+            /// EventSystem 上没有控制器，导航全失效也不报错。只清启用状态与指向场景物体的引用，
+            /// <see cref="DefaultCursorSrc"/> 是设置、留着。控制器不在这里销毁：进 Play 时它已经没了，
+            /// 退 Play 时 Unity 随场景收掉。
+            /// </summary>
+            internal static void ClearRuntimeState()
+            {
+                Mode = NavMode.Pointer;
+                Controller = null;
+                IsEnabled = false;
+                ContainmentRoot = null;
+                _lastFocused = null;
+            }
+
             internal static void ResetForTestsInternal()
             {
                 Mode = NavMode.Pointer;

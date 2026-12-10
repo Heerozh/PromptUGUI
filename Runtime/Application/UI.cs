@@ -1454,8 +1454,10 @@ namespace PromptUGUI.Application
         // Clears stale Screens/docs/commons/dep-graph that survive Play→Stop→Play
         // when "Reload Domain" is disabled in Enter Play Mode Options. SourceResolver,
         // SpriteResolver and Registry (with built-ins) are intentionally preserved.
-        // Runtime sprite sets / .po catalogs are Play-session state (registered by game code at boot),
-        // unlike the resolvers: cleared too, so a second session can register them again.
+        // Runtime sprite sets, .po catalogs, Router routes / guards and gamepad
+        // navigation are Play-session state (set up by game code at boot), unlike the
+        // resolvers: cleared too, so a second session can set them up again
+        // (ClearRuntimeRegistrations).
         [UnityEngine.OnEnteringPlayMode]
         private static void OnEnteringPlayMode()
         {

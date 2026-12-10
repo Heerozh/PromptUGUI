@@ -2597,7 +2597,7 @@ UI.Router.RemoveGuard(guard);   // removed by reference — keep the delegate in
 ```
 
 - The guard receives the **target route name**. Keep guards pure (no navigation side effects).
-- `AddGuard(null)` throws `ArgumentNullException`. Guards are cleared on `UI.ResetForTests()`.
+- `AddGuard(null)` throws `ArgumentNullException`. Guards are cleared on `UI.ResetForTests()` and when a Play session starts (see *Teardown & reconnect* below) — add yours at boot. `UI.Router.Clear()` does not remove guards.
 - The tutorial system (below) uses a guard internally to lock navigation for the duration of a `Run`.
 
 ### Four presentations
@@ -2689,6 +2689,7 @@ await UI.Router.Open("home");
 ```
 
 - **`UI.UnloadAll()` is the full reset** — closes all open screens and clears the document cache, the router's active chain, and its loaded-src cache. This mirrors what the library does automatically when **entering Play mode** (`OnEnteringPlayMode → UnloadAll`); a *runtime* reconnect is a boundary the library can't see, so you mark it yourself.
+- **A new Play session starts with an empty route table.** With Domain Reload off, the route table, the guards and the `Changed` subscribers are cleared when Play starts (a `SubsystemRegistration` hook, plus the Enter / Exit Play Mode hooks on Unity 6000.5+), so mapping routes at boot needs no `UI.Router.Clear()` first. A reload / reconnect *inside* one session is still yours to reset, as above.
 - **`UI.Router.Clear()` only removes registrations** (`_routes`); it does **not** touch the active chain or loaded-document cache. `UI.Router.Reset()` closes the active chain but keeps registrations and the loaded-src cache. **Neither alone is enough for a reconnect — use `UnloadAll()`.**
 - **If you skip the reset**, the next `Open` / `Navigate` throws `RouteException`: *"Routed screen 'X' was destroyed outside the Router (typically a scene reload / reconnect)… Call `UI.UnloadAll()` …"*. The router self-checks its active chain against the open screens at the start of every reconcile and **fails fast with this guidance instead of silently rendering a blank screen**.
 - **A navigation still loading across the reset is dropped cleanly.** If `UI.UnloadAll()` / `UI.Router.Reset()` lands while a route's first (asynchronous) load is running, that navigation opens nothing when the load finishes — no page, no layer, no `OnEnter`. A `LoadDocumentAsync` still in flight across `UnloadAll()` registers nothing (it throws `OperationCanceledException`), so the reconnect can load the same document again; a navigation to a route whose src is still loading after a `Reset` waits for that load instead of loading it twice.
@@ -2720,7 +2721,7 @@ UI.UseGamepadNavigation();   // idempotent; creates EventSystem + InputSystemUII
 UI.Navigation.Enable();
 ```
 
-`UI.Navigation` is a nested static class (like `UI.Modal` / `UI.Toast`). It also exposes `UI.Navigation.IsEnabled` (`bool`, `true` after `Enable()`).
+`UI.Navigation` is a nested static class (like `UI.Modal` / `UI.Toast`). It also exposes `UI.Navigation.IsEnabled` (`bool`, `true` after `Enable()`). With Domain Reload off every Play session starts with navigation disabled — the previous session's controller went with its scene — so the startup call enables it again.
 
 **New Input System only** (`com.unity.inputsystem`). Without it `UseGamepadNavigation()` logs one `Debug.LogWarning` and returns — navigation is fully disabled, no exception. If an `EventSystem` already exists in the scene, the method adds `InputSystemUIInputModule` to it; otherwise it creates a new `EventSystem` GameObject with both components.
 

@@ -70,6 +70,41 @@ namespace PromptUGUI.Tests.Router
         }
 
         [Test]
+        public void ClearRuntimeRegistrations_DropsGuards()
+        {
+            UI.Router.AddGuard(_ => false);
+
+            UI.ClearRuntimeRegistrations();
+            MapRoutesAgain();
+
+            UI.Router.Open("shop").GetAwaiter().GetResult();
+            Assert.AreEqual("shop", UI.Router.Current);
+        }
+
+        [Test]
+        public void ClearRuntimeRegistrations_DropsChangedSubscribers()
+        {
+            int changed = 0;
+            UI.Router.Changed += () => changed++;
+
+            UI.ClearRuntimeRegistrations();
+            MapRoutesAgain();
+
+            UI.Router.Open("shop").GetAwaiter().GetResult();
+            Assert.AreEqual(0, changed);
+        }
+
+        // The next Play session maps its routes at boot. Not SetUp: its ResetForTests
+        // would clear the guards and subscribers itself. Only the missing routes, so
+        // each test fails on what it checks.
+        private static void MapRoutesAgain()
+        {
+            if (!UI.Router.IsMapped("home")) UI.Router.Map("home", "home");
+            if (!UI.Router.IsMapped("shop"))
+                UI.Router.Map("shop", "shop", parent: "home");
+        }
+
+        [Test]
         public void AddGuard_Null_Throws() =>
             Assert.Throws<System.ArgumentNullException>(() => UI.Router.AddGuard(null));
 
