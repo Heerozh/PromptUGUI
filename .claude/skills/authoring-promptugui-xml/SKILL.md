@@ -1,7 +1,7 @@
 ---
 name: authoring-promptugui-xml
 description: Use when authoring or editing PromptUGUI `.ui.xml` files (XML-driven uGUI for Unity 6+) —
-If a task involves any XML-to-UI related content, it is highly likely to be based on this Skill.
+  If a task involves any XML-to-UI related content, it is highly likely to be based on this Skill.
 ---
 
 # Authoring PromptUGUI `.ui.xml`
