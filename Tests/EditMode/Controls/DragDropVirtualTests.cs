@@ -329,6 +329,57 @@ namespace PromptUGUI.Tests.EditMode.Controls
             AssertListClean();
         }
 
+        // ───── touch (§5.7) ─────
+
+        [Test]
+        public void A_finger_held_still_on_a_virtual_row_lifts_after_the_hold()
+        {
+            OpenGrid(InnerCard);
+            var card = Src(RowShowing("i5"));
+            var src = SourceOf(card);
+
+            Press(src, ScreenOf(card), pointerId: 0);
+            src.TickForTests(0.2f);
+            Assert.IsFalse(UI.Drag.IsDragging, "still counting");
+            src.TickForTests(0.3f);
+
+            Assert.IsTrue(UI.Drag.IsDragging);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void A_finger_moving_along_a_virtual_list_scrolls_it_to_the_end_of_the_gesture(bool rowRoot)
+        {
+            OpenGrid(rowRoot ? BtnCard : InnerCard, rowRoot);
+            var card = Src(RowShowing("i5"));
+            var src = SourceOf(card);
+            var before = Content.anchoredPosition;
+
+            var e = Press(src, ScreenOf(card), pointerId: 0);
+            e.position = Offset(Content, e.pressPosition, 0f, 30f);
+            Begin(src, e);
+
+            Assert.IsFalse(UI.Drag.IsDragging, "a scroll, not a lift");
+            Assert.AreSame(_list.GameObject, e.pointerDrag,
+                "the list's ScrollRect takes the rest of the gesture straight from the input module — the row may be parked");
+            Move(src, e, Offset(Content, e.pressPosition, 0f, 80f));
+            Assert.AreNotEqual(before, Content.anchoredPosition, "the list scrolled");
+        }
+
+        [Test]
+        public void A_finger_moving_across_a_virtual_list_lifts_at_once()
+        {
+            OpenGrid(InnerCard);
+            var card = Src(RowShowing("i5"));
+            var src = SourceOf(card);
+
+            var e = Press(src, ScreenOf(card), pointerId: 0);
+            e.position = Offset(Content, e.pressPosition, 40f, 5f);
+            Begin(src, e);
+
+            Assert.IsTrue(UI.Drag.IsDragging);
+        }
+
         // ───── no flight to a place out of sight (§5.4) ─────
 
         private const string PlainRow =
