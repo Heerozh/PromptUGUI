@@ -43,7 +43,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         {
             UI.LoadDocument("doc-V",
                 "<?xml version='1.0' encoding='utf-8'?><PromptUGUI version='1'>" +
-                "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' color='#888' drag='part'/></Frame></Template>" +
+                "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' color='#888' drag='part' dragDuration='0.5s'/></Frame></Template>" +
                 "<Screen name='V'><ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Card' virtualize='true'" +
                 " columns='4' cellSize='60x40' spacing='4' padding='4'/></Screen></PromptUGUI>");
             var list = UI.Open("V").Get<ScrollList>("sl");
@@ -150,10 +150,12 @@ namespace PromptUGUI.Tests.PlayMode.Controls
             yield return LetGoOfFirstCard(list, (i, r) => (item, rest) = (i, r));
             var host = Host(item);
 
-            // The look eases back in 0.12s, the flight takes 0.18s: wait for the gap between the two.
-            for (var frames = 0; frames < 120 && host.localScale != Vector3.one; frames++) yield return null;
-            if (host.localScale != Vector3.one || !SettleFlight.IsFlying(host))
+            // The look eases back in 0.12s, the flight takes 0.5s: wait for the gap between the two. Until the look's tween
+            // has ended it is settled with the row, which writes its own end scale and would hide a stale one.
+            for (var frames = 0; frames < 120 && LiftLook.EasingCount > 0; frames++) yield return null;
+            if (LiftLook.EasingCount > 0 || !SettleFlight.IsFlying(host))
                 Assert.Inconclusive("the frames did not land between the end of the look and the end of the flight");
+            Assert.AreEqual(Vector3.one, host.localScale, "guard: the look is back");
 
             ScrollFar(list);
             yield return null;

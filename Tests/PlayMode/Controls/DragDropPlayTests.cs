@@ -368,6 +368,40 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         }
 
         [UnityTest]
+        public IEnumerator Lifted_again_after_the_look_eased_back_but_before_the_landing_it_keeps_its_own_scale()
+        {
+            // A flight home only moves: the default look owns the scale and eases it back meanwhile. The next lift lands
+            // that flight first — and must not write back the scale it started at, which the look would then take for the
+            // card's own (spec 2026-12-12-virtual-list-drag §13).
+            var page = Open("Page",
+                "<Frame id='a' anchor='top-left' size='100x100' margin='20,_,_,20' color='#888' drag='item' dragDuration='0.5s'/>");
+            var a = page.Get<Frame>("a");
+            var host = Host(a);
+            yield return null;
+
+            var e = Lift(a);
+            MoveTo(a, e, e.position + new Vector2(150f, -150f));
+            for (var frames = 0; frames < 120 && host.localScale.x < LiftLook.Scale - 0.0001f; frames++) yield return null;
+            Assert.AreEqual(LiftLook.Scale, host.localScale.x, 0.0001f, "guard: the look has grown");
+            Release(a, e);   // over nothing: it flies home while the look eases back
+            // Until the look's tween has ended, the next lift settles it — which writes its own end scale and would hide a
+            // stale one: wait for its end, not for a scale close to 1.
+            for (var frames = 0; frames < 120 && LiftLook.EasingCount > 0; frames++) yield return null;
+            Assert.AreEqual(0, LiftLook.EasingCount, "guard: the look has eased back");
+            Assert.AreEqual(Vector3.one, host.localScale, "guard: the look is back");
+            Assert.IsTrue(SettleFlight.IsFlying(host), "guard: the flight is not");
+
+            e = Lift(a);   // caught in flight
+            yield return null;
+            Release(a, e);
+            yield return new WaitForSeconds(0.8f);
+
+            Assert.IsFalse(SettleFlight.IsFlying(host), "guard: landed");
+            Assert.AreEqual(Vector3.one, host.localScale, "back at its own scale");
+            Assert.AreEqual(2, _ends.Count);
+        }
+
+        [UnityTest]
         public IEnumerator A_canvas_of_its_own_gets_its_sorting_back_when_shown_again()
         {
             var page = Open("Page",
