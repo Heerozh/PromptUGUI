@@ -19,6 +19,11 @@ namespace PromptUGUI.Controls.Internal
         // Canvas reparent。若有人在 active 状态下 SetParent 到另一个 scaleFactor 不同
         // 的 Canvas 树,inset 换算到 design px 会用错值(直到下次 OnDisable→OnEnable)。
         // Modal 走 instantiate/destroy 不触发此路径,正常用法都安全。
+        // 查找带上没激活的物体(includeInactive):Screen 在没激活的树上写属性、最后才激活
+        // (spec 2026-11-30 screen-open-cost §3.1),SafeArea.OnAfterApply 的第一次 Apply 就跑在
+        // 那时;默认的 GetComponentInParent 跳过没激活的物体,会找不到 Canvas、白报一次警告。
+        // 那一刻 CanvasScaler 还没跑过,scaleFactor 未必是最终值——激活时 OnEnable 重查重算,
+        // 之后 Update 也按 scaleFactor 变了重算。
         private Canvas _canvas;
         private bool _warnedNoCanvas;
 
@@ -37,7 +42,7 @@ namespace PromptUGUI.Controls.Internal
         private void OnEnable()
         {
             _rt = transform as RectTransform;
-            _canvas = GetComponentInParent<Canvas>();
+            _canvas = GetComponentInParent<Canvas>(true);
             Apply();
         }
 
@@ -149,7 +154,7 @@ namespace PromptUGUI.Controls.Internal
         private float ResolveScaleFactor()
         {
             if (ScaleFactorOverride != null) return ScaleFactorOverride();
-            if (_canvas == null) _canvas = GetComponentInParent<Canvas>();
+            if (_canvas == null) _canvas = GetComponentInParent<Canvas>(true);
             if (_canvas == null)
             {
                 if (!_warnedNoCanvas)

@@ -78,6 +78,39 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
+        public void Opening_a_screen_finds_the_canvas_before_activation_without_warning()
+        {
+            // Screen 先在没激活的树上写属性、最后才激活（spec 2026-11-30 screen-open-cost §3.1），
+            // 所以 SafeArea.OnAfterApply 的第一次 Apply 跑在没激活的树上。GetComponentInParent
+            // 默认跳过没激活的物体：找 Canvas 要把它们算上，否则每个带 <SafeArea> 的 Screen 一打开
+            // 就报一次「no Canvas in parent chain」。不注入 ScaleFactorOverride，走真的 Canvas 查找。
+            PromptUGUI.Controls.Internal.SafeAreaTracker.ScaleFactorOverride = null;
+            var warnings = new System.Collections.Generic.List<string>();
+
+            void Capture(string message, string stackTrace, UnityEngine.LogType type)
+            {
+                if (message.Contains("no Canvas in parent chain")) warnings.Add(message);
+            }
+
+            UnityEngine.Application.logMessageReceived += Capture;
+            try
+            {
+                const string xml = @"<?xml version='1.0' encoding='utf-8'?>
+<PromptUGUI version='1'><Screen name='S'>
+  <SafeArea id='sa'/>
+</Screen></PromptUGUI>";
+                UI.LoadDocument("test", xml);
+                UI.Open("S");
+            }
+            finally
+            {
+                UnityEngine.Application.logMessageReceived -= Capture;
+            }
+
+            CollectionAssert.IsEmpty(warnings);
+        }
+
+        [Test]
         public void Tracker_writes_max_blended_offsets_with_no_design_margin()
         {
             try
