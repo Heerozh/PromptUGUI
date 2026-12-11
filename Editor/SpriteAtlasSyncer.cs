@@ -808,8 +808,8 @@ namespace PromptUGUI.Editor
             SyncAll(sets, ProjectUsesAtlasV2);
 
         /// <param name="v2">Whether the project packs Sprite Atlas V2: the format of an atlas that
-        /// has to be created, and what an existing V1 atlas is reported against. Tests name it, so
-        /// they do not depend on the host project's Sprite Packer mode.</param>
+        /// has to be created, and what an existing V1 atlas is reported against. Tests name it
+        /// rather than follow the host project's Sprite Packer mode.</param>
         internal static void SyncAll(IEnumerable<PromptUGUI.Application.SpriteSet> sets, bool v2)
         {
             var setList = new List<PromptUGUI.Application.SpriteSet>(sets);

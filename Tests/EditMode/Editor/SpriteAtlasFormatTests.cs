@@ -18,8 +18,9 @@ namespace PromptUGUI.Tests.Editor
     /// A project in a Sprite Atlas V2 mode packs <c>.spriteatlasv2</c> files on import. A V1
     /// <c>.spriteatlas</c> there is packed only by an explicit pack or by a build, into a cache
     /// that belongs to one machine's Library: where that cache is missing, the editor draws every
-    /// sprite from its own texture. The tests name the format explicitly, so they do not depend on
-    /// the host project's Sprite Packer mode.
+    /// sprite from its own texture. The tests name the format explicitly rather than follow the
+    /// host project's Sprite Packer mode: a V2 atlas is created, read back and upgraded the same
+    /// way under every mode (only whether Unity packs it differs).
     ///
     /// A set is looked up again (<see cref="LoadSet"/>) after anything that packs a V1 atlas:
     /// that makes Unity unload the unmodified assets only C# refers to, and a ScriptableObject
