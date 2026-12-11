@@ -151,11 +151,11 @@ A source in one Screen and a target in another (a bag page and an equipment moda
 A source can sit in a row of any `<ScrollList>` — `virtualize="true"` included — inside the row, or as the row itself (a card template whose root is the `<Btn>`):
 
 ```xml
-<ScrollList id="parts" anchor="stretch" itemTemplate="PartCard" virtualize="true"
+<ScrollList id="bag" anchor="stretch" itemTemplate="BagCell" virtualize="true"
             columns="4" cellSize="60x80" spacing="4"/>
 
-<Template name="PartCard">
-  <Btn drag="part">                                <!-- the whole card is picked up; a tap still clicks -->
+<Template name="BagCell">
+  <Btn drag="item">                                <!-- the whole cell is picked up; a tap still clicks -->
     <Image id="icon" anchor="stretch" margin="4,4,16,4"/>
     <Text id="name" anchor="bottom-stretch" height="14"/>
   </Btn>

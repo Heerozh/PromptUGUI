@@ -20,16 +20,16 @@ namespace PromptUGUI.Tests.EditMode.Controls
     {
         // The source is a node inside the cell.
         private const string InnerCard =
-            "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' drag='part'/></Frame></Template>";
+            "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' drag='item'/></Frame></Template>";
 
         // The source is the cell itself (spec §5.3) — a plain one, and a clickable card.
-        private const string RootCard = "<Template name='Card'><Frame drag='part'/></Template>";
-        private const string BtnCard = "<Template name='Card'><Btn drag='part'/></Template>";
+        private const string RootCard = "<Template name='Card'><Frame drag='item'/></Template>";
+        private const string BtnCard = "<Template name='Card'><Btn drag='item'/></Template>";
 
         // One column of 50-tall rows, no spacing, no padding: item k's top is 50·k.
-        private const string LineRow = "<Template name='Line'><Frame height='50' drag='part'/></Template>";
+        private const string LineRow = "<Template name='Line'><Frame height='50' drag='item'/></Template>";
 
-        private const string Socket = "<Frame id='socket' anchor='top-left' size='100x100' margin='0,_,_,300' drop='part'/>";
+        private const string Slot = "<Frame id='slot' anchor='top-left' size='100x100' margin='0,_,_,300' drop='item'/>";
 
         // 4 columns of 60x40, spacing 4, padding 4: item i sits at (4 + 64·(i % 4), 4 + 44·(i / 4)). The viewport is
         // 270x200, so a window is about seven rows; 400 items make 100 rows.
@@ -37,7 +37,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         private PromptUGUI.Application.Screen _screen;
         private ScrollList _list;
-        private Frame _socket;
+        private Frame _slot;
         private Subject<IReadOnlyList<string>> _feed;
         private readonly Dictionary<IControl, int> _binds = new();
         private bool _rootSource;
@@ -55,9 +55,9 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private void OpenList(string list, string template, bool rootSource, int count)
         {
             _rootSource = rootSource;
-            _screen = Open(list + Socket, template);
+            _screen = Open(list + Slot, template);
             _list = _screen.Get<ScrollList>("sl");
-            _socket = _screen.Get<Frame>("socket");
+            _slot = _screen.Get<Frame>("slot");
             _feed = new Subject<IReadOnlyList<string>>();
             _binds.Clear();
             _list.BindItems(_feed, (IControl row, string s) =>
@@ -233,7 +233,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             ScrollTo(50 * Pitch);
             Tick();
-            Move(SourceOf(src), e, ScreenOf(_socket));
+            Move(SourceOf(src), e, ScreenOf(_slot));
             Tick();
             End(SourceOf(src), e);
 
@@ -314,7 +314,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             });
             var src = Src(RowShowing("i5"));
 
-            DragOnto(src, _socket);
+            DragOnto(src, _slot);
             Assert.IsTrue(UI.Drag.IsPending, "guard: waiting");
             ScrollTo(50 * Pitch);
             Tick();
@@ -383,7 +383,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         // ───── no flight to a place out of sight (§5.4) ─────
 
         private const string PlainRow =
-            "<Template name='Row'><Frame height='50'><Frame id='item' anchor='stretch' margin='2' drag='part'/></Frame></Template>";
+            "<Template name='Row'><Frame height='50'><Frame id='item' anchor='stretch' margin='2' drag='item'/></Frame></Template>";
 
         private readonly List<RectTransform> _flown = new();
 
@@ -393,10 +393,10 @@ namespace PromptUGUI.Tests.EditMode.Controls
             SettleFlight.FlownForTests = _flown.Add;
         }
 
-        /// <summary>Carry <paramref name="src"/> to an empty spot below the socket and let go there.</summary>
+        /// <summary>Carry <paramref name="src"/> to an empty spot below the slot and let go there.</summary>
         private void LetGoOverNothing(IControl src, UnityEngine.EventSystems.PointerEventData e)
         {
-            Move(SourceOf(src), e, ScreenOf(_socket) + new Vector2(0f, -150f));
+            Move(SourceOf(src), e, ScreenOf(_slot) + new Vector2(0f, -150f));
             Tick();
             End(SourceOf(src), e);
         }
@@ -462,7 +462,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var e = Lift(src);
             ScrollTo(50 * Pitch);
             Tick();
-            Move(SourceOf(src), e, ScreenOf(_socket));
+            Move(SourceOf(src), e, ScreenOf(_slot));
             Tick();
             End(SourceOf(src), e);
 
@@ -554,7 +554,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             using var sub = UI.Drag.OnDrop.Subscribe(_ => _feed.OnNext(moved));
             var row = RowShowing("i5");
 
-            DragOnto(row, _socket);
+            DragOnto(row, _slot);
 
             Assert.AreSame(row, RowShowing("i5"), "guard: the key kept the row on its item");
             var at = Host(row).anchoredPosition;
@@ -571,7 +571,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             using var sub = UI.Drag.OnDrop.Subscribe(_ => _feed.OnNext(new List<string> { "i4", "i0", "i1", "i2", "i3", "i5" }));
             var row = RowShowing("i4");
 
-            DragOnto(row, _socket);
+            DragOnto(row, _slot);
 
             var at = Host(row).anchoredPosition;
             LayoutRebuilder.ForceRebuildLayoutImmediate(Content);

@@ -43,7 +43,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         {
             UI.LoadDocument("doc-V",
                 "<?xml version='1.0' encoding='utf-8'?><PromptUGUI version='1'>" +
-                "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' color='#888' drag='part' dragDuration='0.5s'/></Frame></Template>" +
+                "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' color='#888' drag='item' dragDuration='0.5s'/></Frame></Template>" +
                 "<Screen name='V'><ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Card' virtualize='true'" +
                 " columns='4' cellSize='60x40' spacing='4' padding='4'/></Screen></PromptUGUI>");
             var list = UI.Open("V").Get<ScrollList>("sl");
