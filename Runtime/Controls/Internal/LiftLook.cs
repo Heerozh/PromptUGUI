@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using LitMotion;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace PromptUGUI.Controls.Internal
@@ -13,18 +16,46 @@ namespace PromptUGUI.Controls.Internal
     /// easing back first lands that tween on its destination — its target's base must not be read
     /// mid-way, and a tween left behind on another row would stop wherever it was cut off.</para>
     /// </summary>
+    [NoAutoStaticsCleanup]
     internal sealed class LiftLook
     {
         internal const float Scale = 1.03f;
         internal const float Duration = 0.12f;
+
+        // The looks easing right now, so that a virtual list recycling a row can land the one in it first
+        // (spec 2026-12-12-virtual-list-drag §5.6). A handful at most: a look eases for 0.12s.
+        private static readonly List<LiftLook> s_easing = new();
 
         private RectTransform _rt;
         private Vector3 _base;
         private bool _on;
         private MotionHandle _tween;
         private Vector3 _tweenTo;
+        private Action _eased;
 
         internal bool IsOn => _on;
+
+        internal static int EasingCount => s_easing.Count;
+
+        /// <summary>Every look easing inside <paramref name="root"/> ends on its destination now.</summary>
+        internal static void SettleUnder(Transform root)
+        {
+            if (root == null) return;
+            for (var i = s_easing.Count - 1; i >= 0; i--)
+            {
+                if (i >= s_easing.Count) continue;
+                var look = s_easing[i];
+                if (look._rt == null)
+                {
+                    s_easing.RemoveAt(i);
+                    continue;
+                }
+                if (look._rt.IsChildOf(root)) look.Settle();
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => s_easing.Clear();
 
         internal void Apply(RectTransform rt)
         {
@@ -53,6 +84,7 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>A running tween ends on its destination now.</summary>
         internal void Settle()
         {
+            s_easing.Remove(this);
             if (!_tween.IsActive()) return;
             _tween.TryCancel();
             if (_rt != null) _rt.localScale = _tweenTo;
@@ -60,6 +92,7 @@ namespace PromptUGUI.Controls.Internal
 
         internal void Kill()
         {
+            s_easing.Remove(this);
             if (_tween.IsActive()) _tween.TryCancel();
         }
 
@@ -72,10 +105,13 @@ namespace PromptUGUI.Controls.Internal
                 _rt.localScale = target;
                 return;
             }
+            _eased ??= () => s_easing.Remove(this);
             _tween = LMotion.Create(_rt.localScale, target, Duration)
                 .WithEase(Ease.OutCubic)
                 .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
+                .WithOnComplete(_eased)
                 .Bind(_rt, static (v, r) => { if (r != null) r.localScale = v; });
+            s_easing.Add(this);
         }
     }
 }

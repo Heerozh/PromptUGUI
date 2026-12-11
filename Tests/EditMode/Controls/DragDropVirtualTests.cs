@@ -329,6 +329,96 @@ namespace PromptUGUI.Tests.EditMode.Controls
             AssertListClean();
         }
 
+        // ───── no flight to a place out of sight (§5.4) ─────
+
+        private const string PlainRow =
+            "<Template name='Row'><Frame height='50'><Frame id='item' anchor='stretch' margin='2' drag='part'/></Frame></Template>";
+
+        private readonly List<RectTransform> _flown = new();
+
+        private void RecordFlights()
+        {
+            _flown.Clear();
+            SettleFlight.FlownForTests = _flown.Add;
+        }
+
+        /// <summary>Carry <paramref name="src"/> to an empty spot below the socket and let go there.</summary>
+        private void LetGoOverNothing(IControl src, UnityEngine.EventSystems.PointerEventData e)
+        {
+            Move(SourceOf(src), e, ScreenOf(_socket) + new Vector2(0f, -150f));
+            Tick();
+            End(SourceOf(src), e);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Let_go_over_nothing_with_its_place_scrolled_away_it_goes_home_without_a_flight(bool rowRoot)
+        {
+            OpenGrid(rowRoot ? RootCard : InnerCard, rowRoot);
+            UseGeometricHits();
+            RecordFlights();
+            using var rec = new Recorder();
+            var src = Src(RowShowing("i5"));
+            var e = Lift(src);
+            ScrollTo(50 * Pitch);
+            Tick();
+
+            LetGoOverNothing(src, e);
+
+            Assert.AreEqual(DragResult.Returned, rec.Ends.Single().Result, "guard: nothing under it");
+            CollectionAssert.DoesNotContain(_flown, Host(src), "no flight to a place out of sight");
+            AssertListClean();
+        }
+
+        [Test]
+        public void Let_go_over_nothing_in_view_it_flies_home()
+        {
+            OpenGrid(InnerCard);
+            UseGeometricHits();
+            RecordFlights();
+            var src = Src(RowShowing("i5"));
+
+            LetGoOverNothing(src, Lift(src));
+
+            CollectionAssert.Contains(_flown, Host(src), "its place is in view: it flies back");
+        }
+
+        [Test]
+        public void In_a_plain_list_a_source_scrolled_out_of_view_goes_home_without_a_flight()
+        {
+            OpenList("<ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Row' spacing='0' padding='0'/>",
+                PlainRow, rootSource: false, 30);
+            UseGeometricHits();
+            RecordFlights();
+            var src = Src(RowShowing("i1"));
+            var e = Lift(src);
+            Content.anchoredPosition = new Vector2(Content.anchoredPosition.x, 600f);   // row 1 (50..100) far above the view
+            Tick();
+
+            LetGoOverNothing(src, e);
+
+            CollectionAssert.DoesNotContain(_flown, Host(src), "no flight to a place out of sight");
+        }
+
+        [Test]
+        public void A_flight_asked_for_into_a_row_scrolled_away_does_not_fly()
+        {
+            OpenGrid(InnerCard);
+            UseGeometricHits();
+            RecordFlights();
+            using var sub = UI.Drag.OnDrop.Subscribe(d => d.Fly(d.Source, from: d.Target));   // a swap's displaced item
+            var src = Src(RowShowing("i5"));
+            var e = Lift(src);
+            ScrollTo(50 * Pitch);
+            Tick();
+            Move(SourceOf(src), e, ScreenOf(_socket));
+            Tick();
+            End(SourceOf(src), e);
+
+            CollectionAssert.DoesNotContain(_flown, Host(src), "its row is out of the window: no flight into it");
+            AssertListClean();
+        }
+
         // ───── the row root as the source (§5.3) ─────
 
         [TestCase(false)]

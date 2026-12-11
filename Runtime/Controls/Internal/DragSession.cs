@@ -990,6 +990,23 @@ namespace PromptUGUI.Controls.Internal
                 LetGoOfPark();
         }
 
+        /// <summary>
+        /// A virtual list is about to park a row, or to bind it to an item (spec 2026-12-12-virtual-list-drag §5.6): what a
+        /// drag left moving in it lands now — a flight home or in, the default look easing back — and a source let go but not
+        /// settled yet (a push from OnDrop) loses its lift. Nothing of a drag carries over to the row's next item. O(1) when
+        /// nothing is moving: every recycled row of a scroll comes through here.
+        /// </summary>
+        internal static void BeforeRowRecycled(Transform row)
+        {
+            if (row == null) return;
+            if (SettleFlight.Count > 0) SettleFlight.CompleteUnder(row);
+            if (LiftLook.EasingCount > 0) LiftLook.SettleUnder(row);
+            var c = s_carry;
+            if (c == null || s_state != State.Idle || c.Out || c.Host == null || !c.Host.IsChildOf(row)) return;
+            c.Lower();
+            if (c.Source != null) c.Source.Look.Undo(instant: true);
+        }
+
         /// <summary>A layer opened at <paramref name="sortingOrder"/> (a modal, a routed page): a drag from below it ends.</summary>
         internal static void OnLayerAbove(int sortingOrder)
         {

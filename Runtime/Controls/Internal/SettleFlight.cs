@@ -26,12 +26,18 @@ namespace PromptUGUI.Controls.Internal
             internal MotionHandle Scale;
             internal Vector2 To;
             internal Vector3 ScaleTo;
+            // It tweens the scale too. A flight that only moves leaves the scale to whoever owns it — the default lift look
+            // easing back meanwhile — so cutting it short must not write back the scale it started with.
+            internal bool Morph;
             internal LiftLayer.Token Layer;
         }
 
         private static readonly Dictionary<RectTransform, Flight> s_flights = new();
+        private static readonly List<RectTransform> s_under = new();
 
         internal static bool IsFlying(RectTransform rt) => rt != null && s_flights.ContainsKey(rt);
+
+        internal static int Count => s_flights.Count;
 
         /// <summary>Tests: every flight asked for, instant or not (EditMode lands them at once).</summary>
         internal static System.Action<RectTransform> FlownForTests;
@@ -77,6 +83,7 @@ namespace PromptUGUI.Controls.Internal
                 .Bind(rt, static (v, r) => { if (r != null) r.anchoredPosition = v; });
             if (fromScale.HasValue)
             {
+                flight.Morph = true;
                 rt.localScale = fromScale.Value;
                 flight.Scale = LMotion.Create(fromScale.Value, scaleTo, duration)
                     .WithEase(Ease.OutCubic)
@@ -110,6 +117,12 @@ namespace PromptUGUI.Controls.Internal
 
             var cam = LiftLayer.CameraOf(rt);
             var nowScreen = LiftLayer.ScreenRect(rt, cam);
+            if (OutOfSight(rt, nowScreen))
+            {
+                // Already where it belongs: no flight to a place nobody can see (spec 2026-12-12-virtual-list-drag §5.4).
+                LiftLayer.Lower(layer);
+                return;
+            }
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, fromScreen.center, cam, out var fromCenter)
                 || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, nowScreen.center, cam, out var nowCenter))
             {
@@ -135,6 +148,23 @@ namespace PromptUGUI.Controls.Internal
             Fly(rt, rt.anchoredPosition + (pivotFrom - pivotNow), fromScale, duration, layer, sortingOrder);
         }
 
+        /// <summary>
+        /// The place a flight would land on cannot be seen (spec 2026-12-12-virtual-list-drag §5.4): inside a
+        /// <c>&lt;ScrollList&gt;</c>, its centre is outside the list's viewport — or it is in the row a virtual list keeps out of
+        /// its window for a drag. The lift layer is not clipped by the viewport, so a flight there would cross the UI around
+        /// the list and vanish on landing.
+        /// </summary>
+        private static bool OutOfSight(RectTransform rt, Rect destination)
+        {
+            var content = rt.GetComponentInParent<ScrollListContentMarker>();
+            var list = content != null ? content.Owner : null;
+            if (list == null) return false;
+            if (list.IsPinnedOut(rt)) return true;
+            var viewport = list.ViewportRect;
+            if (viewport == null) return false;
+            return !RectTransformUtility.RectangleContainsScreenPoint(viewport, destination.center, LiftLayer.CameraOf(viewport));
+        }
+
         /// <summary>The running flight of <paramref name="rt"/>, if any, ends on its destination now.</summary>
         internal static void Complete(RectTransform rt)
         {
@@ -145,9 +175,23 @@ namespace PromptUGUI.Controls.Internal
             if (rt != null)
             {
                 rt.anchoredPosition = f.To;
-                rt.localScale = f.ScaleTo;
+                if (f.Morph) rt.localScale = f.ScaleTo;
             }
             LiftLayer.Lower(f.Layer);
+        }
+
+        /// <summary>
+        /// Every running flight inside <paramref name="root"/> ends on its destination now — a virtual list is about to give
+        /// that row to another item, or park it (spec 2026-12-12-virtual-list-drag §5.6).
+        /// </summary>
+        internal static void CompleteUnder(Transform root)
+        {
+            if (root == null || s_flights.Count == 0) return;
+            s_under.Clear();
+            foreach (var rt in s_flights.Keys)
+                if (rt != null && rt.IsChildOf(root)) s_under.Add(rt);
+            foreach (var rt in s_under) Complete(rt);
+            s_under.Clear();
         }
 
         internal static void CompleteAll()

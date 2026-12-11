@@ -2410,6 +2410,8 @@ namespace PromptUGUI.Controls
 
         private void BindRow(IControl row, int index)
         {
+            // Whatever a drag left moving in it lands before it shows this item (spec 2026-12-12-virtual-list-drag §5.6).
+            DragSession.BeforeRowRecycled(HostOf(row));
             _table?.SyncRow(row);
             if (row is Control c) c.ReleaseSubscriptions();
             if (!_binding.TryBind(row, index))
@@ -2442,6 +2444,7 @@ namespace PromptUGUI.Controls
         {
             var host = HostOf(row);
             if (host == null) return;   // destroyed from outside
+            DragSession.BeforeRowRecycled(host);   // landed and lowered while still active (spec 2026-12-12 §5.6, VP11)
             LoseAnchors(host);
             if (row is Control c) c.ReleaseSubscriptions();
             host.SetParent(EnsurePool(), worldPositionStays: false);
