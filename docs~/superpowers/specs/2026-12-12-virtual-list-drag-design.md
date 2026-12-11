@@ -1,6 +1,6 @@
 # 虚拟列表的行作拖源 —— 会话期间钉住源行
 
-> 状态：**决策已对齐**（2026-12-12：§10 的 VLD-D1…D9 全部按推荐）。分支 `feat/virtual-list-drag`，plan 见
+> 状态：**已实施**（2026-12-12，实施记录见 §13）。**决策已对齐**（2026-12-12：§10 的 VLD-D1…D9 全部按推荐）。分支 `feat/virtual-list-drag`，plan 见
 > `docs~/superpowers/plans/2026-12-12-virtual-list-drag.md`。
 > 需求来源：一个按 key 推送的虚拟网格（物品库，几百到上千件）里的卡片，要拖到列表外普通容器里的落点上；PC 宽屏（鼠标）为主，
 > 手机竖屏（触屏）同一份 XML。落点一侧今天已经能用，卡在拖源一侧：`PUI-DRAG-VIRTUAL` 不许从虚拟列表里拖。
@@ -267,3 +267,36 @@ Lint（`Tests/EditMode/Lint/DragDropRulesTests.cs`）：虚拟列表行里 / 行
 - **M3 结算与收尾**：视口外不飞、回收前收尾；EditMode 4；PlayMode 12。
 - **M4 手势**：滚动交给滚动容器；EditMode 9。
 - **M5 lint + 文档**：删 `PUI-DRAG-VIRTUAL`、lint 测试、SKILL / reference / 旧 spec 指针。
+
+## 13. 实施记录（2026-12-12）
+
+分支 `feat/virtual-list-drag`，提交依次：spec / plan → M1 钉住 → M2 行根 → M3 结算与收尾 → M4 手势 → M5 lint + 文档 → 补测缩放 → 本记录。
+
+### 偏差
+
+1. **解钉时机**是 M1 实施时定下的：`Finish` 先清空会话状态、再解钉、再发 `OnEnd`（§5.2 已随 M1 的提交改写）。停放经过的回调看到的是空闲会话，
+   宿主在 `OnEnd` 里补推看到的是普通列表。
+2. **只移动的飞行不再写回缩放**（`SettleFlight.Flight.Morph`）：`Complete` 只在飞行自己补间缩放（`fromScale`）时写 `ScaleTo`。
+   原来飞回（只移动）起飞时记下的缩放是外观还长着时的 1.03；外观缩回之后、落地之前把这段飞行补完 —— 回收这一行（§5.6），或者再次拿起它
+   （`Begin` 先补完上一段飞行）—— 都把 1.03 写回去；后一种还被 `LiftLook.Apply` 记成卡片本来的缩放，卡片从此停在 1.03。后一种在普通列表里
+   也有，是 drag-drop 原有的问题，这里一起修了。两条 PlayMode 测试钉住（`DragDropVirtualPlayTests`、`DragDropPlayTests`），去掉修复两条都红。
+3. **`LiftLook` 记下正在缩放的外观**（静态列表，`[NoAutoStaticsCleanup]`，`SubsystemRegistration` 时清空）：§5.6 的 `LiftLook.SettleUnder`
+   要用，§7 的实现地图里没列。
+4. **滚动交接的附带效果**（§5.7）：`pointerDrag` 改指滚动容器之后，输入模块（新旧两个一样）在开始拖动的那一帧对按下的对象发 `pointerUp`、
+   取消点击资格 —— 与从任何按钮上开始的滚动相同。行根是 `<Btn>` 的拖源滚动时不再保持按下态，抬手也不再点击。这一条是读两个模块的源码得出的；
+   EditMode 测试手喂事件，只断言了 `pointerDrag` 的交接与列表确实滚动。
+5. **PlayMode 的等待条件**：要落在「外观缩回之后、落地之前」，得等外观的补间真正结束（`LiftLook.EasingCount == 0`），不能等缩放接近 1 ——
+   补间没结束时，回收或再次拿起会先把它补完、写回它自己的终点缩放，正好盖住要测的问题（第一版测试因此在去掉修复后仍然绿）。
+   虚拟列表那条的飞行设成 0.5s，让这段时间足够宽。
+
+### 回归
+
+在宿主工程中跑通：
+
+- `PromptUGUI.Tests.EditMode` 全量 6282 条全绿。
+- `PromptUGUI.Tests.EditorOnly` 510 条，红 1 条：`UIPreviewResolverTests.Resolve_AnAbsolutePathOnDisk_IsReadFromDisk_AndKeyedByItsAssetPath`
+  —— 夹具写的是 Windows 风格的 `C:/proj`，在 Linux 编辑器上不算绝对路径，与本分支无关。
+- `PromptUGUI.Tests.PlayMode` 374 条，红 2 条：`I18nFontSwapTests` 的两条 —— 宿主工程自带的 settings 资产先于测试建的实例被
+  `PromptUGUISettings.Instance` 找到；切回 `main` 单独跑这两条，同样红。之后补的一条（`DragDropPlayTests`）与拖放的两个 PlayMode 类一起 13 条全绿。
+- `dotnet format --verify-no-changes --severity warn` 干净；UIXmlLint 过 `Runtime/Resources/`、`Samples~/`，`drag-drop.md` 里新加的例子单独过了 lint。
+- 只跑了测试，还没有在真实界面里试拖。
