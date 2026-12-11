@@ -677,6 +677,38 @@ namespace PromptUGUI.Editor
             return paths[0];
         }
 
+        private const string V1Extension = ".spriteatlas";
+        private const string V2Extension = ".spriteatlasv2";
+
+        /// <summary>
+        /// True when this project's Sprite Packer mode (Project Settings › Editor › Sprite Atlas ›
+        /// Mode) is one of the Sprite Atlas V2 modes — the format a new atlas is then created in.
+        /// </summary>
+        public static bool ProjectUsesAtlasV2 => UsesAtlasV2(EditorSettings.spritePackerMode);
+
+        /// <summary>
+        /// The two formats are not interchangeable, so the file has to match the mode.
+        /// <list type="bullet">
+        /// <item>A <c>.spriteatlasv2</c> file is packed by its import ("Sprite Atlas V2 - Enabled"): the
+        /// packed pages are import results, there on every machine and after every restart.</item>
+        /// <item>A V1 <c>.spriteatlas</c> in such a project is packed only by an explicit pack or by a
+        /// build, into a cache that belongs to one machine's Library. Where the cache is missing — a
+        /// fresh clone, another worktree, a rebuilt Library — the editor draws every sprite from its
+        /// own texture, and nothing fills the cache again: entering Play mode does not pack.</item>
+        /// </list>
+        /// Unity itself keeps them apart: choosing a V2 mode in Project Settings converts every V1
+        /// atlas in the project (see <see cref="UpgradeAtlasesToV2"/> for why that is not relied on),
+        /// and it decides which modes those are by this same comparison.
+        /// </summary>
+        internal static bool UsesAtlasV2(SpritePackerMode mode) => mode >= SpritePackerMode.SpriteAtlasV2;
+
+        /// <summary>True for a V1 <c>.spriteatlas</c> asset.</summary>
+        internal static bool IsLegacyAtlas(SpriteAtlas atlas)
+        {
+            if (atlas == null) return false;
+            return AssetDatabase.GetAssetPath(atlas).EndsWith(V1Extension, StringComparison.Ordinal);
+        }
+
         /// <summary>差量同步 atlas 的 packables。返回 true 表示发生了变更。
         /// V2 atlases (`*.spriteatlasv2`) require <see cref="SpriteAtlasAsset.Save"/>
         /// to persist; mutating the runtime <see cref="SpriteAtlas"/> view alone updates
@@ -685,7 +717,7 @@ namespace PromptUGUI.Editor
         {
             var path = AssetDatabase.GetAssetPath(atlas);
             if (!string.IsNullOrEmpty(path) &&
-                path.EndsWith(".spriteatlasv2", StringComparison.Ordinal))
+                path.EndsWith(V2Extension, StringComparison.Ordinal))
             {
                 return UpdateAtlasV2(path, desired);
             }
@@ -772,9 +804,20 @@ namespace PromptUGUI.Editor
             return true;
         }
 
-        public static void SyncAll(IEnumerable<PromptUGUI.Application.SpriteSet> sets)
+        public static void SyncAll(IEnumerable<PromptUGUI.Application.SpriteSet> sets) =>
+            SyncAll(sets, ProjectUsesAtlasV2);
+
+        /// <param name="v2">Whether the project packs Sprite Atlas V2: the format of an atlas that
+        /// has to be created, and what an existing V1 atlas is reported against. Tests name it
+        /// rather than follow the host project's Sprite Packer mode.</param>
+        internal static void SyncAll(IEnumerable<PromptUGUI.Application.SpriteSet> sets, bool v2)
         {
             var setList = new List<PromptUGUI.Application.SpriteSet>(sets);
+            // Where each set is saved, taken while all of them are loaded: see Reloaded.
+            var setPaths = new string[setList.Count];
+            for (var i = 0; i < setList.Count; i++)
+                if (setList[i] != null) setPaths[i] = AssetDatabase.GetAssetPath(setList[i]);
+            var legacy = new List<string>();
             try
             {
                 var refs = ScanXmlReferences(showProgress: true);
@@ -799,7 +842,7 @@ namespace PromptUGUI.Editor
 
                 for (var i = 0; i < setList.Count; i++)
                 {
-                    var set = setList[i];
+                    var set = Reloaded(setList[i], setPaths[i]);
                     if (set == null) continue;
                     var folder = set.SourceFolderPath;
                     if (string.IsNullOrEmpty(folder) || !AssetDatabase.IsValidFolder(folder))
@@ -859,8 +902,9 @@ namespace PromptUGUI.Editor
                     }
                     set.SetEntriesInternal(iconSetEntries);
 
-                    var atlas = EnsureAtlasAsset(set);
+                    var atlas = EnsureAtlasAsset(set, v2);
                     if (atlas == null) continue;
+                    if (IsLegacyAtlas(atlas)) legacy.Add(set.SetName);
                     WarnIfPackingUnsafe(set.SetName, atlas);
                     var pickedArr = new Sprite[picked.Count];
                     var pi = 0;
@@ -868,6 +912,7 @@ namespace PromptUGUI.Editor
                     UpdateAtlas(atlas, pickedArr);
                 }
 
+                if (v2 && legacy.Count > 0) WarnLegacyAtlases(legacy);
                 AssetDatabase.SaveAssets();
             }
             catch (OperationCanceledException)
@@ -878,6 +923,23 @@ namespace PromptUGUI.Editor
             {
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        /// <summary>
+        /// <paramref name="set"/>, loaded again from <paramref name="assetPath"/> if Unity has
+        /// unloaded it meanwhile.
+        /// <para>Packing a V1 atlas (<see cref="SpriteAtlasUtility.PackAtlases"/>) ends with Unity
+        /// unloading every asset that is neither modified nor referenced from native code — the
+        /// sets still waiting their turn in a list among them. A ScriptableObject does not come back
+        /// by itself the way a Sprite does: its C# object compares equal to null from then on, and no
+        /// longer knows its own path, although the asset is intact. Skipping such a set would leave
+        /// every set after the first repacked one unsynced.</para>
+        /// </summary>
+        private static PromptUGUI.Application.SpriteSet Reloaded(
+            PromptUGUI.Application.SpriteSet set, string assetPath)
+        {
+            if (set != null || string.IsNullOrEmpty(assetPath)) return set;
+            return AssetDatabase.LoadAssetAtPath<PromptUGUI.Application.SpriteSet>(assetPath);
         }
 
         public static IEnumerable<PromptUGUI.Application.SpriteSet> FindAllSpriteSets()
@@ -891,10 +953,17 @@ namespace PromptUGUI.Editor
             }
         }
 
-        /// <summary>若 SpriteSet.atlas 为 null，在 SO 同目录创建 &lt;setName&gt;.spriteatlas 并回填。
+        /// <summary>若 SpriteSet.atlas 为 null：先认领 SO 同目录下已有的 &lt;setName&gt; 图集，没有才新建，
+        /// 然后回填。新建的格式跟随工程的 Sprite Packer 模式（<see cref="ProjectUsesAtlasV2"/>）：
+        /// V2 模式建 &lt;setName&gt;.spriteatlasv2，其余建 &lt;setName&gt;.spriteatlas。
         /// 新建 atlas 的 FilterMode 沿用 sourceFolder 下首个 texture 的 TextureImporter.filterMode，
         /// 这样像素美术 (Point) 与一般贴图 (Bilinear) 在 atlas 上不会被默认值覆盖。</summary>
-        internal static SpriteAtlas EnsureAtlasAsset(PromptUGUI.Application.SpriteSet set)
+        internal static SpriteAtlas EnsureAtlasAsset(PromptUGUI.Application.SpriteSet set) =>
+            EnsureAtlasAsset(set, ProjectUsesAtlasV2);
+
+        /// <param name="v2">The format of an atlas that has to be created; an atlas that is already
+        /// there is used as it is.</param>
+        internal static SpriteAtlas EnsureAtlasAsset(PromptUGUI.Application.SpriteSet set, bool v2)
         {
             if (set.Atlas != null) return set.Atlas;
             var setPath = AssetDatabase.GetAssetPath(set);
@@ -904,14 +973,254 @@ namespace PromptUGUI.Editor
                 return null;
             }
             var dir = Path.GetDirectoryName(setPath).Replace('\\', '/');
-            var atlasPath = $"{dir}/{set.SetName}.spriteatlas";
-            var atlas = new SpriteAtlas();
-            AssetDatabase.CreateAsset(atlas, atlasPath);
-            ApplySafePackingSettings(atlas);
-            ApplyTemplateFilterMode(atlas, set.SourceFolderPath);
+            var basePath = $"{dir}/{set.SetName}";
+
+            var atlas = FindAtlasBeside(basePath, v2);
+            if (atlas != null)
+            {
+                Debug.Log(
+                    $"[SpriteSync] SpriteSet '{set.SetName}': linked to the atlas already beside it, " +
+                    $"'{AssetDatabase.GetAssetPath(atlas)}'");
+            }
+            else
+            {
+                atlas = v2
+                    ? CreateAtlasV2(basePath + V2Extension, set.SourceFolderPath)
+                    : CreateAtlasV1(basePath + V1Extension, set.SourceFolderPath);
+                if (atlas == null) return null;
+            }
             set.SetAtlasInternal(atlas);
             AssetDatabase.SaveAssets();
             return atlas;
+        }
+
+        // A set without an atlas reference may still have its atlas. Unity's own V1 → V2 conversion
+        // (choosing a V2 mode in Project Settings) keeps the file name but gives the asset a new
+        // GUID, so every reference to it reads null afterwards. Creating another atlas then would
+        // pack each sprite twice; take back the one that is there.
+        private static SpriteAtlas FindAtlasBeside(string basePath, bool preferV2)
+        {
+            var atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(
+                basePath + (preferV2 ? V2Extension : V1Extension));
+            if (atlas != null) return atlas;
+            return AssetDatabase.LoadAssetAtPath<SpriteAtlas>(
+                basePath + (preferV2 ? V1Extension : V2Extension));
+        }
+
+        private static SpriteAtlas CreateAtlasV1(string atlasPath, string sourceFolder)
+        {
+            var atlas = new SpriteAtlas();
+            AssetDatabase.CreateAsset(atlas, atlasPath);
+            atlas.SetPackingSettings(SafePacking(atlas.GetPackingSettings()));
+            var filter = TemplateFilterMode(sourceFolder);
+            if (filter.HasValue)
+            {
+                var ts = atlas.GetTextureSettings();
+                ts.filterMode = filter.Value;
+                atlas.SetTextureSettings(ts);
+            }
+            return atlas;
+        }
+
+        // In V2 the file holds only the packing input (a SpriteAtlasAsset) and the settings live on
+        // its importer; the SpriteAtlas the rest of this tool handles is what the import produces.
+        private static SpriteAtlas CreateAtlasV2(string atlasPath, string sourceFolder)
+        {
+            var importer = WriteV2Asset(atlasPath, new SpriteAtlasAsset());
+            if (importer == null) return null;
+            importer.packingSettings = SafePacking(importer.packingSettings);
+            var filter = TemplateFilterMode(sourceFolder);
+            if (filter.HasValue)
+            {
+                var ts = importer.textureSettings;
+                ts.filterMode = filter.Value;
+                importer.textureSettings = ts;
+            }
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<SpriteAtlas>(atlasPath);
+        }
+
+        /// <summary>Writes <paramref name="asset"/> as the V2 atlas file at
+        /// <paramref name="atlasPath"/>, imports it and returns its importer — null, with an error
+        /// logged, if Unity did not take the file as one. The instance is used up.</summary>
+        private static SpriteAtlasImporter WriteV2Asset(string atlasPath, SpriteAtlasAsset asset)
+        {
+            try
+            {
+                SpriteAtlasAsset.Save(asset, atlasPath);
+            }
+            finally
+            {
+                // Save writes the file; the instance was only the carrier.
+                if (!EditorUtility.IsPersistent(asset)) UnityEngine.Object.DestroyImmediate(asset);
+            }
+            AssetDatabase.ImportAsset(atlasPath, ImportAssetOptions.ForceUpdate);
+            if (AssetImporter.GetAtPath(atlasPath) is SpriteAtlasImporter importer &&
+                AssetDatabase.LoadAssetAtPath<SpriteAtlas>(atlasPath) != null)
+            {
+                return importer;
+            }
+            Debug.LogError($"[SpriteSync] '{atlasPath}' was not imported as a Sprite Atlas V2 asset");
+            return null;
+        }
+
+        /// <summary>
+        /// Reports the sets whose atlas is a V1 file while the project packs V2 (see
+        /// <see cref="UsesAtlasV2"/> for what goes wrong). Reported, not converted: a sync also runs
+        /// unattended — on save, before a build — and the conversion cannot be undone from Unity.
+        /// </summary>
+        private static void WarnLegacyAtlases(List<string> names)
+        {
+            Debug.LogWarning(
+                $"[SpriteSync] {names.Count} SpriteSet atlas(es) are Sprite Atlas V1 files " +
+                $"(.spriteatlas), but this project's Sprite Packer mode is Sprite Atlas V2: " +
+                $"{string.Join(", ", names)}. The editor does not pack those by itself: it draws " +
+                "from one only while this machine's Library holds a packed cache of it. After a " +
+                "fresh clone or a rebuilt Library each sprite draws from its own texture — no " +
+                "batching, sprites that have to share a texture do not, and the editor no longer " +
+                "shows what a build does. Run Tools › PromptUGUI › Sprite › Upgrade Atlases to V2.");
+        }
+
+        /// <summary>
+        /// Converts the V1 atlas of each given set to V2, in place: the file becomes
+        /// <c>&lt;name&gt;.spriteatlasv2</c> with the same GUID, its packing list, its texture and
+        /// packing settings and its per-platform overrides are carried over, and the set is pointed
+        /// at the result.
+        /// Sets that are already on V2, or have no atlas, are skipped.
+        /// <para>For a project whose Sprite Packer mode is a V2 one (<see cref="ProjectUsesAtlasV2"/>);
+        /// under any other mode a V2 atlas stays unpacked in the editor. Unity cannot convert a V2
+        /// atlas back — version control can.</para>
+        /// <para>Unity has a conversion of its own, run when a V2 mode is chosen in Project Settings.
+        /// It gives every atlas a new GUID, which empties each <c>SpriteSet.atlas</c> and drops the
+        /// atlas from whatever addressed it by GUID (Addressables entries and labels); this one keeps
+        /// the GUID. The object inside the file is a different one in V2 all the same, so any other
+        /// asset that references the atlas directly has to be pointed at it again.</para>
+        /// </summary>
+        /// <returns>The number of atlases converted.</returns>
+        public static int UpgradeAtlasesToV2(IEnumerable<PromptUGUI.Application.SpriteSet> sets)
+        {
+            // One atlas may serve several sets: convert it once, re-point all of them. Each set is
+            // kept with its path, to find it again should Unity unload it meanwhile (see Reloaded).
+            var atlasPaths = new List<string>();
+            var owners = new Dictionary<string, List<(PromptUGUI.Application.SpriteSet set, string path)>>(
+                StringComparer.Ordinal);
+            foreach (var set in sets)
+            {
+                if (set == null || !IsLegacyAtlas(set.Atlas)) continue;
+                var atlasPath = AssetDatabase.GetAssetPath(set.Atlas);
+                if (!owners.TryGetValue(atlasPath, out var list))
+                {
+                    list = new List<(PromptUGUI.Application.SpriteSet, string)>();
+                    owners[atlasPath] = list;
+                    atlasPaths.Add(atlasPath);
+                }
+                list.Add((set, AssetDatabase.GetAssetPath(set)));
+            }
+
+            var converted = 0;
+            try
+            {
+                foreach (var atlasPath in atlasPaths)
+                {
+                    var atlas = UpgradeAtlasToV2(atlasPath);
+                    if (atlas == null) continue;
+                    foreach (var (set, setPath) in owners[atlasPath])
+                    {
+                        var owner = Reloaded(set, setPath);
+                        if (owner != null) owner.SetAtlasInternal(atlas);
+                    }
+                    converted++;
+                }
+            }
+            finally
+            {
+                // Also when a later atlas throws: the ones converted so far keep their sets.
+                if (converted > 0) AssetDatabase.SaveAssets();
+            }
+            return converted;
+        }
+
+        private static SpriteAtlas UpgradeAtlasToV2(string legacyPath)
+        {
+            var legacy = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(legacyPath);
+            if (legacy == null) return null;
+            if (legacy.isVariant)
+            {
+                Debug.LogWarning(
+                    $"[SpriteSync] '{legacyPath}' is a variant atlas and was left as it is: its " +
+                    "master has to be converted first, and the link between the two set again by hand.");
+                return null;
+            }
+            var v2Path = legacyPath.Substring(0, legacyPath.Length - V1Extension.Length) + V2Extension;
+            if (AssetDatabase.GetMainAssetTypeAtPath(v2Path) != null || File.Exists(v2Path))
+            {
+                Debug.LogError(
+                    $"[SpriteSync] cannot upgrade '{legacyPath}': '{v2Path}' already exists. " +
+                    "Remove or rename one of the two.");
+                return null;
+            }
+
+            // Read everything first: the V1 object is gone once the file has been renamed.
+            // A packable whose asset no longer exists is left behind.
+            var packables = legacy.GetPackables().Where(o => o != null).ToArray();
+            var packing = legacy.GetPackingSettings();
+            var texture = legacy.GetTextureSettings();
+            var includeInBuild = legacy.IsIncludeInBuild();
+            var platforms = ReadPlatformSettings(legacy, legacyPath);
+            var secondary = new SerializedObject(legacy)
+                .FindProperty("m_EditorData.secondaryTextureSettings");
+            var hasSecondary = secondary != null && secondary.isArray && secondary.arraySize > 0;
+            var asset = new SpriteAtlasAsset();
+            if (packables.Length > 0) asset.Add(packables);
+
+            // The rename keeps the GUID (and goes through version control); the content, a V1
+            // object until now, is then written anew.
+            var error = AssetDatabase.MoveAsset(legacyPath, v2Path);
+            if (!string.IsNullOrEmpty(error))
+            {
+                UnityEngine.Object.DestroyImmediate(asset);
+                Debug.LogError($"[SpriteSync] cannot upgrade '{legacyPath}': {error}");
+                return null;
+            }
+            var importer = WriteV2Asset(v2Path, asset);
+            if (importer == null) return null;
+            importer.packingSettings = packing;
+            importer.textureSettings = texture;
+            importer.includeInBuild = includeInBuild;
+            foreach (var platform in platforms) importer.SetPlatformSettings(platform);
+            importer.SaveAndReimport();
+
+            if (hasSecondary)
+                Debug.LogWarning(
+                    $"[SpriteSync] '{v2Path}': the secondary texture settings of the V1 atlas were " +
+                    "not carried over; enter them again in the atlas inspector.");
+            Debug.Log($"[SpriteSync] upgraded '{legacyPath}' to '{v2Path}'");
+            return AssetDatabase.LoadAssetAtPath<SpriteAtlas>(v2Path);
+        }
+
+        // Per-platform settings are read by name, and the names come from the atlas's own serialized
+        // list: a platform this code has never heard of is carried too, and so is the inspector's
+        // Default tab (max size, format, compression), which is one more entry of that list. An
+        // entry whose override is off has no effect, and the V2 importer does not keep it (seen on
+        // Unity 6): only the values that tab would start from, were it ticked, are lost.
+        private static List<TextureImporterPlatformSettings> ReadPlatformSettings(
+            SpriteAtlas legacy, string legacyPath)
+        {
+            var result = new List<TextureImporterPlatformSettings>();
+            var list = new SerializedObject(legacy).FindProperty("m_EditorData.platformSettings");
+            if (list == null || !list.isArray) return result;
+            for (var i = 0; i < list.arraySize; i++)
+            {
+                var name = list.GetArrayElementAtIndex(i).FindPropertyRelative("m_BuildTarget");
+                if (name == null || string.IsNullOrEmpty(name.stringValue)) continue;
+                result.Add(legacy.GetPlatformSettings(name.stringValue));
+            }
+            if (result.Count < list.arraySize)
+                Debug.LogWarning(
+                    $"[SpriteSync] '{legacyPath}': {list.arraySize - result.Count} per-platform " +
+                    "setting(s) could not be read and were not carried over; check the atlas " +
+                    "inspector after the upgrade.");
+            return result;
         }
 
         /// <summary>
@@ -930,16 +1239,15 @@ namespace PromptUGUI.Editor
         /// (<see cref="WarnIfPackingUnsafe"/>): changing it needs a Pack Preview and reshuffles every
         /// sprite, which is the author's call, not a side effect of a sync.
         /// </summary>
-        private static void ApplySafePackingSettings(SpriteAtlas atlas)
+        private static SpriteAtlasPackingSettings SafePacking(SpriteAtlasPackingSettings ps)
         {
-            var ps = atlas.GetPackingSettings();
             ps.enableRotation = false;
             ps.enableTightPacking = false;
-            atlas.SetPackingSettings(ps);
+            return ps;
         }
 
         /// <summary>Reports an atlas whose packing would break blur / glow on its sprites; see
-        /// <see cref="ApplySafePackingSettings"/> for why it does not just fix it.</summary>
+        /// <see cref="SafePacking"/> for why it does not just fix it.</summary>
         internal static void WarnIfPackingUnsafe(string setName, SpriteAtlas atlas)
         {
             if (atlas == null) return;
@@ -959,24 +1267,19 @@ namespace PromptUGUI.Editor
                 "every sprite.)");
         }
 
-        private static void ApplyTemplateFilterMode(SpriteAtlas atlas, string folderAssetPath)
+        /// <summary>The filter mode a new atlas takes from its source folder; null when the folder
+        /// gives no hint, which leaves the atlas at Unity's default.</summary>
+        private static FilterMode? TemplateFilterMode(string folderAssetPath)
         {
             var firstTexture = FindFirstTexture(folderAssetPath);
             if (firstTexture == null)
             {
                 // 纯 .pxl 文件夹：PxlImporter 贴图恒为 point-filter 像素画 → atlas 跟随。
-                if (HasPxlSource(folderAssetPath))
-                {
-                    var pxlTs = atlas.GetTextureSettings();
-                    pxlTs.filterMode = FilterMode.Point;
-                    atlas.SetTextureSettings(pxlTs);
-                }
-                return;
+                if (HasPxlSource(folderAssetPath)) return FilterMode.Point;
+                return null;
             }
-            if (AssetImporter.GetAtPath(firstTexture) is not TextureImporter ti) return;
-            var ts = atlas.GetTextureSettings();
-            ts.filterMode = ti.filterMode;
-            atlas.SetTextureSettings(ts);
+            if (AssetImporter.GetAtPath(firstTexture) is TextureImporter ti) return ti.filterMode;
+            return null;
         }
 
         private static bool HasPxlSource(string folderAssetPath)

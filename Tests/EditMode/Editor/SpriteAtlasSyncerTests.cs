@@ -559,6 +559,10 @@ namespace PromptUGUI.Tests.Editor
             Assert.IsNull(SpriteAtlasSyncer.FindFirstTexture(folder));
         }
 
+        // The four EnsureAtlasAsset tests below read and write the settings through the V1
+        // SpriteAtlas object, so they name that format instead of following the host project's
+        // Sprite Packer mode. Their V2 twins are in SpriteAtlasFormatTests.
+
         [Test]
         public void EnsureAtlasAsset_inherits_filter_mode_from_first_texture()
         {
@@ -578,7 +582,7 @@ namespace PromptUGUI.Tests.Editor
             var set = MakeIconSetAssetWithFolder("ifset", "ifset", folder);
             _toCleanup.Add($"{TestRoot}/ifset.spriteatlas");
 
-            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set);
+            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set, v2: false);
 
             Assert.IsNotNull(atlas);
             var ts = atlas.GetTextureSettings();
@@ -597,7 +601,7 @@ namespace PromptUGUI.Tests.Editor
             var set = MakeIconSetAssetWithFolder("pkset", "pkset", folder);
             _toCleanup.Add($"{TestRoot}/pkset.spriteatlas");
 
-            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set);
+            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set, v2: false);
 
             Assert.IsNotNull(atlas);
             var ps = atlas.GetPackingSettings();
@@ -613,7 +617,7 @@ namespace PromptUGUI.Tests.Editor
             var folder = MakeFolder("icons_atlas_unsafe");
             var set = MakeIconSetAssetWithFolder("unsafeset", "unsafeset", folder);
             _toCleanup.Add($"{TestRoot}/unsafeset.spriteatlas");
-            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set);
+            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set, v2: false);
             var ps = atlas.GetPackingSettings();
             ps.enableRotation = true;
             atlas.SetPackingSettings(ps);
@@ -634,7 +638,7 @@ namespace PromptUGUI.Tests.Editor
             var set = MakeIconSetAssetWithFolder("efset", "efset", folder);
             _toCleanup.Add($"{TestRoot}/efset.spriteatlas");
 
-            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set);
+            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set, v2: false);
 
             Assert.IsNotNull(atlas);
             // Default SpriteAtlas TextureSettings.filterMode is Bilinear.

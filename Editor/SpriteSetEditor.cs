@@ -60,6 +60,7 @@ namespace PromptUGUI.Editor
             EditorGUILayout.LabelField("Source sprites", sourceCount.ToString());
             EditorGUILayout.LabelField("Atlas",
                 set.Atlas == null ? "(not yet generated)" : AssetDatabase.GetAssetPath(set.Atlas));
+            DrawLegacyAtlasNotice(set);
             if (GUILayout.Button("Sync This Set"))
             {
                 SpriteAtlasSyncer.SyncAll(new[] { set });
@@ -69,6 +70,24 @@ namespace PromptUGUI.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Texture Import Settings", EditorStyles.boldLabel);
             DrawImportSettingsSection(folder, sourceCount);
+        }
+
+        // A V1 atlas in a project that packs V2: the same finding Sync Atlases logs, shown where
+        // the author is looking at the set.
+        private static void DrawLegacyAtlasNotice(SpriteSet set)
+        {
+            if (!SpriteAtlasSyncer.ProjectUsesAtlasV2 || !SpriteAtlasSyncer.IsLegacyAtlas(set.Atlas))
+                return;
+            EditorGUILayout.HelpBox(
+                "This atlas is a Sprite Atlas V1 file, and this project's Sprite Packer mode is V2. " +
+                "The editor does not pack it by itself: it draws from it only while this machine's " +
+                "Library holds a packed cache of it — elsewhere every sprite draws from its own texture.",
+                MessageType.Warning);
+            if (!GUILayout.Button("Upgrade Atlas to V2")) return;
+            if (SpriteAtlasMenu.ConfirmUpgrade(1))
+                SpriteAtlasSyncer.UpgradeAtlasesToV2(new[] { set });
+            // The dialog ran a nested GUI loop; this pass's layout is stale.
+            GUIUtility.ExitGUI();
         }
 
         private void DrawImportSettingsSection(string folder, int sourceCount)
