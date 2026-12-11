@@ -22,6 +22,15 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private const string InnerCard =
             "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' drag='part'/></Frame></Template>";
 
+        // The source is the cell itself (spec §5.3) — a plain one, and a clickable card.
+        private const string RootCard = "<Template name='Card'><Frame drag='part'/></Template>";
+        private const string BtnCard = "<Template name='Card'><Btn drag='part'/></Template>";
+
+        // One column of 50-tall rows, no spacing, no padding: item k's top is 50·k.
+        private const string LineRow = "<Template name='Line'><Frame height='50' drag='part'/></Template>";
+
+        private const string Socket = "<Frame id='socket' anchor='top-left' size='100x100' margin='0,_,_,300' drop='part'/>";
+
         // 4 columns of 60x40, spacing 4, padding 4: item i sits at (4 + 64·(i % 4), 4 + 44·(i / 4)). The viewport is
         // 270x200, so a window is about seven rows; 400 items make 100 rows.
         private const float Pitch = 44f;
@@ -33,13 +42,20 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private readonly Dictionary<IControl, int> _binds = new();
         private bool _rootSource;
 
-        private void OpenGrid(string template, bool rootSource = false, int count = 400)
+        private void OpenGrid(string template, bool rootSource = false, int count = 400) =>
+            OpenList("<ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Card' virtualize='true' columns='4'" +
+                     " cellSize='60x40' spacing='4' padding='4'><Scrollbar overlay='true'/></ScrollList>", template, rootSource,
+                count);
+
+        private void OpenColumn(int count = 100) =>
+            OpenList("<ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Line' virtualize='true' spacing='0'" +
+                     " padding='0'>" +
+                     "<Scrollbar overlay='true'/></ScrollList>", LineRow, rootSource: true, count);
+
+        private void OpenList(string list, string template, bool rootSource, int count)
         {
             _rootSource = rootSource;
-            _screen = Open(
-                "<ScrollList id='sl' anchor='top-left' size='270x200' itemTemplate='Card' virtualize='true' columns='4'" +
-                " cellSize='60x40' spacing='4' padding='4'><Scrollbar overlay='true'/></ScrollList>" +
-                "<Frame id='socket' anchor='top-left' size='100x100' margin='0,_,_,300' drop='part'/>", template);
+            _screen = Open(list + Socket, template);
             _list = _screen.Get<ScrollList>("sl");
             _socket = _screen.Get<Frame>("socket");
             _feed = new Subject<IReadOnlyList<string>>();
@@ -51,6 +67,21 @@ namespace PromptUGUI.Tests.EditMode.Controls
             }, key: s => s);
             _feed.OnNext(Items(count));
             Canvas.ForceUpdateCanvases();
+        }
+
+        /// <summary>Warnings logged while it is alive.</summary>
+        private sealed class Warnings : System.IDisposable
+        {
+            public readonly List<string> Logged = new();
+
+            public Warnings() => UnityEngine.Application.logMessageReceived += OnLog;
+
+            private void OnLog(string message, string stack, LogType type)
+            {
+                if (type == LogType.Warning) Logged.Add(message);
+            }
+
+            public void Dispose() => UnityEngine.Application.logMessageReceived -= OnLog;
         }
 
         private static List<string> Items(int count, int from = 0)
@@ -142,10 +173,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         // ───── scrolling while dragging (§5.1) ─────
 
-        [Test]
-        public void Scrolling_the_source_row_out_of_the_window_keeps_the_drag()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Scrolling_the_source_row_out_of_the_window_keeps_the_drag(bool rowRoot)
         {
-            OpenGrid(InnerCard);
+            OpenGrid(rowRoot ? RootCard : InnerCard, rowRoot);
             var row = RowShowing("i5");
             var src = Src(row);
             var e = Lift(src);
@@ -168,10 +200,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.AreEqual(e.position.y, under.y, 0.5f, "under the pointer");
         }
 
-        [Test]
-        public void Scrolling_back_makes_the_pinned_row_its_items_row_again()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Scrolling_back_makes_the_pinned_row_its_items_row_again(bool rowRoot)
         {
-            OpenGrid(InnerCard);
+            OpenGrid(rowRoot ? RootCard : InnerCard, rowRoot);
             var row = RowShowing("i5");
             Lift(Src(row));
             var binds = _binds[row];
@@ -183,13 +216,15 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.IsTrue(_list.Slots.Contains(row), "back among the window's rows");
             Assert.IsFalse(IgnoresLayout(Host(row)), "back in the layout");
             Assert.AreEqual(binds, _binds[row], "never bound again");
-            AssertWindowOnItems();
+            // A lifted row root is where the pointer is; its cell is kept for it.
+            AssertWindowOnItems(skip: rowRoot ? Host(row) : null);
         }
 
-        [Test]
-        public void Dropping_after_the_row_scrolled_away_hands_over_the_original_item()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Dropping_after_the_row_scrolled_away_hands_over_the_original_item(bool rowRoot)
         {
-            OpenGrid(InnerCard);
+            OpenGrid(rowRoot ? RootCard : InnerCard, rowRoot);
             UseGeometricHits();
             using var rec = new Recorder();
             var row = RowShowing("i5");
@@ -218,11 +253,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         // ───── pushes and other structure changes (§5.5) ─────
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void A_push_during_the_drag_cancels_it_and_leaves_the_list_clean(bool scrolledAway)
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void A_push_during_the_drag_cancels_it_and_leaves_the_list_clean(bool rowRoot, bool scrolledAway)
         {
-            OpenGrid(InnerCard);
+            OpenGrid(rowRoot ? RootCard : InnerCard, rowRoot);
             using var rec = new Recorder();
             Lift(Src(RowShowing("i5")));
             if (scrolledAway)
@@ -290,6 +327,114 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             Assert.AreEqual(DragResult.Dropped, rec.Ends.Single().Result);
             AssertListClean();
+        }
+
+        // ───── the row root as the source (§5.3) ─────
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void A_lifted_row_root_leaves_the_other_cells_in_place(bool button)
+        {
+            OpenGrid(button ? BtnCard : RootCard, rootSource: true);
+            var row = RowShowing("i5");
+            var e = Lift(row);
+            Move(SourceOf(row), e, Offset(Content, e.pressPosition, 30f, -100f));
+            var carried = Host(row).anchoredPosition;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+
+            Assert.IsNull(Content.Find(DragSession.PlaceholderName), "no placeholder among the window's rows");
+            Assert.AreEqual(_list.SlotCount, Content.childCount, "Content holds exactly the window's rows");
+            Assert.IsFalse(IgnoresLayout(Host(row)), "a lifted row root is no hidden row");
+            AssertWindowOnItems(skip: Host(row));
+            Assert.AreEqual(carried, Host(row).anchoredPosition, "the layout pass did not take it from the pointer");
+        }
+
+        [Test]
+        public void A_lifted_row_root_keeps_its_place_in_a_single_column()
+        {
+            OpenColumn();
+            var before = TopOf(Host(RowShowing("i1")));
+            var after = TopOf(Host(RowShowing("i3")));
+            var row = RowShowing("i2");
+            var e = Lift(row);
+            Move(SourceOf(row), e, Offset(Content, e.pressPosition, 0f, -60f));
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+
+            Assert.IsNull(Content.Find(DragSession.PlaceholderName), "no placeholder");
+            Assert.AreEqual(after, TopOf(Host(RowShowing("i3"))), 0.5f, "the row after it did not move up");
+            Assert.AreEqual(before, TopOf(Host(RowShowing("i1"))), 0.5f, "nor did the one before it move");
+        }
+
+        [Test]
+        public void A_lifted_row_root_is_not_reported_as_a_hidden_row_in_a_single_column()
+        {
+            using var warnings = new Warnings();
+            OpenColumn();
+            Lift(RowShowing("i2"));
+            ScrollTo(20f);
+            Tick();
+
+            Assert.IsFalse(warnings.Logged.Any(w => w.Contains("hidden")), string.Join("\n", warnings.Logged));
+        }
+
+        [Test]
+        public void A_lifted_row_root_is_not_reported_as_a_hidden_cell_in_a_grid()
+        {
+            using var warnings = new Warnings();
+            OpenGrid(RootCard, rootSource: true);
+            Lift(RowShowing("i5"));
+            ScrollTo(2 * Pitch);   // the window moves one row on: re-cut with the lifted cell in it
+            Tick();
+
+            Assert.IsFalse(warnings.Logged.Any(w => w.Contains("hidden")), string.Join("\n", warnings.Logged));
+        }
+
+        [Test]
+        public void A_lifted_row_root_is_not_the_scroll_anchor()
+        {
+            OpenColumn();
+            ScrollTo(100f);   // item 2 at the top: no longer stuck to the start
+            var row = RowShowing("i2");
+            var e = Lift(row);
+            Move(SourceOf(row), e, Offset(Content, e.pressPosition, 0f, -60f));   // it follows the pointer 60 down
+
+            ScrollTo(110f);
+
+            Assert.AreEqual(110f, Content.anchoredPosition.y, 0.01f, "the list stays where it was scrolled");
+        }
+
+        [Test]
+        public void A_keyed_push_in_OnDrop_leaves_a_row_root_where_the_layout_puts_it()
+        {
+            OpenGrid(RootCard, rootSource: true);
+            UseGeometricHits();
+            var moved = new List<string> { "i5" };
+            moved.AddRange(Items(400).Where(s => s != "i5"));
+            using var sub = UI.Drag.OnDrop.Subscribe(_ => _feed.OnNext(moved));
+            var row = RowShowing("i5");
+
+            DragOnto(row, _socket);
+
+            Assert.AreSame(row, RowShowing("i5"), "guard: the key kept the row on its item");
+            var at = Host(row).anchoredPosition;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            Assert.AreEqual(at, Host(row).anchoredPosition, "it already sits where the layout puts it (item 0's cell)");
+            AssertListClean();
+        }
+
+        [Test]
+        public void In_a_plain_keyed_list_a_push_in_OnDrop_leaves_the_row_root_where_the_layout_puts_it()
+        {
+            OpenList("<ScrollList id='sl' anchor='top-left' size='270x400' itemTemplate='Line'/>", LineRow, rootSource: true, 6);
+            UseGeometricHits();
+            using var sub = UI.Drag.OnDrop.Subscribe(_ => _feed.OnNext(new List<string> { "i4", "i0", "i1", "i2", "i3", "i5" }));
+            var row = RowShowing("i4");
+
+            DragOnto(row, _socket);
+
+            var at = Host(row).anchoredPosition;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            Assert.AreEqual(at, Host(row).anchoredPosition, "it already sits where the layout puts it (the first row)");
         }
     }
 }

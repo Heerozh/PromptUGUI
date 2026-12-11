@@ -211,6 +211,27 @@ namespace PromptUGUI.Controls
         private int _pinIndex = -1;
         private bool _pinOut;
         private bool _pinPrevIgnore;
+        // The pinned row is itself the drag source (spec §5.3): the window's group keeps its place but leaves its position
+        // to the drag, and the anchoring does not read it.
+        private RectTransform _held;
+
+        /// <summary>
+        /// Holds (or lets go of) the pinned row's root while a drag carries it: it is not taken out of the flow — a
+        /// placeholder would shift the window's cells and <c>ignoreLayout</c> means a hidden row here — the group just stops
+        /// moving it (spec 2026-12-12-virtual-list-drag §5.3). Only the pinned row can be held.
+        /// </summary>
+        internal bool HoldRow(RectTransform rowHost, bool hold)
+        {
+            var column = Windowed;
+            var grid = WindowedGrid;
+            if (column == null && grid == null) return false;
+            if (hold && (_pinRow == null || HostOf(_pinRow) != rowHost)) return false;
+            if (!hold && rowHost != _held) return false;
+            _held = hold ? rowHost : null;
+            if (column != null) column.Held = _held;
+            if (grid != null) grid.Held = _held;
+            return hold;
+        }
 
         /// <summary>
         /// Keeps the row whose layout host is <paramref name="rowHost"/> realized and bound to its item until
@@ -251,6 +272,7 @@ namespace PromptUGUI.Controls
             if (_pinRow == null) return;
             var row = _pinRow;
             var wasOut = _pinOut;
+            if (_held != null) HoldRow(_held, false);
             _pinRow = null;
             _pinIndex = -1;
             _pinOut = false;
@@ -1973,6 +1995,7 @@ namespace PromptUGUI.Controls
             {
                 var host = HostOf(_slots[j]);
                 if (host == null || !host.gameObject.activeSelf) continue;
+                if (host == _held) continue;   // where the pointer is, not its place (spec 2026-12-12 §5.3)
                 var top = TopOf(host);
                 if (top + host.rect.height > s && top < s + view)
                     return new Anchor { Kind = AnchorKind.Item, Index = _slotIndex[j], Delta = top - s };

@@ -1,3 +1,4 @@
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace PromptUGUI.Controls.Internal
@@ -16,6 +17,22 @@ namespace PromptUGUI.Controls.Internal
     {
         private float _leading;
         private float _trailing;
+        private RectTransform _held;
+
+        /// <summary>
+        /// A row root lifted by a drag (spec 2026-12-12-virtual-list-drag §5.3): it stays in the flow — the rows after it
+        /// keep their places, and its size is laid out as before — but the group does not move it; the drag does.
+        /// </summary>
+        internal RectTransform Held
+        {
+            get => _held;
+            set
+            {
+                if (_held == value) return;
+                _held = value;
+                SetDirty();
+            }
+        }
 
         internal float Leading
         {
@@ -53,17 +70,42 @@ namespace PromptUGUI.Controls.Internal
 #endif
         }
 
+        public override void SetLayoutHorizontal()
+        {
+            var held = HeldChild(out var at);
+            base.SetLayoutHorizontal();
+            if (held != null) held.anchoredPosition = at;
+        }
+
         public override void SetLayoutVertical()
         {
+            var held = HeldChild(out var at);
             base.SetLayoutVertical();
-            if (_leading == 0f) return;
-            for (var i = 0; i < rectChildren.Count; i++)
+            if (_leading != 0f)
             {
-                var child = rectChildren[i];
-                var p = child.anchoredPosition;
-                p.y -= _leading;
-                child.anchoredPosition = p;
+                for (var i = 0; i < rectChildren.Count; i++)
+                {
+                    var child = rectChildren[i];
+                    if (child == held) continue;
+                    var p = child.anchoredPosition;
+                    p.y -= _leading;
+                    child.anchoredPosition = p;
+                }
             }
+            if (held != null) held.anchoredPosition = at;
+        }
+
+        // The base class lays out every child of the flow, the held one included: its position is put back afterwards.
+        private RectTransform HeldChild(out Vector2 at)
+        {
+            var held = _held;
+            if (held != null && held.parent == transform)
+            {
+                at = held.anchoredPosition;
+                return held;
+            }
+            at = default;
+            return null;
         }
     }
 }

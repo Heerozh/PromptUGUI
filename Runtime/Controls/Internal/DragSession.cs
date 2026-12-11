@@ -99,9 +99,11 @@ namespace PromptUGUI.Controls.Internal
             private LiftLayer.Token _layer;
             private MotionHandle _park;
 
-            // The virtual list whose row the source sits in (or is), and that row — pinned for the session.
+            // The virtual list whose row the source sits in (or is), and that row — pinned for the session. _held: the source
+            // IS that row, and the list's group holds it in place of a placeholder (§5.3).
             private ScrollList _list;
             private RectTransform _row;
+            private bool _held;
 
             internal Carry(DragSource source, Camera cam)
             {
@@ -148,6 +150,15 @@ namespace PromptUGUI.Controls.Internal
             {
                 if (Out || Host == null) return;
                 Parent = Host.parent as RectTransform;
+                if (_list != null && ReferenceEquals(_row, Host))
+                {
+                    // A virtual list's row root (spec 2026-12-12-virtual-list-drag §5.3): no placeholder, no ignoreLayout —
+                    // both mean something else in a window. The list's group keeps its place and leaves its position to us.
+                    _held = _list.HoldRow(Host, true);
+                    _inFlowGroup = true;
+                    Out = true;
+                    return;
+                }
                 var group = Parent != null ? Parent.GetComponent<LayoutGroup>() : null;
                 var le = Host.GetComponent<LayoutElement>();
                 _inFlowGroup = group != null && (le == null || !le.ignoreLayout);
@@ -176,6 +187,11 @@ namespace PromptUGUI.Controls.Internal
                 Out = false;
                 StopPark();
                 var visual = Host != null ? Host.anchoredPosition : default;
+                if (_held)
+                {
+                    _held = false;
+                    _list?.HoldRow(Host, false);
+                }
                 FlowPlaceholder.Remove(_placeholder);
                 _placeholder = null;
                 if (_le != null) _le.ignoreLayout = _prevIgnore;
@@ -207,7 +223,20 @@ namespace PromptUGUI.Controls.Internal
             /// <summary>Back home at once, layer off.</summary>
             internal void SnapHome()
             {
-                if (Host != null) Host.anchoredPosition = Home;
+                if (Host != null)
+                {
+                    if (_inFlowGroup && Parent != null && Host.parent == Parent)
+                    {
+                        // Home is where the layout puts it NOW (spec 2026-12-12-virtual-list-drag §5.4): a push in OnDrop
+                        // may have moved its row since the structure was put back (a keyed list re-orders its rows).
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(Parent);
+                        Home = Host.anchoredPosition;
+                    }
+                    else
+                    {
+                        Host.anchoredPosition = Home;
+                    }
+                }
                 Lower();
             }
 
