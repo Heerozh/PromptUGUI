@@ -99,6 +99,10 @@ namespace PromptUGUI.Controls.Internal
             private LiftLayer.Token _layer;
             private MotionHandle _park;
 
+            // The virtual list whose row the source sits in (or is), and that row — pinned for the session.
+            private ScrollList _list;
+            private RectTransform _row;
+
             internal Carry(DragSource source, Camera cam)
             {
                 Source = source;
@@ -106,6 +110,38 @@ namespace PromptUGUI.Controls.Internal
                 Host = Ctrl.LayoutHost;
                 Cam = cam;
                 Parent = Host.parent as RectTransform;
+            }
+
+            /// <summary>
+            /// A source in a row of a list that recycles its rows keeps that row for the whole session — not handed to
+            /// another item, not parked (spec 2026-12-12-virtual-list-drag §5.1). The nearest list decides; one that does
+            /// not window recycles nothing and pins nothing.
+            /// </summary>
+            internal void Pin()
+            {
+                for (var t = (Transform)Host; t != null; t = t.parent)
+                {
+                    var parent = t.parent;
+                    if (parent == null) return;
+                    if (!parent.TryGetComponent<ScrollListContentMarker>(out var content)) continue;
+                    var row = t as RectTransform;
+                    if (content.Owner != null && row != null && content.Owner.PinRow(row))
+                    {
+                        _list = content.Owner;
+                        _row = row;
+                    }
+                    return;
+                }
+            }
+
+            /// <summary>The session is over: the row is the list's again (out of its window it is parked).</summary>
+            internal void Unpin()
+            {
+                var list = _list;
+                var row = _row;
+                _list = null;
+                _row = null;
+                if (list != null) list.UnpinRow(row);
             }
 
             internal void TakeOut()
@@ -275,6 +311,7 @@ namespace PromptUGUI.Controls.Internal
             SettleFlight.Complete(ctrl.LayoutHost);   // a flight still landing it ends here
 
             var carry = new Carry(src, e.pressEventCamera);
+            carry.Pin();
             carry.TakeOut();
             carry.Raise();
             carry.LiftAnchored = carry.Host.anchoredPosition;
@@ -726,7 +763,8 @@ namespace PromptUGUI.Controls.Internal
         {
             s_sourceClosing?.Dispose();
             s_sourceClosing = null;
-            var source = s_carry != null ? s_carry.Source : s_source;
+            var carry = s_carry;
+            var source = carry != null ? carry.Source : s_source;
             var info = s_info;
             if (source != null && source.Marker is { } marker) marker.Drop();
             Disarm(keepHover: false);
@@ -738,6 +776,9 @@ namespace PromptUGUI.Controls.Internal
             s_pointer = null;
             s_info = null;
             Runner.Ensure(listenForEscape: false);
+            // The row goes back to its list last (spec 2026-12-12-virtual-list-drag §5.2): its drop hooks fired where it
+            // was, and the lift is already off it (Settle / the cancel lowered it), so a row parked now carries nothing.
+            carry?.Unpin();
             if (info == null) return;
             info.Result = result;
             if (drop != null) drop.Result = result;

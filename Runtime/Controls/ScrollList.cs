@@ -195,7 +195,97 @@ namespace PromptUGUI.Controls
                 var rt = row is Control c ? c.LayoutHost : row?.RectTransform;
                 if (rt == host) return Windowing && i < _slotIndex.Count ? _slotIndex[i] : i;
             }
+            // The dragged row while its item is out of the window (spec 2026-12-12-virtual-list-drag §5.1).
+            if (_pinOut && _pinRow != null && HostOf(_pinRow) == host) return _pinIndex;
             return -1;
+        }
+
+        // ───── the dragged row stays (spec 2026-12-12-virtual-list-drag §5.1) ─────
+
+        // The row a drag source was lifted from — one session at a time, so one row: never handed to another item, parked
+        // or bound again while pinned. _pinOut: its item left the window — the row stays in Content, active, out of the
+        // layout (ignoreLayout, the value it had kept in _pinPrevIgnore), after every window row (the sibling pinning in
+        // Reconcile pushes whatever is not a window row to the end), and out of _slots — the window, the measuring, the
+        // anchoring and the hidden-row warnings never see it.
+        private IControl _pinRow;
+        private int _pinIndex = -1;
+        private bool _pinOut;
+        private bool _pinPrevIgnore;
+
+        /// <summary>
+        /// Keeps the row whose layout host is <paramref name="rowHost"/> realized and bound to its item until
+        /// <see cref="UnpinRow"/> — a drag was lifted from it. Only a list that windows recycles its rows: false for any
+        /// other, and for a host that is not one of the window's rows.
+        /// </summary>
+        internal bool PinRow(RectTransform rowHost)
+        {
+            if (!Windowing || rowHost == null) return false;
+            for (var j = 0; j < _slots.Count; j++)
+            {
+                if (HostOf(_slots[j]) != rowHost) continue;
+                DropPin();
+                _pinRow = _slots[j];
+                _pinIndex = _slotIndex[j];
+                _pinOut = false;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The drag is over: the pinned row is the list's again — out of the window it is parked, like any row that left it.</summary>
+        internal void UnpinRow(RectTransform rowHost)
+        {
+            if (_pinRow != null && HostOf(_pinRow) == rowHost) DropPin();
+        }
+
+        /// <summary>Whether <paramref name="t"/> is, or is inside, the pinned row while that row is out of the window.</summary>
+        internal bool IsPinnedOut(Transform t)
+        {
+            if (!_pinOut || _pinRow == null || t == null) return false;
+            var host = HostOf(_pinRow);
+            return host != null && t.IsChildOf(host);
+        }
+
+        private void DropPin()
+        {
+            if (_pinRow == null) return;
+            var row = _pinRow;
+            var wasOut = _pinOut;
+            _pinRow = null;
+            _pinIndex = -1;
+            _pinOut = false;
+            if (!wasOut) return;
+            var host = HostOf(row);
+            if (host == null) return;   // destroyed from outside
+            var element = host.GetComponent<LayoutElement>();
+            if (element != null) element.ignoreLayout = _pinPrevIgnore;
+            Park(row);
+        }
+
+        /// <summary>The pinned row's item left the window: the row stays, out of the layout.</summary>
+        private void PinOut(IControl row)
+        {
+            if (_pinOut) return;
+            var host = HostOf(row);
+            _pinOut = true;
+            // No LayoutElement → one with all -1: the group then reads the row's own layout properties, so nothing about
+            // its sizing changes (the drag's TakeOut does the same).
+            var element = host.GetComponent<LayoutElement>();
+            if (element == null) element = host.gameObject.AddComponent<LayoutElement>();
+            _pinPrevIgnore = element.ignoreLayout;
+            element.ignoreLayout = true;
+        }
+
+        /// <summary>The pinned row's item is back in the window: the row is its row again — still bound to it.</summary>
+        private void PinIn(IControl row)
+        {
+            if (!_pinOut) return;
+            _pinOut = false;
+            var host = HostOf(row);
+            var element = host != null ? host.GetComponent<LayoutElement>() : null;
+            if (element != null) element.ignoreLayout = _pinPrevIgnore;
+            // A table moves only the window's rows sideways (spec 2026-12-09 §5.6): catch up with the offset and the columns.
+            _table?.SyncRow(row);
         }
 
         /// <summary>
@@ -1509,6 +1599,7 @@ namespace PromptUGUI.Controls
             // gestures do not overlap: the session ends first, back at its origin (spec §5.7).
             _reorder?.Cancel();
             DragSession.BeforeStructureChange(_content);
+            DropPin();
             // A virtual grid's pass may change its geometry (columns / cellSize / spacing per variant — a turn of the
             // screen): pin what the user looks at NOW, before anything is laid out on the new grid — the canvas may lay
             // the cells out at their new places before the list's next sync, and an anchor taken from there would
@@ -1817,6 +1908,10 @@ namespace PromptUGUI.Controls
 
         private void VirtualPush(int count, bool sameBinding)
         {
+            // Before anything moves (spec 2026-12-12-virtual-list-drag §5.5): a drag carrying something from here ends, and
+            // the row it pinned is the list's again — the rows are about to follow their items or be bound again.
+            DragSession.BeforeStructureChange(_content);
+            DropPin();
             SyncViewportLink();   // windowing from the first push on
             Anchor anchor;
             if (!_bound || _slotsTemplate != _itemTemplate)
@@ -1950,6 +2045,12 @@ namespace PromptUGUI.Controls
             var column = Windowed;
             var grid = WindowedGrid;
             if ((column == null && grid == null) || _inSync) return;
+            if (bindAll && _pinRow != null)
+            {
+                // Every row is about to be bound again (spec 2026-12-12-virtual-list-drag §5.5).
+                DragSession.BeforeStructureChange(_content);
+                DropPin();
+            }
             var isPush = bindAll;
             var remeasure = _remeasure;
             _remeasure = false;
@@ -2201,8 +2302,11 @@ namespace PromptUGUI.Controls
             for (var k = 0; k < _slots.Count; k++)
             {
                 var index = _slotIndex[k];
-                if (index >= first && index <= last && !_keep.ContainsKey(index)) _keep[index] = _slots[k];
-                else _leaving.Add(_slots[k]);
+                var row = _slots[k];
+                if (index >= first && index <= last && !_keep.ContainsKey(index)) _keep[index] = row;
+                // The dragged row is neither handed over nor parked: it waits out of the window (spec 2026-12-12 §5.1).
+                else if (ReferenceEquals(row, _pinRow) && HostOf(row) != null) PinOut(row);
+                else _leaving.Add(row);
             }
             _nextSlots.Clear();
             _nextIndex.Clear();
@@ -2211,6 +2315,12 @@ namespace PromptUGUI.Controls
             {
                 if (_keep.TryGetValue(index, out var row))
                 {
+                    if (bindAll) _toBind.Add(_nextSlots.Count);
+                }
+                else if (_pinOut && index == _pinIndex)
+                {
+                    row = _pinRow;
+                    PinIn(row);
                     if (bindAll) _toBind.Add(_nextSlots.Count);
                 }
                 else
@@ -2395,6 +2505,7 @@ namespace PromptUGUI.Controls
             // Screen.ReSolve 靠 `control.GameObject == null` 跳过它们的 ElementNode。
             _reorder?.Cancel();
             DragSession.BeforeStructureChange(_content);
+            DropPin();
             _bound = true;
             foreach (var s in _slots)
             {
@@ -2410,6 +2521,7 @@ namespace PromptUGUI.Controls
             _disposed = true;
             _reorder?.Cancel();
             DragSession.BeforeStructureChange(_content);
+            DropPin();   // a pinned row out of the window goes to the pool, disposed below with the others
             // The whole list goes away: no need to move the rows out of Content first.
             foreach (var s in _slots)
             {

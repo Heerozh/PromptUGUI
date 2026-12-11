@@ -113,8 +113,9 @@ Idle —— 之后虚拟列表停放 / 重绑一行之前：收尾这一行子�
 
 ### 5.2 会话里的钉子
 
-- `Carry` 持有（列表, 行宿主）；`Pin()` 在 `Begin` 里、`TakeOut` 之前；`Unpin()` 在 `Finish` 里、撤武装之后、清空会话状态之前 ——
-  `drop` 挂钩在行还在原处时发，之后才可能被停放；会话的降层（`Settle` / `CancelDrag`）都在 `Finish` 之前，所以停放时身上已经没有抬层（VP11）。
+- `Carry` 持有（列表, 行宿主）；`Pin()` 在 `Begin` 里、`TakeOut` 之前；`Unpin()` 在 `Finish` 里、清空会话状态之后、发 `OnEnd` 之前 ——
+  `drop` 挂钩在行还在原处时发，之后才可能被停放；停放经过的 `OnReleased` 看到的已是空闲会话；会话的降层（`Settle` / `CancelDrag`）都在
+  `Finish` 之前，所以停放时身上已经没有抬层（VP11）。
 - 等确认：`Park` 再次 `TakeOut`（行根再次托住）；钉子持有到 `EndPending` / `Resolve` 里的 `Finish`（VP14）。
 - `OnEnd` 在解钉之后发：宿主在 `OnEnd` 里补推（§5.8 的写法）看到的是普通列表。
 
