@@ -68,7 +68,7 @@ namespace PromptUGUI.Tests.EditMode.Lint
             Assert.AreEqual(0, Count(DragDropRules.HandleCode, "<Frame dragHandle='nope'/>"));
         }
 
-        // ───── PUI-DRAG-REORDER / -VIRTUAL / -CAROUSEL-CARD ─────
+        // ───── PUI-DRAG-REORDER / -CAROUSEL-CARD ─────
 
         private const string CardRow =
             "<Template name='Row'><Frame height='40'><Frame id='card' anchor='stretch' drag='unit'/></Frame></Template>";
@@ -84,9 +84,15 @@ namespace PromptUGUI.Tests.EditMode.Lint
         }
 
         [Test]
-        public void A_source_in_a_virtual_list_row_is_reported()
+        public void A_source_in_a_virtual_list_row_is_fine()
         {
-            Assert.AreEqual(1, Count(DragDropRules.VirtualCode, "<ScrollList itemTemplate='Row' virtualize='true'/>", CardRow));
+            // Inside the row, and the row itself: the row a drag is lifted from stays for the session
+            // (spec 2026-12-12-virtual-list-drag §6) — nothing about drag and drop is reported for it.
+            Assert.IsEmpty(IRWalker.Walk(Doc("<ScrollList itemTemplate='Row' virtualize='true'/>", CardRow))
+                .Where(i => i.Code.StartsWith("PUI-DRAG") || i.Code.StartsWith("PUI-DROP")));
+            Assert.IsEmpty(IRWalker.Walk(Doc("<ScrollList itemTemplate='Cell' virtualize='true' columns='4' cellSize='60x40'/>",
+                    "<Template name='Cell'><Frame drag='unit'/></Template>"))
+                .Where(i => i.Code.StartsWith("PUI-DRAG") || i.Code.StartsWith("PUI-DROP")));
         }
 
         [Test]

@@ -803,6 +803,22 @@ async Awaitable Confirm(DropEvent e)
   a touch the system cancels (a call, the notification shade, a system gesture — never taken for a release) cancel too —
   no `OnDrop`, `OnEnd(Cancelled)`. The same signals end a press that has not lifted yet (a hold counting down): nothing
   is lifted and no `OnLift` / `OnEnd` comes at all. A deferred drop's wait ends when the source's Screen starts closing.
+- **From a virtual list:** the row a drag was lifted from stays bound to its item until the drag is over, however far
+  the list scrolls. `e.Data` and `e.SourceIndex` (the item's index) are taken at the lift — read the item from the event;
+  `e.Source` is that row only until the drop settles. Write `DragData` in every bind (a recycled row keeps the previous
+  item's otherwise). A push to the list cancels a drag from it, so a list that refreshes on its own holds its pushes
+  during a drag — the push you make in `OnDrop` is not held (`IsDragging` is already false there):
+
+```csharp
+var dirty = false;
+void Refresh()
+{
+    if (UI.Drag.IsDragging) { dirty = true; return; }   // a push now would cancel the drag
+    items.OnNext(Query());
+}
+UI.Drag.OnEnd.Subscribe(_ => { if (dirty) { dirty = false; Refresh(); } }).AddTo(screen);
+```
+
 - **Lock a source** with `Interactable = false` (a drag declared in the XML is replayed on every ReSolve; don't switch
   `DragKind` off from code to lock it). `UI.Drag.SortingOrder` (4000) is the layer a lifted thing draws in.
 
@@ -1666,7 +1682,8 @@ DATA PUSH      Dropdown.BindOptions(Observable<IEnumerable<string>>)
                                        re-pushes + ScrollToStart; ListSort{Cell, Direction}; .TableColumns = the <Column>s
 DRAG & DROP    UI.Drag.OnDrop          Observable<DropEvent> — any accepted drop (after target.OnDrop); structure is back:
                                        push inside; e.Source/Target, Data/TargetData (DragData), SourceIndex/TargetIndex
-               control.DragData        what it stands for (source item / target slot); set in the bind
+               control.DragData        what it stands for (source item / target slot); set in EVERY bind (rows are recycled);
+                                       e.Data / e.SourceIndex are taken at the lift (a virtual list keeps the dragged row)
                control.CanDrop         Func<DragInfo,bool> — target acceptance, asked once per lift (refused = drop-deny)
                e.Land(c) / e.Fly(c, from: t)   what flies in (default: the target's one same-kind source) / extra flight (swap)
                e.Reject()              goes home; e.Defer() + later e.Accept(() => push) / e.Reject() = wait for a server
