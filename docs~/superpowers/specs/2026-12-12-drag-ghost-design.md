@@ -1,6 +1,6 @@
 # 跟手图 `dragGhost` —— 原物不动，一张图跟手
 
-> 状态：**决策已对齐**（2026-12-12：§11 的 GH-D1…D12 全部按推荐）。分支 `feat/drag-ghost`，plan 见
+> 状态：**已实施**（2026-12-12，实施记录见 §12）。**决策已对齐**（2026-12-12：§11 的 GH-D1…D12 全部按推荐）。分支 `feat/drag-ghost`，plan 见
 > `docs~/superpowers/plans/2026-12-12-drag-ghost.md`。
 > 需求来源：一个物品库（虚拟网格）里的卡片拖到列表外的落点上 —— 库里的东西拖出去之后**原物要留在原处**，跟手的只是
 > 一张图（一般就是卡上的图标）。PC 宽屏（鼠标）为主，手机竖屏（触屏）同一份 XML。
@@ -238,3 +238,26 @@ PlayMode（`Tests/PlayMode/Controls/DragGhostPlayTests.cs`）：出现过渡从�
 | GH-D10 | 节点不可用：告警一次，这次拖本体 | 与 `dragHandle` 的退路一致；拖动照样能完成 | 拖一个看不见的东西 |
 | GH-D11 | lint `PUI-DRAG-GHOST-ID`（不在源里 / 不是图片）；`dragGhostSize` 归 `PUI-DRAG-VALUE` | 需求 6；照 `PUI-DRAG-HANDLE-ID` 的做法 | — |
 | GH-D12 | 不抄子节点、`*Modulate`、祖先透明度与裁切、动画 | 「拿起那一刻的一张图」；按下变暗不该进图 | 把祖先效果算进来 |
+
+## 12. 实施记录（2026-12-12）
+
+与上文的出入：
+
+1. **`dragGhostSize` 多了 `auto`**：Variant 要能退回默认大小（`dragGhostSize.portrait="48x48"` 之外的变体写 `auto`）。§4、§7 已同步。
+2. **找节点在 `Begin` 开头**（决定走哪条路：拿本体还是建图），**建图在 `EndPress` 之后**（§5.1 原样）。节点不在任何画布下
+   归进「没在显示」那条退路 —— 活着的控件不会这样，只是让建图不可能失败。
+3. **命中点的射线**：命中点不是指针位置时（触屏），用一份探针 `PointerEventData`（同一个 EventSystem，抄 `pointerId` /
+   `displayIndex`）问同一个 `RaycastAll`；鼠标与没有图的拖动仍用指针自己的事件，行为不变。
+4. **`SettleFlight.OutOfSight` 改 internal**：落点控件在 `<ScrollList>` 视口外（或是被钉在窗口外的行）时，图改飞目标。
+5. **测试缝**：`DragGhost.MotionForTests` 报的是图在动作结束时的矩形（中心 + 大小），所以「飞进目标不放大」「飞进落点控件
+   放大到它的大小」能在 EditMode（动画瞬间完成）里断言；`DragGhost.DpiForTests` 顶替 `Screen.dpi`；`DragSession.Ghost`
+   给测试看当前的图。
+6. 拿起时不复制 `CanvasRenderer` 颜色，所以按下的 `<Btn>` 给里面图标乘的暗色（`*Modulate`）不会进图 —— 测试直接验了这一条。
+
+验证：
+
+- EditMode 6328 / 6328（新增 46：lint 9、属性 4、图 12、会话 8、松手与等确认 12、虚拟列表 1）。
+- EditorOnly 509 / 510：失败的是一条按 Windows 盘符写的路径夹具，Linux 上必然失败，与本改动无关。
+- PlayMode 377 / 379（新增 4：出现过渡、触屏真实射线、飞入、淡出）：失败的两条 `I18nFontSwapTests` 在 main 上同样失败，
+  与本改动无关。
+- 只跑了测试，还没有在真实界面里试拖。
