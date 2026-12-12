@@ -232,6 +232,27 @@ namespace PromptUGUI.Controls.Internal
             base.OnDestroy();
         }
 
+        /// <summary>
+        /// The fx look of <paramref name="other"/>, for the picture a drag carries in its place (spec 2026-12-12-drag-ghost
+        /// §5.2). Its material is its own, from the cache — nothing of <paramref name="other"/>'s reference count is shared. The
+        /// disabled grey is a state of the control, not part of the look, and stays behind.
+        /// </summary>
+        internal void CopyLookFrom(FxImage other)
+        {
+            if (other == null) return;
+            _blur = other._blur;
+            _glow = other._glow;
+            _glowColor = other._glowColor;
+            _glowColorExplicit = other._glowColorExplicit;
+            _intensity = other._intensity;
+            _tintLinear = other._tintLinear;
+            _grayscale = other._grayscale;
+            _drawNothingWhenEmpty = other._drawNothingWhenEmpty;
+            MarkDirty();
+            SetVerticesDirty();
+            FlushParams();
+        }
+
         private bool _drawNothingWhenEmpty;
 
         /// <summary>
