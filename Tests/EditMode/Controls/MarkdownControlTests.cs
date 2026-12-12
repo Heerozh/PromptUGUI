@@ -6,6 +6,7 @@ using PromptUGUI.Controls;
 using PromptUGUI.IR;
 using R3;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace PromptUGUI.Tests.EditMode.Controls
@@ -336,14 +337,105 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.AreEqual("https://u.test", got);
         }
 
-        [Test]
-        public void Rendered_text_is_hit_everywhere_so_a_drag_on_it_scrolls()
+        // What a press at a screen point lands on: the last graphic in draw order (depth-first) that takes the
+        // pointer there — what GraphicRaycaster picks, without a rendered frame.
+        private static GameObject TopHitAt(Markdown md, Vector2 at)
         {
-            // The viewport has no Graphic: a drag reaches the ScrollRect only through a hit on the text.
-            var tmp = RenderParagraph(Open(), "<link=\"u\">docs</link> and more");
+            Canvas.ForceUpdateCanvases();
+            var root = md.RectTransform.GetComponentInParent<Canvas>().rootCanvas.transform;
+            GameObject top = null;
+            foreach (var g in root.GetComponentsInChildren<Graphic>())
+                if (g.raycastTarget && g.isActiveAndEnabled
+                    && RectTransformUtility.RectangleContainsScreenPoint(g.rectTransform, at, null, g.raycastPadding)
+                    && g.Raycast(at, null))
+                    top = g.gameObject;
+            return top;
+        }
 
-            Assert.IsTrue(tmp.raycastTarget);
-            Assert.IsTrue(tmp.Raycast(LinkPointer.OffLinks(tmp), null), "not just the links (TL-D8)");
+        // What a press there starts a drag on: the drag handler up from the hit.
+        private static GameObject DragTargetAt(Markdown md, Vector2 at)
+        {
+            var top = TopHitAt(md, at);
+            return top == null ? null : ExecuteEvents.GetEventHandler<IDragHandler>(top);
+        }
+
+        [Test]
+        public void A_drag_on_rendered_text_off_its_links_scrolls()
+        {
+            var md = Open();
+            var tmp = RenderParagraph(md, "<link=\"u\">docs</link> and more");
+
+            Assert.AreSame(md.GameObject, DragTargetAt(md, LinkPointer.OffLinks(tmp)));
+            Assert.AreSame(md.GameObject, DragTargetAt(md, LinkPointer.OverLink(tmp)), "a link passes the drag on");
+        }
+
+        [Test]
+        public void A_drag_that_starts_between_two_blocks_scrolls()
+        {
+            var md = Open();
+            var fake = (FakeMarkdownRenderer)UI.Markdown.Renderer;
+            var root = FakeMarkdownRenderer.Vs();
+            root.Attributes["spacing"] = "40";
+            root.Children.Add(FakeMarkdownRenderer.Text("a", "first"));
+            root.Children.Add(FakeMarkdownRenderer.Text("b", "second"));
+            fake.Result = new MarkdownRenderResult { Root = root, Images = new List<ImageRequest>() };
+            md.Text = "x";
+
+            var texts = md.GameObject.GetComponentsInChildren<TMPro.TMP_Text>();
+            var first = texts[0].rectTransform;
+            var second = texts[1].rectTransform;
+            var gapTop = first.TransformPoint(new Vector3(first.rect.center.x, first.rect.yMin));
+            var gapBottom = second.TransformPoint(new Vector3(second.rect.center.x, second.rect.yMax));
+            Assume.That(gapTop.y - gapBottom.y, Is.GreaterThan(10f), "the blocks are apart");
+            var at = RectTransformUtility.WorldToScreenPoint(null, (gapTop + gapBottom) * 0.5f);
+
+            Assert.AreSame(md.GameObject, DragTargetAt(md, at), "the gap between blocks belongs to the scroll view");
+        }
+
+        [Test]
+        public void A_drag_that_starts_under_a_list_bullet_scrolls()
+        {
+            // A list row: a one-line bullet beside a taller body — the room under the bullet has nothing drawn on it.
+            var md = Open();
+            var fake = (FakeMarkdownRenderer)UI.Markdown.Renderer;
+            var root = FakeMarkdownRenderer.Vs();
+            var row = new ElementNode("HStack");
+            row.Attributes["width"] = "stretch";
+            row.Attributes["spacing"] = "6";
+            row.Attributes["childAlign"] = "upper-left";
+            var bullet = FakeMarkdownRenderer.Text("bullet", "•");
+            bullet.Attributes["width"] = "24";
+            row.Children.Add(bullet);
+            var body = FakeMarkdownRenderer.Text("body", "line one\nline two\nline three");
+            body.Attributes["width"] = "stretch";
+            row.Children.Add(body);
+            root.Children.Add(row);
+            fake.Result = new MarkdownRenderResult { Root = root, Images = new List<ImageRequest>() };
+            md.Text = "x";
+
+            var texts = md.GameObject.GetComponentsInChildren<TMPro.TMP_Text>();
+            var bulletRt = texts[0].rectTransform;
+            var bodyRt = texts[1].rectTransform;
+            Assume.That(bodyRt.rect.height, Is.GreaterThan(bulletRt.rect.height * 2f), "the body is taller");
+            var bodyBottom = bodyRt.TransformPoint(new Vector3(0f, bodyRt.rect.yMin + 4f));
+            var bulletCenter = bulletRt.TransformPoint(bulletRt.rect.center);
+            var at = RectTransformUtility.WorldToScreenPoint(null, new Vector3(bulletCenter.x, bodyBottom.y));
+
+            Assert.AreSame(md.GameObject, DragTargetAt(md, at), "the room under a bullet belongs to the scroll view");
+        }
+
+        [Test]
+        public void The_wheel_over_a_gap_scrolls_too()
+        {
+            var md = Open();
+            RenderParagraph(md, "only");
+            // Below the one short paragraph: inside the viewport, over nothing the document drew.
+            var viewport = (RectTransform)md.GameObject.transform.Find("Viewport");
+            var at = RectTransformUtility.WorldToScreenPoint(null,
+                viewport.TransformPoint(new Vector3(viewport.rect.center.x, viewport.rect.yMin + 2f)));
+
+            var top = TopHitAt(md, at);
+            Assert.AreSame(md.GameObject, top == null ? null : ExecuteEvents.GetEventHandler<IScrollHandler>(top));
         }
     }
 

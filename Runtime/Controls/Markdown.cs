@@ -32,6 +32,10 @@ namespace PromptUGUI.Controls
         {
             _viewport = ProceduralBuilders.AddChild(RectTransform, "Viewport");
             _viewport.gameObject.AddComponent<RectMask2D>();
+            // The whole viewport takes the pointer: a press or a wheel turn in the room between blocks — under a list
+            // bullet, beside a quote bar, over a rule or an image — would otherwise find nothing of the document and
+            // never reach the ScrollRect. Draws nothing.
+            _viewport.gameObject.AddComponent<HitCatcher>();
             _scroll = GameObject.AddComponent<ScrollRect>();
             _scroll.horizontal = false;
             _scroll.vertical = true;
@@ -167,16 +171,13 @@ namespace PromptUGUI.Controls
 
         internal void RaiseLinkClickedForTests(string url) => _linkClicked.OnNext(url);
 
-        // Markdown links are Text links (spec 2026-09-30-text-link-click TL-D8). Every paragraph
-        // catches the pointer, not just its links: the viewport has no Graphic of its own, so a drag
-        // reaches the ScrollRect only through a hit on the text.
+        // Markdown links are Text links (spec 2026-09-30-text-link-click TL-D8). Only the links catch the
+        // pointer; every other point of the text falls through to the viewport's catcher, which hands
+        // drags and the wheel to the ScrollRect.
         private void WireLinks(IControl node)
         {
             if (node is Text text)
-            {
-                text.RaycastTarget = true;
                 text.OnLinkClicked.Subscribe(_linkClicked.OnNext).AddTo(text);
-            }
             if (node is Control c)
                 foreach (var child in c.Children) WireLinks(child);
         }

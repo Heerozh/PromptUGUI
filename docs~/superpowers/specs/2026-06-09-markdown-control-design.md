@@ -289,7 +289,8 @@ renderer（门控 asmdef）只产 IR + 图请求；控件（Runtime）负责实�
 
 ```
 Markdown (root RectTransform + ScrollRect[vertical only])
-└── Viewport (RectTransform + RectMask2D, anchor stretch)        ← ChildHostTransform；裁掉出框内容
+└── Viewport (RectTransform + RectMask2D + HitCatcher,           ← ChildHostTransform；裁掉出框内容；
+              anchor stretch)                                       整个视口接住按下 / 滚轮，交给 ScrollRect
     └── Root  (VStack, anchor top-stretch, pivot 顶,             ← renderer 产出；= ScrollRect.content
               VerticalLayoutGroup + ContentSizeFitter[vertical])    高度跟内容、宽度跟视口
         ├── block 0  (Text / RawImage / Grid / 嵌套 VStack …)
@@ -297,7 +298,7 @@ Markdown (root RectTransform + ScrollRect[vertical only])
         └── …
 ```
 
-- `OnAttached`：建 `Viewport`(RectMask2D，stretch 填满 root) + `ScrollRect`(`horizontal=false`、`vertical=true`、`viewport=Viewport`)；`ChildHostTransform` 指向 `Viewport`。
+- `OnAttached`：建 `Viewport`(RectMask2D，stretch 填满 root) + `ScrollRect`(`horizontal=false`、`vertical=true`、`viewport=Viewport`)；`ChildHostTransform` 指向 `Viewport`。Viewport 上挂一个不绘制的 `HitCatcher`：块间距、项目符号下方、分隔线、图片这些不是文字的地方也要能起拖、能滚轮（正文只在链接上命中，见 text-link-click TL-D8）。
 - 每次重渲：把新 `Root` 实例化进 `Viewport`、设 `ScrollRect.content = Root.RectTransform`、滚动位置归顶（§9.1）。
 - 自建 ScrollRect（同 Carousel 自建 Viewport/Strip），不复用 `<ScrollList>` 控件——结构同款但 ScrollList 走 itemTemplate+BindItems 的列表语义，这里是单棵渲染树。
 
