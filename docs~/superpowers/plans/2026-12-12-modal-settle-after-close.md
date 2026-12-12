@@ -71,11 +71,11 @@
 **Files:** `Runtime/Application/UI.Modal.cs`、`Runtime/Application/UI.Router.Reconcile.cs`；新
 `Tests/EditMode/Modals/ModalRestackTests.cs`。
 
-- [ ] Red：`home` 上的对话框被导航到 routed Modal `settings` 取消、续体重开一个 → 它高于 settings、Esc 先到它；同样的路径里它开着的弹层在
+- [x] Red：`home` 上的对话框被导航到 routed Modal `settings` 取消、续体重开一个 → 它高于 settings、Esc 先到它；同样的路径里它开着的弹层在
   上移时被关；`Router.Reset()` 之后新开的高于留下的（一个、两个 routed Modal 各一例）；栈中间被 ct 取消后新开的高于栈顶。
-- [ ] Green：`Restack()`；`TakeOff` 里调用；Router 在 `_chain.Add` 之后、`Reset` 清链之后调用（`RemoveRange` 之后紧跟 `CloseAll`、
+- [x] Green：`Restack()`；`TakeOff` 里调用；Router 在 `_chain.Add` 之后、`Reset` 清链之后调用（`RemoveRange` 之后紧跟 `CloseAll`、
   拆除之后紧跟对话框拆除、`SelfPop` 只摘 Prompt：都不会留下要挪的对话框）。
-- [ ] 回归（`RouterLayeringTests`、`EscapeChainTests` 等）；提交。
+- [x] 回归（`RouterLayeringTests`、`EscapeChainTests` 等）；提交。
 
 ## Task 5：`Screen.CompleteClosed`
 

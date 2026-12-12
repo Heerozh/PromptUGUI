@@ -52,6 +52,9 @@ namespace PromptUGUI.Application
                 var held = AbandonPump();
                 for (int i = _chain.Count - 1; i >= 0; i--) Deactivate(_chain[i]);
                 _chain.Clear();
+                // The ad-hoc dialogs stay: they move down to where no routed Modal is under them any more
+                // (spec 2026-12-12-modal-settle-after-close §6).
+                UI.Modal.Restack();
                 Changed?.Invoke();
                 SettleAbandoned(held, cancel: false);
                 return AwaitableHelpers.Completed();
@@ -378,6 +381,10 @@ namespace PromptUGUI.Application
                         return RouteOutcome.Superseded;
                     }
                     _chain.Add(active);
+                    // A dialog the closed ones' cancelled code opened is still up: it moves above the routed Modal that just
+                    // joined (spec 2026-12-12-modal-settle-after-close §6). The chain's other changes leave none to move —
+                    // RemoveRange is followed by CloseAll, a teardown by the dialogs' teardown, SelfPop takes only Prompts.
+                    if (active.Def.Kind == RouteKind.Modal) UI.Modal.Restack();
                     if (active.Def.Kind == RouteKind.Prompt) StartPrompt(active, query);
                 }
 

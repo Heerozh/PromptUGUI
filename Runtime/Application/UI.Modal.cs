@@ -183,8 +183,8 @@ namespace PromptUGUI.Application
                             _stack.Add(slot);
 
                             // Above every routed Modal too (router spec §12): those take the band's
-                            // first values. Reconcile closes this stack before it changes the chain,
-                            // so the count holds for as long as these dialogs are up.
+                            // first values. Restack keeps every dialog there when the stack or the
+                            // routed Modals change (spec 2026-12-12-modal-settle-after-close §6).
                             var canvas = screen.RootGameObject.GetComponent<Canvas>();
                             canvas.overrideSorting = true;
                             canvas.sortingOrder = SortingOrderBase + Router.RoutedModalCount + _stack.Count - 1;
@@ -302,6 +302,33 @@ namespace PromptUGUI.Application
                 if (closeScreen) CloseModalScreen(slot.Key);   // 销毁 Screen GameObject(有退场动画则成幽灵)
                 AfterSlotGone(slot, index, wasTop);
                 RefreshTopListener();
+                Restack();
+            }
+
+            /// <summary>
+            /// Puts every dialog on the value its place gives it: above the routed Modals, one apart (spec
+            /// 2026-12-12-modal-settle-after-close §6). A value is right only when it is computed: a layer leaving the
+            /// middle, a routed Modal joining or leaving the chain under dialogs that stay, left them level or upside down.
+            /// The router calls it when its chain changes.
+            /// </summary>
+            internal static void Restack()
+            {
+                var bottom = SortingOrderBase + Router.RoutedModalCount;
+                for (int i = 0; i < _stack.Count; i++)
+                {
+                    var root = _stack[i].Screen.RootGameObject;
+                    if (root == null) continue;
+                    var canvas = root.GetComponent<Canvas>();
+                    var order = bottom + i;
+                    if (canvas.sortingOrder == order) continue;
+                    var up = order > canvas.sortingOrder;
+                    canvas.sortingOrder = order;
+                    // A popup open in it was placed against the old value: moved up, its catcher would sit level with
+                    // the dialog. Moving down leaves it above.
+                    if (up)
+                        Controls.Internal.PopupChain.DismissUnder(root.transform,
+                            Controls.Internal.PopupCloseReason.Covered);
+                }
             }
 
             /// <summary>
