@@ -1,8 +1,10 @@
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
+using R3;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
@@ -474,6 +476,292 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             Lift(card);
             LogAssert.NoUnexpectedReceived();
+        }
+    }
+
+    /// <summary>
+    /// How a picture ends (spec 2026-12-12-drag-ghost §5.4, §5.5): taken, it flies into what shows the drop — or into the target,
+    /// never grown past its size — and is gone; anything else fades it where it is. The source never moves. EditMode lands every
+    /// motion at once; <see cref="DragGhost.MotionForTests"/> says which one, and the rect the picture ends at.
+    /// </summary>
+    public class DragGhostReleaseTests : DragDropTestBase
+    {
+        private Texture2D _tex;
+        private Sprite _sprite;
+        private readonly List<(string Kind, Rect At)> _motions = new();
+        private readonly List<RectTransform> _flown = new();
+
+        [SetUp]
+        public override void SetUp()
+        {
+            base.SetUp();
+            _tex = new Texture2D(8, 8);
+            _sprite = Sprite.Create(_tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f));
+            UI.SpriteResolver = _ => _sprite;
+            _motions.Clear();
+            _flown.Clear();
+            DragGhost.MotionForTests = (kind, at) => _motions.Add((kind, at));
+            SettleFlight.FlownForTests = rt => _flown.Add(rt);
+        }
+
+        [TearDown]
+        public override void TearDown()
+        {
+            DragGhost.DestroyAll();
+            DragGhost.MotionForTests = null;
+            base.TearDown();
+            Object.DestroyImmediate(_sprite);
+            Object.DestroyImmediate(_tex);
+        }
+
+        // A card whose 40x40 icon is the picture; a slot holding the card that shows what is equipped (80x80); a bin with
+        // nothing of the kind inside; a slot that refuses.
+        private const string Board =
+            "<Frame id='card' anchor='top-left' size='100x100' margin='20,_,_,20' drag='item' dragGhost='icon'>" +
+            "  <Image id='icon' anchor='top-left' size='40x40' margin='10,_,_,10'/>" +
+            "</Frame>" +
+            "<Frame id='slot' anchor='top-left' size='100x100' margin='20,_,_,200' drop='item'>" +
+            "  <Frame id='equipped' anchor='stretch' margin='10' drag='item'/>" +
+            "</Frame>" +
+            "<Frame id='bin' anchor='top-left' size='200x200' margin='20,_,_,400' drop='item'/>" +
+            "<Frame id='shut' anchor='top-left' size='100x100' margin='300,_,_,20' drop='item'/>" +
+            "<Frame id='other' anchor='top-left' size='60x30' margin='300,_,_,300'/>";
+
+        private static Rect RectOf(IControl c) => LiftLayer.ScreenRect(Host(c), null);
+
+        private static void AssertRect(Rect want, Rect got, string why = null)
+        {
+            Assert.AreEqual(want.center.x, got.center.x, 0.5f, why);
+            Assert.AreEqual(want.center.y, got.center.y, 0.5f, why);
+            Assert.AreEqual(want.width, got.width, 0.5f, why);
+            Assert.AreEqual(want.height, got.height, 0.5f, why);
+        }
+
+        private (string Kind, Rect At) Last => _motions[_motions.Count - 1];
+
+        [Test]
+        public void Taken_it_flies_into_the_card_that_now_shows_it_and_is_gone()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var card = s.Get<Frame>("card");
+            var at = Host(card).anchoredPosition;
+            using var rec = new Recorder();
+
+            DragOnto(card, s.Get<Frame>("slot"));
+
+            Assert.AreEqual("fly", Last.Kind);
+            AssertRect(RectOf(s.Get<Frame>("equipped")), Last.At, "fitted to it, grown to its size");
+            Assert.AreEqual(0, DragGhost.LiveCount);
+            Assert.IsFalse(_flown.Contains(Host(s.Get<Frame>("equipped"))), "only the picture flies");
+            Assert.IsFalse(_flown.Contains(Host(card)), "the source never moved");
+            Assert.AreEqual(at, Host(card).anchoredPosition);
+            Assert.AreEqual(Vector3.one, Host(card).localScale);
+            Assert.AreEqual(DragResult.Dropped, rec.Ends[0].Result);
+        }
+
+        [Test]
+        public void Land_names_where_it_flies()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var other = s.Get<Frame>("other");
+            using var sub = UI.Drag.OnDrop.Subscribe(e => e.Land(other));
+
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("slot"));
+
+            Assert.AreEqual("fly", Last.Kind);
+            Assert.AreEqual(RectOf(other).center.x, Last.At.center.x, 0.5f);
+            Assert.AreEqual(RectOf(other).center.y, Last.At.center.y, 0.5f);
+            Assert.AreEqual(RectOf(other).height, Last.At.height, 0.5f, "fitted into 60x30: 30 tall");
+        }
+
+        [Test]
+        public void With_nothing_to_land_in_it_flies_into_the_target_without_growing()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var icon = RectOf(s.Get<Image>("icon"));
+            var bin = s.Get<Frame>("bin");
+
+            DragOnto(s.Get<Frame>("card"), bin);
+
+            Assert.AreEqual("fly", Last.Kind);
+            Assert.AreEqual(RectOf(bin).center.x, Last.At.center.x, 0.5f);
+            Assert.AreEqual(RectOf(bin).center.y, Last.At.center.y, 0.5f);
+            Assert.AreEqual(icon.width, Last.At.width, 0.5f, "a 200x200 bin does not make it 200 wide");
+            Assert.AreEqual(0, DragGhost.LiveCount);
+        }
+
+        [Test]
+        public void Let_go_over_nothing_it_fades_where_it_is()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var card = s.Get<Frame>("card");
+            var src = SourceOf(card);
+            using var rec = new Recorder();
+            var e = Lift(card);
+            var away = ScreenOf(card) + new Vector2(0f, -500f);   // below everything on the board
+            Move(src, e, away);
+            Tick();
+
+            End(src, e);
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(away.x, Last.At.center.x, 0.5f);
+            Assert.AreEqual(away.y, Last.At.center.y, 0.5f);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+            Assert.IsFalse(_flown.Contains(Host(card)), "nothing flies back to the source");
+            Assert.AreEqual(DragResult.Returned, rec.Ends[0].Result);
+        }
+
+        [Test]
+        public void Over_a_target_that_refuses_it_fades()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var shut = s.Get<Frame>("shut");
+            shut.CanDrop = _ => false;
+            using var rec = new Recorder();
+
+            DragOnto(s.Get<Frame>("card"), shut);
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(DragResult.Returned, rec.Ends[0].Result);
+        }
+
+        [Test]
+        public void Rejected_in_OnDrop_it_fades()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            using var sub = UI.Drag.OnDrop.Subscribe(e => e.Reject());
+            using var rec = new Recorder();
+
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("slot"));
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(DragResult.Returned, rec.Ends[0].Result);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+        }
+
+        [Test]
+        public void Cancelled_it_fades()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            using var rec = new Recorder();
+            Lift(s.Get<Frame>("card"));
+
+            UI.Drag.Cancel();
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+            Assert.AreEqual(DragResult.Cancelled, rec.Ends[0].Result);
+        }
+
+        [Test]
+        public void Deferred_it_waits_over_the_target_and_lands_on_accept()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            var slot = s.Get<Frame>("slot");
+            DropEvent drop = null;
+            using var sub = UI.Drag.OnDrop.Subscribe(e =>
+            {
+                drop = e;
+                e.Defer();
+            });
+            using var rec = new Recorder();
+
+            DragOnto(s.Get<Frame>("card"), slot);
+
+            Assert.IsTrue(UI.Drag.IsPending);
+            Assert.AreEqual("park", Last.Kind);
+            Assert.AreEqual(RectOf(slot).center.x, Last.At.center.x, 0.5f);
+            Assert.AreEqual(RectOf(slot).center.y, Last.At.center.y, 0.5f);
+            Assert.AreEqual(1, DragGhost.LiveCount, "waiting, not gone");
+
+            drop.Accept();
+
+            Assert.AreEqual("fly", Last.Kind);
+            AssertRect(RectOf(s.Get<Frame>("equipped")), Last.At);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+            Assert.AreEqual(DragResult.Dropped, rec.Ends[0].Result);
+        }
+
+        [Test]
+        public void Deferred_then_rejected_it_fades()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            DropEvent drop = null;
+            using var sub = UI.Drag.OnDrop.Subscribe(e =>
+            {
+                drop = e;
+                e.Defer();
+            });
+
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("slot"));
+            drop.Reject();
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+        }
+
+        [Test]
+        public void A_wait_that_times_out_fades_it()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            using var sub = UI.Drag.OnDrop.Subscribe(e => e.Defer());
+            UI.Drag.PendingTimeout = 1f;
+            LogAssert.Expect(LogType.Warning, new Regex("PendingTimeout"));
+
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("slot"));
+            Tick(2f);
+
+            Assert.AreEqual("fade", Last.Kind);
+            Assert.AreEqual(0, DragGhost.LiveCount);
+        }
+
+        [Test]
+        public void A_ReSolve_while_waiting_leaves_the_picture_parked()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            DropEvent drop = null;
+            using var sub = UI.Drag.OnDrop.Subscribe(e =>
+            {
+                drop = e;
+                e.Defer();
+            });
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("slot"));
+            var motions = _motions.Count;
+
+            DragSession.OnReSolve();
+
+            Assert.AreEqual(motions, _motions.Count, "it belongs to no structure: nothing to let go of");
+            Assert.AreEqual(1, DragGhost.LiveCount);
+            drop.Accept();
+            Assert.AreEqual("fly", Last.Kind);
+        }
+
+        [Test]
+        public void Land_after_it_has_landed_does_nothing()
+        {
+            var s = Open(Board);
+            UseGeometricHits();
+            DropEvent drop = null;
+            using var sub = UI.Drag.OnDrop.Subscribe(e => drop = e);
+            DragOnto(s.Get<Frame>("card"), s.Get<Frame>("bin"));
+            var motions = _motions.Count;
+
+            drop.Land(s.Get<Frame>("other"));
+
+            Assert.AreEqual(motions, _motions.Count);
+            Assert.IsFalse(_flown.Contains(Host(s.Get<Frame>("other"))), "the picture already chose where to go");
         }
     }
 }

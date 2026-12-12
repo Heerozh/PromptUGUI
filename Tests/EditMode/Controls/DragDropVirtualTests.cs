@@ -22,6 +22,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private const string InnerCard =
             "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' drag='item'/></Frame></Template>";
 
+        // The source is a node inside the cell, and a picture of its icon follows it (spec 2026-12-12-drag-ghost).
+        private const string GhostCard =
+            "<Template name='Card'><Frame><Frame id='item' anchor='stretch' margin='2' drag='item' dragGhost='icon'>" +
+            "<Image id='icon' anchor='stretch' margin='4'/></Frame></Frame></Template>";
+
         // The source is the cell itself (spec §5.3) — a plain one, and a clickable card.
         private const string RootCard = "<Template name='Card'><Frame drag='item'/></Template>";
         private const string BtnCard = "<Template name='Card'><Btn drag='item'/></Template>";
@@ -576,6 +581,32 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var at = Host(row).anchoredPosition;
             LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
             Assert.AreEqual(at, Host(row).anchoredPosition, "it already sits where the layout puts it (the first row)");
+        }
+
+        [Test]
+        public void A_picture_outlives_its_row_scrolling_away_and_the_drop_carries_the_data_of_the_lift()
+        {
+            OpenGrid(GhostCard);
+            UseGeometricHits();
+            var src = SourceOf(Src(RowShowing("i1")));
+            var e = Lift(Src(RowShowing("i1")));
+            Assert.IsNotNull(DragSession.Ghost);
+
+            ScrollTo(Pitch * 50f);
+            Tick();
+            Assert.IsTrue(UI.Drag.IsDragging, "the row scrolled away; the drag goes on");
+            Assert.IsNotNull(DragSession.Ghost.Rt, "the picture does not belong to the row");
+            ScrollTo(0f);
+            Tick();
+
+            object data = null;
+            using var sub = UI.Drag.OnDrop.Subscribe(d => data = d.Data);
+            Move(src, e, ScreenOf(_slot));
+            Tick();
+            End(src, e);
+
+            Assert.AreEqual("i1", data);
+            Assert.AreEqual(0, DragGhost.LiveCount, "landed — in EditMode at once");
         }
     }
 }

@@ -713,7 +713,7 @@ namespace PromptUGUI.Controls.Internal
             UpdateHover();
             var carry = s_carry;
             var target = s_hover != null && !s_hoverDenied ? s_hover : null;
-            var ghost = carry.ScreenRect();
+            var ghost = s_ghost != null ? s_ghost.ScreenRect() : carry.ScreenRect();
 
             // 1. Structure first: whatever answers the drop sees a normal tree and may push into it (P9).
             carry.PutBack(pin: true);
@@ -731,6 +731,7 @@ namespace PromptUGUI.Controls.Internal
             s_info.CopyTo(drop);
             SetTarget(drop, target);
             drop.GhostRect = ghost;
+            drop.GhostMode = s_ghost != null;
             drop.Duration = carry.Ctrl.DragDuration;
             drop.InCallback = true;
             try { target.Owner?.RaiseDrop(drop); }
@@ -767,6 +768,21 @@ namespace PromptUGUI.Controls.Internal
             // without settling, and raise nothing (spec 2026-11-23-ui-sfx-cues §7.11).
             CueOutcome(carry.Ctrl, target, accepted);
             var duration = carry.Ctrl != null ? carry.Ctrl.DragDuration : Control.DefaultDragDuration;
+            if (s_ghost != null)
+            {
+                // The source never moved: the picture is what lands — or fades (spec 2026-12-12-drag-ghost §5.4).
+                if (accepted)
+                {
+                    LandGhost(s_ghost, drop.LandSet ? drop.LandOn : SingleSourceIn(target, drop.Kind), target, duration);
+                    FlyQueued(drop, duration);
+                    if (target != null) target.Receive();
+                }
+                else
+                {
+                    s_ghost.FadeOut(duration);
+                }
+                return;
+            }
             if (accepted)
             {
                 var land = drop.LandSet ? drop.LandOn : SingleSourceIn(target, drop.Kind);
@@ -788,6 +804,35 @@ namespace PromptUGUI.Controls.Internal
                 carry.FlyHomeFrom(from, duration);
             }
             if (carry.Source != null) carry.Source.Look.Undo(instant: false);
+        }
+
+        /// <summary>
+        /// Where a taken drop's picture goes (spec 2026-12-12-drag-ghost §5.4, GH-D7): into the control that shows what was
+        /// dropped, fitted to it — that control does not fly; otherwise into the target, never grown past its size on screen;
+        /// nowhere to go (the target is gone) — it fades.
+        /// </summary>
+        private static void LandGhost(DragGhost ghost, IControl land, DropTargetMarker target, float duration)
+        {
+            if (land is Control lc && lc.GameObject != null && lc.GameObject.activeInHierarchy)
+            {
+                var rt = lc.LayoutHost;
+                // The answer the layout gives AFTER whatever the drop changed.
+                if (rt.parent is RectTransform parent && parent.GetComponent<LayoutGroup>() != null)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+                var rect = LiftLayer.ScreenRect(rt, LiftLayer.CameraOf(rt));
+                if (!SettleFlight.OutOfSight(rt, rect))
+                {
+                    ghost.FlyInto(rect, mayGrow: true, duration);
+                    return;
+                }
+            }
+            var into = target != null && target.Owner is Control tc && tc.GameObject != null ? tc.LayoutHost : null;
+            if (into != null && into.gameObject.activeInHierarchy)
+            {
+                ghost.FlyInto(LiftLayer.ScreenRect(into, LiftLayer.CameraOf(into)), mayGrow: false, duration);
+                return;
+            }
+            ghost.FadeOut(duration);
         }
 
         // ───── UI sound cues (spec 2026-11-23-ui-sfx-cues §7.11) ─────
@@ -897,8 +942,17 @@ namespace PromptUGUI.Controls.Internal
             s_pendingTarget = target;
             s_pendingElapsed = 0f;
             drop.Owner = carry;
-            carry.TakeOut();
-            carry.Park(target.Owner?.LayoutHost, carry.Ctrl.DragDuration);
+            if (s_ghost != null)
+            {
+                // The picture waits over the target; the source never left its place (spec 2026-12-12-drag-ghost §5.5).
+                var over = target.Owner?.LayoutHost;
+                if (over != null) s_ghost.Park(LiftLayer.ScreenRect(over, LiftLayer.CameraOf(over)), carry.Ctrl.DragDuration);
+            }
+            else
+            {
+                carry.TakeOut();
+                carry.Park(target.Owner?.LayoutHost, carry.Ctrl.DragDuration);
+            }
             // The hovered target stays over — and armed — and starts waiting; every other one lets go (§7.10.1).
             s_hover = target;
             s_hoverDenied = false;
@@ -947,6 +1001,7 @@ namespace PromptUGUI.Controls.Internal
             s_sourceClosing?.Dispose();
             s_sourceClosing = null;
             LetGoOfPark();
+            s_ghost?.FadeOut(DurationOf(s_carry));
             var drop = s_pending;
             var target = s_pendingTarget;
             drop.Resolved = true;
@@ -1002,6 +1057,8 @@ namespace PromptUGUI.Controls.Internal
         /// <summary><see cref="DropEvent.Land"/> after the drop has landed: fly it in from where it was let go, now.</summary>
         internal static void LandLate(DropEvent drop)
         {
+            // A picture chose where to go when it landed (spec 2026-12-12-drag-ghost §5.4).
+            if (drop.GhostMode) return;
             if (drop.LandOn is Control c && c.GameObject != null)
                 SettleFlight.FlyFrom(c.LayoutHost, drop.GhostRect, morph: true, drop.Duration, UI.Drag.SortingOrder);
         }
@@ -1021,6 +1078,7 @@ namespace PromptUGUI.Controls.Internal
             carry.PutBack(pin: false);
             carry.Lower();
             if (src != null) src.Look.Undo(instant: true);
+            s_ghost?.FadeOut(DurationOf(carry));   // a picture fades where it is (spec 2026-12-12-drag-ghost §5.4)
             Finish(DragResult.Cancelled, null);
         }
 
@@ -1140,6 +1198,9 @@ namespace PromptUGUI.Controls.Internal
         }
 
         // ───── helpers ─────
+
+        private static float DurationOf(Carry carry)
+            => carry?.Ctrl != null ? carry.Ctrl.DragDuration : Control.DefaultDragDuration;
 
         /// <summary>
         /// The row index of <paramref name="c"/> (or of the row it sits in) in the nearest <c>&lt;ScrollList&gt;</c> /

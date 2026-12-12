@@ -105,6 +105,9 @@ namespace PromptUGUI.Controls
         /// <summary>The source's <c>dragDuration</c>.</summary>
         internal float Duration;
 
+        /// <summary>A <c>dragGhost</c> picture carries this drop: it is what lands, and chose where when it did.</summary>
+        internal bool GhostMode;
+
         /// <summary>Waiting for <see cref="Accept"/> / <see cref="Reject"/> after a <see cref="Defer"/>.</summary>
         public bool IsPending => Deferred && !Resolved;
 

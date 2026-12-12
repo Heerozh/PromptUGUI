@@ -38,8 +38,8 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>Tests: stands in for <c>Screen.dpi</c> when positive.</summary>
         internal static float DpiForTests;
 
-        /// <summary>Tests: every motion asked of a picture — <c>park</c> / <c>fly</c> with the rect it goes to, <c>fade</c> with
-        /// where it is — in screen pixels. EditMode lands them all at once.</summary>
+        /// <summary>Tests: every motion asked of a picture and the rect, in screen pixels, the picture ends it at — <c>park</c>,
+        /// <c>fly</c> (then gone), <c>fade</c> (where it is, then gone). EditMode lands them all at once.</summary>
         internal static Action<string, Rect> MotionForTests;
 
         private static readonly List<DragGhost> s_live = new();
@@ -237,8 +237,12 @@ namespace PromptUGUI.Controls.Internal
         internal void Park(Rect target, float duration)
         {
             if (Gone) return;
-            MotionForTests?.Invoke("park", target);
             EndAppear();
+            if (MotionForTests != null)
+            {
+                var size = ScreenRect().size;
+                MotionForTests("park", new Rect(target.center - size / 2f, size));
+            }
             if (Rt == null || !TryLocal(target.center, out var to)) return;
             Stop();
             if (duration <= 0f || !UnityEngine.Application.isPlaying)
@@ -260,16 +264,21 @@ namespace PromptUGUI.Controls.Internal
         internal void FlyInto(Rect destination, bool mayGrow, float duration)
         {
             if (Gone) return;
-            MotionForTests?.Invoke("fly", destination);
             EndAppear();
             if (Rt == null || !TryLocal(destination.center, out var to) || _size.x <= 0f || _size.y <= 0f)
             {
+                MotionForTests?.Invoke("fly", destination);
                 Vanish();
                 return;
             }
             var fit = Mathf.Min(destination.width / _pixelsPerUnit / _size.x, destination.height / _pixelsPerUnit / _size.y);
             var now = Rt.localScale.x;
             var scaleTo = mayGrow ? fit : Mathf.Min(fit, now);
+            if (MotionForTests != null)
+            {
+                var size = _size * (scaleTo * _pixelsPerUnit);
+                MotionForTests("fly", new Rect(destination.center - size / 2f, size));
+            }
             Stop();
             if (duration <= 0f || !UnityEngine.Application.isPlaying)
             {
