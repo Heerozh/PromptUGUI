@@ -45,6 +45,31 @@ namespace PromptUGUI.Tests.PlayMode.Lifecycle
             });
         }
 
+        private static async Awaitable After(Awaitable task, System.Action then)
+        {
+            await task;
+            then();
+        }
+
+        // spec 2026-12-12-modal-settle-after-close §8: the bookkeeping first, then the waiters — the code after the await
+        // resumes inside that call.
+        [UnityTest]
+        public IEnumerator The_code_after_CloseAsync_finds_the_Screen_out_of_the_closing_set()
+        {
+            var screen = OpenPlain();
+            InjectExit(screen, 0.1f);
+            int? closing = null;
+            _ = After(UI.CloseAsync("S"), () => closing = UI.ClosingCountForTests);
+            Assume.That(UI.ClosingCountForTests, Is.EqualTo(1), "precondition: it is playing its exit");
+
+            yield return new WaitForSeconds(0.25f);
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(0, closing, "the Screen had left the closing set when the await resumed");
+            Assert.IsNull(screen.RootGameObject);
+        }
+
         [UnityTest]
         public IEnumerator Close_without_exit_motions_destroys_on_the_same_frame()
         {

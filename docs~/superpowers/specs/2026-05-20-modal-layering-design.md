@@ -98,6 +98,10 @@ public enum ModalMode
 
 栈空时 `Popup` 与 `Queued` 行为一致 —— mode 只在"已有 modal 在屏"时才产生区别。
 
+> 更正（2026-12-12）：实现漏掉了空闲定义里的「`_waitingQueue` 空」。结算改到出栈之后，续体运行在「栈空、还没提升」的窗口里，
+> 漏掉的这一条会让续体里开的 Queued 插队。现在 Queued 一律进等待队列尾，由提升按 FIFO 取队首，见
+> `2026-12-12-modal-settle-after-close-design.md` §5。
+
 ### 3.4 Close 规则
 
 modal 被关闭(`Bind` 的 close 回调 / ESC / `CloseAll`)时:
@@ -105,6 +109,10 @@ modal 被关闭(`Bind` 的 close 回调 / ESC / `CloseAll`)时:
 1. resolve 它的 awaitable;`Destroy` 它的 Screen;从 `_displayStack` 移除。
 2. 新栈顶的 `ModalEscapeListener` 重新激活(见 §3.7)。
 3. 若 `_displayStack` 变空且 `_waitingQueue` 非空 → 取队首 `Queued` modal,实例化为新栈底。
+
+> 更正（2026-12-12）：第 1 步的顺序反了。resolve 会内联运行 `await` 之后的代码，它看到的还是收尾之前的栈：对话框仍在栈上，
+> 浮卡被判成被盖住，它设的焦点随后又被改回。现在的顺序是「记下答案 → 出栈、关 Screen、还原导航、刷新 Esc 监听 → resolve →
+> 提升」；`CloseAll` 与拆除同理。见 `2026-12-12-modal-settle-after-close-design.md` §3–§4。
 
 正常情况下只有栈顶 modal 会被用户输入关闭(下层被 backdrop 挡住),`CloseAll` / teardown 才会移除全部。
 

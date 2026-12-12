@@ -7,14 +7,32 @@ namespace PromptUGUI.Application.Modals
 {
     // Non-generic queue entry interface — lets UI.Modal.cs work without referencing
     // the generic ModalRequest<TResult> type.
+    //
+    // An outcome goes in two steps (spec 2026-12-12-modal-settle-after-close §2 / §10). It is first recorded: the entry is
+    // Resolved, its token let go, the answer or the exception kept. It is settled — handed to the awaiter — only once
+    // UI.Modal has taken the dialog off the stack: the awaiting code resumes inside the settle call, and must find the
+    // dialog gone.
     internal interface IModalEntry
     {
         public string XmlSrc { get; }
-        public void RunBind(IScreen screen, Action onClose);
-        public bool TryEscape(Action wakePump);
-        public void Cancel(Exception ex);
+
+        /// <summary>
+        /// Runs the request's Bind, then the caller's Configure. The request's close callback records the answer and calls
+        /// <paramref name="onAnswered"/>; it settles nothing.
+        /// </summary>
+        public void RunBind(IScreen screen, Action onAnswered);
+
+        /// <summary>Records the request's answer to Escape. False when it refuses Escape or already has an outcome.</summary>
+        public bool TryEscape();
+
+        /// <summary>Records a cancellation. False when the entry already has an outcome.</summary>
+        public bool MarkCancelled(Exception ex);
+
+        /// <summary>Hands the recorded outcome to the awaiter, once. Nothing recorded yet, or handed already: nothing.</summary>
+        public void Settle();
+
         public bool Resolved { get; }
-        /// <summary>The registration on the caller's CancellationToken: disposed when this entry settles.</summary>
+        /// <summary>The registration on the caller's CancellationToken: disposed when this entry's outcome is recorded.</summary>
         public void HoldTokenRegistration(System.Threading.CancellationTokenRegistration registration);
     }
 
@@ -70,37 +88,48 @@ namespace PromptUGUI.Application.Modals
             return (e, e._tcs.Awaitable);
         }
 
-        public void RunBind(IScreen screen, Action onClose)
+        // The recorded outcome: an answer, or the exception it settles with.
+        private TResult _answer;
+        private Exception _error;
+        private bool _settled;
+
+        public void RunBind(IScreen screen, Action onAnswered)
         {
             _request.Bind(screen, result =>
             {
-                if (Resolved) return;
-                Resolved = true;
-                ReleaseToken();
-                _tcs.TrySetResult(result);
-                onClose?.Invoke();
+                if (!Record(result, null)) return;
+                onAnswered?.Invoke();
             });
             // Caller customization layers on top of (after) the request's own Bind.
             _request.Configure?.Invoke(screen);
         }
 
-        public bool TryEscape(Action wakePump)
+        public bool TryEscape()
         {
             if (Resolved) return false;
-            if (!_request.TryEscape(out var r)) return false;
+            return _request.TryEscape(out var r) && Record(r, null);
+        }
+
+        public bool MarkCancelled(Exception ex) => Record(default, ex);
+
+        // Resolved from here on: a second answer is ignored, the queues skip it. The token is let go now, not at the
+        // settle: a teardown settles later, and the registration count must not wait for it.
+        private bool Record(TResult answer, Exception error)
+        {
+            if (Resolved) return false;
             Resolved = true;
+            _answer = answer;
+            _error = error;
             ReleaseToken();
-            _tcs.TrySetResult(r);
-            wakePump?.Invoke();
             return true;
         }
 
-        public void Cancel(Exception ex)
+        public void Settle()
         {
-            if (Resolved) return;
-            Resolved = true;
-            ReleaseToken();
-            _tcs.TrySetException(ex);
+            if (!Resolved || _settled) return;
+            _settled = true;
+            if (_error != null) _tcs.TrySetException(_error);
+            else _tcs.TrySetResult(_answer);
         }
     }
 }
