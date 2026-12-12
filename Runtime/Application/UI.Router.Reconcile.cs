@@ -35,91 +35,225 @@ namespace PromptUGUI.Application
                 }
             }
 
-            public static Awaitable Back()
+            /// <summary>
+            /// Navigates to the parent of <see cref="Current"/>; nothing at the root. <paramref name="confirmLeave"/>: see
+            /// <see cref="Open"/>.
+            /// </summary>
+            public static Awaitable Back(bool confirmLeave = true)
             {
                 if (_chain.Count == 0) return AwaitableHelpers.Completed();
                 var parent = _chain[_chain.Count - 1].Def.Parent;
                 if (parent == null) return AwaitableHelpers.Completed();   // 已在根
-                return Open(parent);
+                return Open(parent, null, confirmLeave);
             }
 
             public static Awaitable Reset()
             {
-                AbandonPump(cancel: false);
+                var held = AbandonPump();
                 for (int i = _chain.Count - 1; i >= 0; i--) Deactivate(_chain[i]);
                 _chain.Clear();
                 Changed?.Invoke();
+                SettleAbandoned(held, cancel: false);
                 return AwaitableHelpers.Completed();
             }
 
-            private static (string name, RouteQuery query)? _pending;
-            private static readonly List<AwaitableCompletionSource> _waiters = new();
+            /// <summary>
+            /// One navigation request and the awaitable it settles (spec 2026-12-12-router-leave-confirm §8). Each request
+            /// settles with its own result: one replaced by a later request completes normally, one whose own reconcile failed
+            /// throws that error, whatever the requests around it did.
+            /// </summary>
+            private sealed class NavRequest
+            {
+                public readonly string Name;
+                public readonly RouteQuery Query;
+                public readonly bool ConfirmLeave;                                 // false: asks nobody, voids a question
+                private readonly AwaitableCompletionSource _plain;                 // Open / Navigate / Back
+                private readonly AwaitableCompletionSource<RouteOutcome> _typed;   // TryOpen / TryNavigate
+
+                /// <summary>Set when it is decided; read when it settles. Errors win over it.</summary>
+                public RouteOutcome Outcome;
+                public Exception Error;
+
+                public NavRequest(string name, RouteQuery query, bool confirmLeave, bool typed)
+                {
+                    Name = name;
+                    Query = query ?? RouteQuery.Empty;
+                    ConfirmLeave = confirmLeave;
+                    if (typed) _typed = new AwaitableCompletionSource<RouteOutcome>();
+                    else _plain = new AwaitableCompletionSource();
+                }
+
+                public Awaitable Plain => _plain.Awaitable;
+                public Awaitable<RouteOutcome> Typed => _typed.Awaitable;
+
+                /// <summary>Settles with what it recorded. Its awaiter resumes right here (main thread, inline).</summary>
+                public void Settle()
+                {
+                    if (Error != null) Fail(Error);
+                    else Settle(Outcome);
+                }
+
+                public void Settle(RouteOutcome outcome)
+                {
+                    _plain?.TrySetResult();
+                    _typed?.TrySetResult(outcome);
+                }
+
+                public void Fail(Exception error)
+                {
+                    _plain?.TrySetException(error);
+                    _typed?.TrySetException(error);
+                }
+            }
+
+            private static NavRequest _pending;                                  // single slot, latest wins (router spec §3.5)
+            private static NavRequest _current;                                  // the one Reconcile is working on
+            private static readonly List<NavRequest> _toSettle = new();          // decided; settled once the pump is idle
             private static bool _reconciling;
             private static int _epoch;
 
-            public static Awaitable Open(string name, RouteQuery query = null)
+            /// <summary>
+            /// Reconciles the chain to <paramref name="name"/>. A page it would take off that was mapped with
+            /// <c>confirmLeave</c> is asked first; "stay" ends the navigation silently (spec 2026-12-12-router-leave-confirm).
+            /// <paramref name="confirmLeave"/> false asks nobody and voids a question in progress — for navigations that
+            /// must happen (signed out, a match ended). Use <see cref="TryOpen"/> to learn how the request ended.
+            /// </summary>
+            public static Awaitable Open(string name, RouteQuery query = null, bool confirmLeave = true)
             {
                 CheckGuards(name);
-                var tcs = new AwaitableCompletionSource();
-                _waiters.Add(tcs);
-                _pending = (name, query ?? RouteQuery.Empty);
-                if (!_reconciling) _ = Pump();
-                return tcs.Awaitable;
+                var request = new NavRequest(name, query, confirmLeave, typed: false);
+                Submit(request);
+                return request.Plain;
             }
 
-            public static async Awaitable Navigate(string url)
+            /// <summary>Parses <c>scheme://name?query</c> and <see cref="Open"/>s it.</summary>
+            public static async Awaitable Navigate(string url, bool confirmLeave = true)
             {
                 var (name, query) = ParseUrl(url);
-                await Open(name, query);
+                await Open(name, query, confirmLeave);
+            }
+
+            /// <summary>
+            /// <see cref="Open"/>, telling how the request ended instead of returning silently: arrived, declined by a page's
+            /// leave confirmation, dropped while the router was asking, or superseded. Guard rejections and route errors still
+            /// throw, as they do from <see cref="Open"/>.
+            /// </summary>
+            public static Awaitable<RouteOutcome> TryOpen(string name, RouteQuery query = null, bool confirmLeave = true)
+            {
+                CheckGuards(name);
+                var request = new NavRequest(name, query, confirmLeave, typed: true);
+                Submit(request);
+                return request.Typed;
+            }
+
+            /// <summary><see cref="Navigate"/>, telling how the request ended — see <see cref="TryOpen"/>.</summary>
+            public static async Awaitable<RouteOutcome> TryNavigate(string url, bool confirmLeave = true)
+            {
+                var (name, query) = ParseUrl(url);
+                return await TryOpen(name, query, confirmLeave);
+            }
+
+            private static void Submit(NavRequest request)
+            {
+                if (_askCts != null)
+                {
+                    // A page is being asked whether it may leave (spec 2026-12-12-router-leave-confirm §6): one question,
+                    // one answer. What comes meanwhile — a back key the dialog does not take, a deep link, the callback
+                    // itself navigating — is dropped at once rather than queued behind a person.
+                    if (request.ConfirmLeave)
+                    {
+                        request.Settle(RouteOutcome.Dropped);
+                        return;
+                    }
+                    // One that must happen voids the question. Queued first: voiding resumes the pump inline.
+                    Queue(request);
+                    VoidAsk();
+                }
+                else
+                {
+                    Queue(request);
+                }
+                if (!_reconciling && _pending != null) _ = Pump();
+            }
+
+            private static void Queue(NavRequest request)
+            {
+                if (_pending != null)
+                {
+                    _pending.Outcome = RouteOutcome.Superseded;
+                    _toSettle.Add(_pending);
+                }
+                _pending = request;
             }
 
             private static async Awaitable Pump()
             {
                 _reconciling = true;
                 int epoch = _epoch;
-                Exception error = null;
                 try
                 {
                     while (_pending != null)
                     {
-                        if (epoch != _epoch) return;   // 被 teardown 抛弃
-                        var t = _pending.Value;
+                        var request = _pending;
                         _pending = null;
-                        error = null;
-                        try { await Reconcile(t.name, t.query, epoch); }
-                        catch (Exception ex) { error = ex; }
+                        _current = request;
+                        try { request.Outcome = await Reconcile(request, epoch); }
+                        catch (Exception ex) { request.Error = ex; }
+                        if (epoch != _epoch) return;   // abandoned (Reset / teardown): it settled what this pump held
+                        _current = null;
+                        _toSettle.Add(request);
                     }
                 }
                 finally
                 {
                     if (epoch == _epoch)
                     {
+                        // Settled only now that the router is idle: an awaiter resumes inline and may navigate again.
                         _reconciling = false;
-                        var done = _waiters.ToArray();
-                        _waiters.Clear();
-                        foreach (var w in done)
-                        {
-                            if (error != null) w.TrySetException(error);
-                            else w.TrySetResult();
-                        }
+                        var done = _toSettle.ToArray();
+                        _toSettle.Clear();
+                        foreach (var request in done) request.Settle();
                     }
                 }
             }
 
-            // 抛弃进行中的 pump:自增 epoch 让它恢复即退;完成所有等待者。
-            // cancel=true(teardown)→ 抛 OCE;cancel=false(Reset)→ 正常完成。
-            private static void AbandonPump(bool cancel)
+            // Stops the pump in flight (Reset / teardown): moves the epoch on so it returns when it resumes, and hands back
+            // every request it held. The caller settles them once its own work is done — an awaiter resumes inline, and one
+            // that navigates again must not find the chain half torn down.
+            private static List<NavRequest> AbandonPump()
             {
                 _epoch++;
                 _reconciling = false;
-                _pending = null;
-                var done = _waiters.ToArray();
-                _waiters.Clear();
-                foreach (var w in done)
+                var held = new List<NavRequest>(_toSettle);
+                _toSettle.Clear();
+                if (_current != null)
                 {
-                    if (cancel) w.TrySetException(
-                        new OperationCanceledException("Router torn down"));
-                    else w.TrySetResult();
+                    _current.Outcome = RouteOutcome.Superseded;
+                    held.Add(_current);
+                    _current = null;
+                }
+                if (_pending != null)
+                {
+                    _pending.Outcome = RouteOutcome.Superseded;
+                    held.Add(_pending);
+                    _pending = null;
+                }
+                // The pump resumes inline here if it was asking a page, sees the new epoch and returns.
+                VoidAsk();
+                return held;
+            }
+
+            // Reset: each request with what it recorded (the cut ones Superseded). Teardown: every one cancelled.
+            private static void SettleAbandoned(List<NavRequest> held, bool cancel)
+            {
+                if (cancel)
+                {
+                    var torn = new OperationCanceledException("Router torn down");
+                    foreach (var request in held) request.Fail(torn);
+                }
+                else
+                {
+                    foreach (var request in held) request.Settle();
                 }
             }
 
@@ -141,23 +275,65 @@ namespace PromptUGUI.Application
                 }
             }
 
-            private static async Awaitable Reconcile(string name, RouteQuery query, int epoch)
+            // The outcome of a request that ran to its end; an abandoned one returns Superseded, which nobody reads (the pump
+            // sees the epoch moved on and AbandonPump already settled it).
+            private static async Awaitable<RouteOutcome> Reconcile(NavRequest request, int epoch)
             {
-                AssertChainNotStale();
-                var target = ResolveChain(name);   // 校验 + 根→叶
-
-                // 完全相同的链路 = 无结构变化:跳过(后续 Task 6 的)临时模态清理,只刷新栈顶。
-                // 这条也保证"重复导航到正在显示的 Prompt"是 no-op,不会把它误关再重开。
-                if (SameChain(target))
+                var query = request.Query;
+                HashSet<ActiveNode> approved = null;   // pages that agreed to leave, for this request
+                var preloaded = false;
+                List<RouteNode> target;
+                int k;
+                while (true)
                 {
-                    if (_chain.Count > 0) RefreshTarget(_chain[_chain.Count - 1], query);
-                    Changed?.Invoke();
-                    return;
-                }
+                    AssertChainNotStale();
+                    target = ResolveChain(request.Name);   // 校验 + 根→叶
 
-                int k = 0;
-                while (k < _chain.Count && k < target.Count
-                       && _chain[k].Def.Name == target[k].Name) k++;
+                    // 完全相同的链路 = 无结构变化:跳过(后续 Task 6 的)临时模态清理,只刷新栈顶。
+                    // 这条也保证"重复导航到正在显示的 Prompt"是 no-op,不会把它误关再重开。
+                    if (SameChain(target))
+                    {
+                        if (_chain.Count > 0) RefreshTarget(_chain[_chain.Count - 1], query);
+                        Changed?.Invoke();
+                        return RouteOutcome.Arrived;
+                    }
+
+                    k = 0;
+                    while (k < _chain.Count && k < target.Count
+                           && _chain[k].Def.Name == target[k].Name) k++;
+
+                    // The registered pages this would take off are asked before anything moves, the one on top first
+                    // (spec 2026-12-12-router-leave-confirm §5). The route is resolved first: a navigation that cannot
+                    // happen asks nobody.
+                    var pages = request.ConfirmLeave ? PagesToAsk(k, approved) : null;
+                    if (pages != null)
+                    {
+                        approved ??= new HashSet<ActiveNode>();
+                        var answer = await Ask(pages, request.Name, approved);
+                        if (epoch != _epoch) return RouteOutcome.Superseded;
+                        if (answer == Answer.Stay) return RouteOutcome.Declined;
+                        if (answer == Answer.Voided) return RouteOutcome.Superseded;
+                        // All of them agreed. A person took their time: the chain and the route table are read again
+                        // before acting on it — a page not asked yet would only appear if the table changed meanwhile.
+                        continue;
+                    }
+
+                    // A navigation a page agreed to fetches the target's documents before anything is taken down: a
+                    // target that fails to load leaves the player where they were, work and all (spec §5 step 5, RLC-D6).
+                    // One that asked nobody keeps the order it always had.
+                    if (approved != null && !preloaded)
+                    {
+                        preloaded = true;
+                        for (int i = k; i < target.Count; i++)
+                        {
+                            if (target[i].Kind != RouteKind.Page && target[i].Kind != RouteKind.Modal) continue;
+                            await EnsureLoaded(target[i]);
+                            if (epoch != _epoch) return RouteOutcome.Superseded;
+                        }
+                        continue;   // that took time too: read the chain again
+                    }
+                    break;
+                }
 
                 // 先把尾部从 _chain 快照 + 移除,再 deactivate。这样若 deactivate(或 Task 6 的
                 // 临时模态清理)同步触发了某个 Prompt 续体的 SelfPop,它看到自己已不在 _chain → no-op,
@@ -180,7 +356,7 @@ namespace PromptUGUI.Application
                         // Let the exit finish before anything new is built. A teardown during
                         // the wait abandons this reconcile like one during a load would.
                         await UI.CloseAsync(a.ScreenKey);
-                        if (epoch != _epoch) return;
+                        if (epoch != _epoch) return RouteOutcome.Superseded;
                     }
                     else Deactivate(a);
                 }
@@ -190,7 +366,7 @@ namespace PromptUGUI.Application
                     var active = await Activate(target[i], query, epoch);
                     // Abandoned while it loaded (Router.Reset / UI.UnloadAll): it opened nothing (spec
                     // 2026-11-23-close-reliability §5) — nothing to tear down either.
-                    if (active == null) return;
+                    if (active == null) return RouteOutcome.Superseded;
                     if (epoch != _epoch)
                     {
                         // OnEnter 里同步发生了 teardown/Reset:_chain 已被清空,别再塞回陈旧节点。
@@ -199,7 +375,7 @@ namespace PromptUGUI.Application
                             UI.CloseImmediate(active.ScreenKey);   // teardown's tail: no exit
                         else
                             active.PromptCts?.Dispose();
-                        return;
+                        return RouteOutcome.Superseded;
                     }
                     _chain.Add(active);
                     if (active.Def.Kind == RouteKind.Prompt) StartPrompt(active, query);
@@ -210,6 +386,7 @@ namespace PromptUGUI.Application
                     RefreshTarget(_chain[_chain.Count - 1], query);
 
                 Changed?.Invoke();
+                return RouteOutcome.Arrived;
             }
 
             private static bool SameChain(List<RouteNode> target)
@@ -463,7 +640,7 @@ namespace PromptUGUI.Application
             // _open 循环统一销毁。保留注册表(配置)。
             internal static void CancelAllForTeardown()
             {
-                AbandonPump(cancel: true);
+                var held = AbandonPump();
                 foreach (var a in _chain)
                 {
                     a.Deactivated = true;          // 防止 SelfPop 续体在 Cancel 同步回调里修改 _chain
@@ -474,6 +651,7 @@ namespace PromptUGUI.Application
                 _loadedSrcs.Clear();
                 _loadingSrcs.Clear();   // their loads end in OperationCanceledException (UI's load generation moved on)
                 _srcSingleScreen.Clear();
+                SettleAbandoned(held, cancel: true);
             }
 
             // UI.ResetForTests 调用:teardown + 清注册表 + 复位 Scheme/Changed。

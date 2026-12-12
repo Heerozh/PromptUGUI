@@ -99,6 +99,8 @@ reconcile 第 4 步**之前**,若 router 链路**之上**还压着脱离 router 
 
 激活 Page/Modal 要 `await` XML 加载/实例化(异步)。reconcile 全程 `async Awaitable`,且**串行化**:同一时刻只跑一个 reconcile(仿 `UI.Modal` 的 materialize pump 的 epoch 机制)。reconcile 进行中再来 `Open` → 入一个**单槽 latest-wins** 待办:当前 reconcile 结束后,以最新一次请求为目标再跑一次(中间被覆盖的请求直接丢弃——它们的最终意图已被后来者取代,符合"导航以最后一次为准"的直觉)。`Open`/`Navigate`/`Back`/`Reset` 返回的 `Awaitable` 在**本次请求对应的 reconcile 真正完成**时 resolve;被 latest-wins 覆盖丢弃的请求,其 `Awaitable` 同样在那一刻 resolve(目标已被取代,不抛错)。
 
+> **更正(2026-12-12)**:实现曾让所有等待者统一拿最后一次 reconcile 的结果 —— 被覆盖的请求会拿到后来者的异常,自己失败的请求在后来者成功时反而正常完成。现在每个请求按自己的结果结算(被覆盖的不抛错、失败的抛自己的错),并可用 `TryOpen` / `TryNavigate` 读结局,见 [`2026-12-12-router-leave-confirm-design.md`](2026-12-12-router-leave-confirm-design.md) §8。那份 spec 还规定:页面的离开确认在问的期间,新来的普通导航直接丢弃、不排队(§6)。
+
 ---
 
 ## 4. 名字、URL 与参数
