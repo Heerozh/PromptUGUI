@@ -89,9 +89,9 @@
 
 **Files:** 新 `Tests/PlayMode/Modals/ModalSettlePlayTests.cs`。
 
-- [ ] 带淡出的对话框：续体里旧对话框 `IsClosing`、`IsAnyOpen == false`，同帧开浮卡成功。
-- [ ] 真实 Esc 按键（`InputTestFixture`）答 Cancel：续体在按键回调里同帧开浮卡成功。
-- [ ] PlayMode 全量；提交。
+- [x] 带淡出的对话框：续体里旧对话框 `IsClosing`、`IsAnyOpen == false`，同帧开浮卡成功。
+- [x] 真实 Esc 按键（`InputTestFixture`）答 Cancel：续体在按键回调里同帧开浮卡成功。
+- [x] PlayMode 全量；提交。
 
 ## Task 7：文档、收尾、PR
 
