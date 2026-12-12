@@ -19,7 +19,8 @@ namespace PromptUGUI.Controls.Internal
     /// <para>Driven by the open popups' <see cref="PopupPanelGuard"/> (ordered before the EventSystem),
     /// once per frame however many there are. Presses are latched as the Input System updates, so a
     /// fixed / manual update mode cannot make one fall between frames; without the Input System the legacy
-    /// <c>Input</c> is polled.</para>
+    /// <c>Input</c> is polled. A press off the game screen is skipped: in the Editor that is the Game view's
+    /// tab or letterbox, not a press outside the popup.</para>
     /// </summary>
     [NoAutoStaticsCleanup]
     internal static class OutsidePressProbe
@@ -41,6 +42,9 @@ namespace PromptUGUI.Controls.Internal
 
         /// <summary>Tests: what a position hits, instead of a raycast (EditMode has no sized Overlay canvas).</summary>
         internal static Func<Vector2, GameObject> HitForTests;
+
+        /// <summary>Tests: the game screen, in the presses' pixels, instead of <c>Screen.width</c> × <c>Screen.height</c>.</summary>
+        internal static Func<Rect> ScreenForTests;
 
         private static readonly List<Press> s_latched = new();
         private static readonly List<RaycastResult> s_hits = new();
@@ -81,8 +85,14 @@ namespace PromptUGUI.Controls.Internal
                 if (PuiDropdown.ExpandedCount > 0) return;
                 if (HitForTests == null && EventSystem.current == null) return;
 
+                var screen = ScreenForTests != null
+                    ? ScreenForTests()
+                    : new Rect(0f, 0f, UnityEngine.Screen.width, UnityEngine.Screen.height);
                 for (var i = 0; i < presses.Count && PopupChain.HasPassThrough; i++)
                 {
+                    // Off the game screen is not the game's: the Editor hands the game every press in the
+                    // focused Game view, its tab and the letterbox around the picture included.
+                    if (!screen.Contains(presses[i].Position)) continue;
                     var hit = HitAt(presses[i].Position);
                     PopupChain.DismissOutside(hit != null ? hit.transform : null, presses[i].Frame);
                 }
@@ -171,6 +181,7 @@ namespace PromptUGUI.Controls.Internal
         {
             PressesForTests = null;
             HitForTests = null;
+            ScreenForTests = null;
             s_latched.Clear();
             s_lastBatch = int.MinValue;
 #if ENABLE_INPUT_SYSTEM

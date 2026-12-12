@@ -42,16 +42,21 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assume.That(_pop.IsOpen, "precondition");
 
             OutsidePressProbe.HitForTests = _ => _hit;
+            OutsidePressProbe.ScreenForTests = () => GameScreen;
         }
 
         [TearDown] public void TearDown() => UI.ResetForTests();
 
+        private static readonly Rect GameScreen = new(0f, 0f, 1920f, 1080f);
+
         // One press in a new batch, as if a frame after the popover opened.
-        private void PressOn(GameObject hit, int frameOffset = 1)
+        private void PressOn(GameObject hit, int frameOffset = 1) => PressAt(Vector2.zero, hit, frameOffset);
+
+        private void PressAt(Vector2 position, GameObject hit, int frameOffset = 1)
         {
             _hit = hit;
             var frame = _pop.Core.OpenFrame + frameOffset;
-            OutsidePressProbe.PressesForTests = () => new[] { new OutsidePressProbe.Press(Vector2.zero, frame) };
+            OutsidePressProbe.PressesForTests = () => new[] { new OutsidePressProbe.Press(position, frame) };
             OutsidePressProbe.TickForTests(++_batch);
         }
 
@@ -69,6 +74,46 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             PressOn(null);
             Assert.IsFalse(_pop.IsOpen);
+        }
+
+        // The Editor hands the game every press in the focused Game view: on its tab (above the picture)
+        // and on the letterbox around it, at positions off the game screen. None of them is the game's.
+        [TestCase(-40f, 500f)]    // the letterbox on the left
+        [TestCase(1920f, 500f)]   // the right edge is not on the screen
+        [TestCase(300f, 1110f)]   // the Game view's tab, above the picture
+        [TestCase(300f, -1f)]     // below
+        public void A_press_off_the_game_screen_does_not(float x, float y)
+        {
+            var raycasts = 0;
+            OutsidePressProbe.HitForTests = _ => { raycasts++; return null; };
+
+            PressAt(new Vector2(x, y), null);
+
+            Assert.IsTrue(_pop.IsOpen, "off the game screen is not outside the popover");
+            Assert.AreEqual(0, raycasts, "not even raycast");
+        }
+
+        [Test]
+        public void A_press_on_the_screen_edge_pixel_still_counts()
+        {
+            PressAt(new Vector2(0f, 1079.5f), null);
+            Assert.IsFalse(_pop.IsOpen);
+        }
+
+        [Test]
+        public void An_off_screen_press_does_not_hide_an_outside_one_in_the_same_batch()
+        {
+            var frame = _pop.Core.OpenFrame + 1;
+            _hit = _screen.Get<Btn>("b").GameObject;
+            OutsidePressProbe.PressesForTests = () => new[]
+            {
+                new OutsidePressProbe.Press(new Vector2(-40f, 500f), frame),
+                new OutsidePressProbe.Press(new Vector2(500f, 500f), frame),
+            };
+
+            OutsidePressProbe.TickForTests(1);
+
+            Assert.IsFalse(_pop.IsOpen, "the second press landed on the screen, outside the popover");
         }
 
         [Test]

@@ -411,13 +411,14 @@ internal static SidePlacement SolveSide(Rect anchor, Vector2 panel, Rect bounds,
   - Input System：在 `InputSystem.onAfterUpdate` 里锁存按下（跳过编辑器更新）：鼠标三个键、笔尖、每个触点的 `wasPressedThisFrame` 与位置。Fixed / Manual 更新模式下 `wasPressedThisFrame` 和帧对不上，锁存才稳。
   - 旧输入（`#elif ENABLE_LEGACY_INPUT_MANAGER`）：`GetMouseButtonDown(0..2)`，以及 `touches` 里 `phase == Began` 的触点。只开 Input System 的工程里旧 `Input` 会抛错，所以两段是互斥的编译分支。
   - 每个按下：`EventSystem.RaycastAll`，取最上面的结果，交给判定。
+  - 落在游戏屏幕（`Screen.width × Screen.height`）外的按下跳过，不做射线：编辑器把聚焦的 Game 视图里的每次按下都交给游戏，点它的标签、点画面四周的灰边，都会来一次屏幕外的按下，射线什么也打不中，原先被当成「按在空处」把浮层关掉（2026-12-13 补）。
 - **时机**：守卫带 `[DefaultExecutionOrder(-1000)]`，判定在 EventSystem 处理这次按下之前做完；关闭中的面板已经不挡指针（§5.1），所以这一下照常落到下面。按批次去重（EditMode 测试里帧号不前进）。
 - **不探测的时候**：
   - 链上没有 `PassThrough` 项；
   - 教程拦截输入（同 Esc 链第 1 步）；
   - 没有 EventSystem；
   - 有展开着的 `<Dropdown>` 列表：它挂在根 Canvas 下，在列表里选一项会被当成「外面」，浮层一关，这次选择就丢了。
-- **测试注入**：`PressesForTests`（位置 + 帧号 + 批次号）、`HitForTests`（绕过射线）、`TickForTests()`。真射线只在 PlayMode 测。
+- **测试注入**：`PressesForTests`（位置 + 帧号 + 批次号）、`HitForTests`（绕过射线）、`ScreenForTests`（游戏屏幕的矩形）、`TickForTests()`。真射线只在 PlayMode 测。
 - 不吃掉任何事件。
 
 ### 5.5 `<ScrollList>`：行换了项就通知

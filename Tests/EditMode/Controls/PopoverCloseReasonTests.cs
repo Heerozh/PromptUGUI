@@ -74,6 +74,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void A_press_outside_is_OutsidePress()
         {
             OutsidePressProbe.HitForTests = _ => _s.Get<Btn>("b").GameObject;
+            OutsidePressProbe.ScreenForTests = () => new Rect(0f, 0f, 1920f, 1080f);
             var frame = _m.Core.OpenFrame + 1;
             OutsidePressProbe.PressesForTests = () => new[] { new OutsidePressProbe.Press(Vector2.zero, frame) };
             OutsidePressProbe.TickForTests(1);
