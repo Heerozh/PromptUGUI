@@ -35,15 +35,15 @@
 **Files:** `Runtime/Application/Modals/ModalEntry.cs`、`Runtime/Application/UI.Modal.cs`；新
 `Tests/EditMode/Modals/ModalSettleOrderTests.cs`、`Tests/EditMode/Modals/ModalSettleFocusTests.cs`。
 
-- [ ] Red：按钮 / Esc 之后的续体里 `IsAnyOpen == false`、`TopScreen == null`，同一续体里页面上的 `Popover.Open` 成功；两层答上层，续体里
+- [x] Red：按钮 / Esc 之后的续体里 `IsAnyOpen == false`、`TopScreen == null`，同一续体里页面上的 `Popover.Open` 成功；两层答上层，续体里
   `TopScreen` 是下层、下层的 Esc 监听已启用；连环 `await A; await B` 里 B 的层级 1000、音效 close 先于 open；`InputBox` / `MarkdownBox` /
   `CenteredSlideBox` 各一例；ct 取消栈上的、实例化失败（configure 抛）、外部关闭（`IScreen.CloseAsync()`），续体里都已出栈；收尾抛异常
   （测试钩子）时 `await` 仍返回、排队的仍被提升。
-- [ ] Red（焦点，`UI.Navigation.Enable()`）：续体设的焦点留住、`ContainmentRoot == null`；连环 B 关掉后焦点回到 A 弹出前的控件；中间一层被
+- [x] Red（焦点，`UI.Navigation.Enable()`）：续体设的焦点留住、`ContainmentRoot == null`；连环 B 关掉后焦点回到 A 弹出前的控件；中间一层被
   ct 取消时当前焦点不动、栈顶关掉后回到最初的控件；Bind 里直接 close、configure 里 `CloseAsync()` 时续体设的焦点留住、围栏不指向它。
-- [ ] Green：`IModalEntry` 改接口；`Retire` / `TakeOff` / `RestoreNavigation`；`CancelEntry`、pump（含 catch）、`TryHandleEscape`、
+- [x] Green：`IModalEntry` 改接口；`Retire` / `TakeOff` / `RestoreNavigation`；`CancelEntry`、pump（含 catch）、`TryHandleEscape`、
   `OnScreenClosedOutside` 改走 `Retire`；测试钩子 `OnTakeOffForTests`。
-- [ ] 回归：EditMode 全量；`dotnet format`；提交。
+- [x] 回归：EditMode 全量；`dotnet format`；提交。
 
 ## Task 2：Queued 不插队；`QueuedCount`
 

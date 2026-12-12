@@ -77,24 +77,25 @@ namespace PromptUGUI.Application
 
             internal static int TokenRegistrationsForTests => ModalTokenRegistrations.Live;
 
-            // 取消某个 entry,不论它在 stack / pending / inflight / waiting 哪一态。
-            // 在 stack 上 → 同 close:resolve + 销毁 Screen + 弹栈 + 提升等待队列。
-            // 其余态 → 仅 Cancel(标记 Resolved);pump 与 PromoteWaiting 出队时跳过 Resolved。
+            /// <summary>Tests: runs while a dialog leaves the stack, before its Screen closes — a clean-up that throws.</summary>
+            internal static Action<Screen> OnTakeOffForTests;
+
+            // 取消某个 entry,不论它在 stack / pending / inflight / waiting 哪一态(spec 2026-12-12-modal-settle-after-close §4)。
+            // 在 stack 上 → 同 close:记下 → 收尾(弹栈、关 Screen、还原导航)→ 结算 → 提升等待队列。
+            // 其余态 → 记下即结算;pump 与 PromoteWaiting 出队时跳过 Resolved。
             internal static void CancelEntry(IModalEntry entry, Exception ex)
             {
-                for (int i = 0; i < _stack.Count; i++)
-                {
-                    if (_stack[i].Entry == entry)
-                    {
-                        var slot = _stack[i];
-                        entry.Cancel(ex);
-                        RemoveSlot(slot);
-                        RefreshTopListener();
-                        PromoteWaiting();
-                        return;
-                    }
-                }
-                entry.Cancel(ex);
+                if (!entry.MarkCancelled(ex)) return;
+                var slot = SlotOf(entry);
+                if (slot != null) Retire(slot, closeScreen: true);
+                else entry.Settle();
+            }
+
+            private static Slot SlotOf(IModalEntry entry)
+            {
+                foreach (var slot in _stack)
+                    if (slot.Entry == entry) return slot;
+                return null;
             }
 
             // dialog 系统完全空闲:无在屏、无待实例化、无 in-flight、pump 未运行。
@@ -155,7 +156,9 @@ namespace PromptUGUI.Application
                             }
 
                             var (screen, key) = OpenModalScreen(entry.XmlSrc);
-                            slot = new Slot(entry, screen, key);
+                            // Remembered before Bind: a dialog answered, cancelled or closed inside its own Bind /
+                            // configure gives the focus back like any other (spec 2026-12-12-modal-settle-after-close §7).
+                            slot = new Slot(entry, screen, key) { PrevSelected = prevSelected };
                             _stack.Add(slot);
 
                             // Above every routed Modal too (router spec §12): those take the band's
@@ -174,11 +177,13 @@ namespace PromptUGUI.Application
                             screen.SfxRole = ScreenSfxRole.Modal;
                             screen.RaiseSfxOpen();
 
-                            entry.RunBind(screen, () => OnEntryClosed(capturedSlot));
+                            entry.RunBind(screen, () => Retire(capturedSlot, closeScreen: true));
+                            // Answered, cancelled or closed inside Bind / configure: it has left the stack already, and
+                            // there is nothing to cage or focus (spec §7).
+                            if (!_stack.Contains(slot)) continue;
 
                             if (UI.Navigation.IsEnabled)
                             {
-                                slot.PrevSelected = prevSelected;
                                 // Cage directional nav inside this modal — Bind has finalized which
                                 // buttons are shown, so the geometric neighbours wire up correctly.
                                 // Without this, uGUI's scene-wide search lets a modal button's
@@ -196,15 +201,17 @@ namespace PromptUGUI.Application
                         }
                         catch (Exception ex)
                         {
-                            // The Open(...) awaitable is faulted below (entry.Cancel), but callers commonly
+                            // The Open(...) awaitable is faulted below (MarkCancelled), but callers commonly
                             // await fire-and-forget (or in an async void), and an unobserved Awaitable drops
                             // its exception silently — so the modal just "never opens" with no diagnostic.
                             // Surface it. Cancellation is normal control flow, not a failure, so skip it.
                             if (ex is not OperationCanceledException)
                                 Debug.LogError($"[PromptUGUI] Modal '{entry.XmlSrc}' failed to open; its " +
                                                $"Open(...) awaitable is faulted with this exception:\n{ex}");
-                            entry.Cancel(ex);
-                            if (slot != null) RemoveSlot(slot);
+                            entry.MarkCancelled(ex);
+                            // Off the stack first, settled after (spec §4); a slot Bind already took off is left alone.
+                            if (slot != null) Retire(slot, closeScreen: true);
+                            else entry.Settle();
                         }
                         finally
                         {
@@ -225,15 +232,6 @@ namespace PromptUGUI.Application
                 }
             }
 
-            // modal 关闭(按钮 close 回调 / ESC):弹栈、销毁 Screen、提升等待队列。
-            private static void OnEntryClosed(Slot slot)
-            {
-                if (!_stack.Contains(slot)) return;       // 已被移除(如 CloseAll)
-                RemoveSlot(slot);
-                RefreshTopListener();
-                PromoteWaiting();
-            }
-
             /// <summary>
             /// The top dialog's answer to an Escape that <see cref="EscapeChain"/> routed here (after
             /// the tutorial gate and any open popup). False when no dialog is open. A dialog that
@@ -243,15 +241,46 @@ namespace PromptUGUI.Application
             {
                 if (_stack.Count == 0) return false;
                 var slot = _stack[_stack.Count - 1];
-                slot.Entry.TryEscape(() => OnEntryClosed(slot));
+                if (slot.Entry.TryEscape()) Retire(slot, closeScreen: true);
                 return true;
             }
 
-            private static void RemoveSlot(Slot slot)
+            // A dialog leaves (spec 2026-12-12-modal-settle-after-close §3): its slot comes off the stack, its Screen
+            // closes, navigation goes back, the Escape listeners follow — and only then does the awaiter get the outcome
+            // recorded on the entry, because it resumes inside that call and must find the dialog gone. The waiting queue
+            // moves last. Settling and promoting sit in finally blocks: a clean-up that throws leaves no await hanging
+            // and no queued dialog stuck.
+            private static void Retire(Slot slot, bool closeScreen)
             {
-                _stack.Remove(slot);
-                CloseModalScreen(slot.Key);               // 销毁 Screen GameObject
-                AfterSlotGone(slot);
+                try
+                {
+                    TakeOff(slot, closeScreen);
+                }
+                finally
+                {
+                    try
+                    {
+                        slot.Entry.Settle();
+                    }
+                    finally
+                    {
+                        PromoteWaiting();
+                    }
+                }
+            }
+
+            // Takes a slot off the stack: its Screen closes (unless it is closing already), navigation goes back, the
+            // listeners follow. A slot no longer on the stack is left alone.
+            private static void TakeOff(Slot slot, bool closeScreen)
+            {
+                var index = _stack.IndexOf(slot);
+                if (index < 0) return;
+                var wasTop = index == _stack.Count - 1;
+                _stack.RemoveAt(index);
+                OnTakeOffForTests?.Invoke(slot.Screen);
+                if (closeScreen) CloseModalScreen(slot.Key);   // 销毁 Screen GameObject(有退场动画则成幽灵)
+                AfterSlotGone(slot, index, wasTop);
+                RefreshTopListener();
             }
 
             /// <summary>
@@ -259,34 +288,46 @@ namespace PromptUGUI.Application
             /// on the <c>IScreen</c> a <c>configure</c> hook got, or its root destroyed (spec 2026-11-23-close-reliability §3).
             /// Its await settles as cancelled, like <see cref="CloseAll"/>, and its slot goes without closing the Screen again.
             /// </summary>
+            /// <remarks>
+            /// Called from the Screen's own close, before it seals or destroys anything: the stack, the navigation and the
+            /// listeners are put right before the await settles, but the Screen is still closing then (spec
+            /// 2026-12-12-modal-settle-after-close MSC-D6).
+            /// </remarks>
             internal static void OnScreenClosedOutside(Screen screen)
             {
-                for (int i = 0; i < _stack.Count; i++)
-                {
-                    var slot = _stack[i];
-                    if (!ReferenceEquals(slot.Screen, screen)) continue;
-                    slot.Entry.Cancel(new OperationCanceledException("The dialog's Screen was closed directly"));
-                    _stack.RemoveAt(i);
-                    AfterSlotGone(slot);
-                    RefreshTopListener();
-                    PromoteWaiting();
-                    return;
-                }
+                Slot slot = null;
+                foreach (var s in _stack)
+                    if (ReferenceEquals(s.Screen, screen)) { slot = s; break; }
+                if (slot == null) return;
+                slot.Entry.MarkCancelled(new OperationCanceledException("The dialog's Screen was closed directly"));
+                Retire(slot, closeScreen: false);   // it is being closed already
             }
 
-            // The tail of a slot leaving the stack: navigation back to the dialog under it, or to the page.
-            private static void AfterSlotGone(Slot slot)
+            // The tail of a slot leaving the stack: navigation back to the dialog under it, or to the page. A layer under
+            // the top one moves nothing — the focus is in the dialog still up — but what the layer above it remembered was
+            // inside it, so that one takes over its memory (spec 2026-12-12-modal-settle-after-close §7).
+            private static void AfterSlotGone(Slot slot, int index, bool wasTop)
             {
-                if (UI.Navigation.IsEnabled)
+                if (!UI.Navigation.IsEnabled) return;
+                if (!wasTop)
                 {
-                    UI.Navigation.ContainmentRoot = _stack.Count > 0
-                        ? _stack[_stack.Count - 1].Screen.RootGameObject : null;  // 还原到新栈顶或解除
-                    // EventSystem.current is null in EditMode; mirror Screen.FindEventSystem fallback.
-                    var es = UnityEngine.EventSystems.EventSystem.current
-                             ?? UnityEngine.Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>();
-                    if (es != null && slot.PrevSelected != null)
-                        es.SetSelectedGameObject(slot.PrevSelected);
+                    if (index < _stack.Count) _stack[index].PrevSelected = slot.PrevSelected;
+                    return;
                 }
+                RestoreNavigation(slot.PrevSelected);
+            }
+
+            // The cage goes to the new top (or away), the focus back to where it was before the dialog that left came up.
+            private static void RestoreNavigation(GameObject prevSelected)
+            {
+                if (!UI.Navigation.IsEnabled) return;
+                UI.Navigation.ContainmentRoot = _stack.Count > 0
+                    ? _stack[_stack.Count - 1].Screen.RootGameObject : null;  // 还原到新栈顶或解除
+                // EventSystem.current is null in EditMode; mirror Screen.FindEventSystem fallback.
+                var es = UnityEngine.EventSystems.EventSystem.current
+                         ?? UnityEngine.Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>();
+                if (es != null && prevSelected != null)
+                    es.SetSelectedGameObject(prevSelected);
             }
 
             private static void RefreshTopListener()
@@ -326,14 +367,19 @@ namespace PromptUGUI.Application
                 var oce = new OperationCanceledException("Modal cancelled (CloseAll)");
                 for (int i = _stack.Count - 1; i >= 0; i--)
                 {
-                    _stack[i].Entry.Cancel(oce);
+                    CancelNow(_stack[i].Entry, oce);
                     CloseModalScreen(_stack[i].Key);
                 }
                 _stack.Clear();
-                _inFlight?.Cancel(oce);
-                while (_pending.Count > 0) _pending.Dequeue().Cancel(oce);
-                while (_waiting.Count > 0) _waiting.Dequeue().Cancel(oce);
+                if (_inFlight != null) CancelNow(_inFlight, oce);
+                while (_pending.Count > 0) CancelNow(_pending.Dequeue(), oce);
+                while (_waiting.Count > 0) CancelNow(_waiting.Dequeue(), oce);
                 AbandonInFlightPump();
+            }
+
+            private static void CancelNow(IModalEntry entry, Exception ex)
+            {
+                if (entry.MarkCancelled(ex)) entry.Settle();
             }
 
             // UI.UnloadAll / UI.ResetForTests 调用:取消所有 await,但不关 Screen
@@ -341,11 +387,11 @@ namespace PromptUGUI.Application
             internal static void CancelAllForTeardown()
             {
                 var oce = new OperationCanceledException("Modal cancelled (UI teardown)");
-                foreach (var slot in _stack) slot.Entry.Cancel(oce);
+                foreach (var slot in _stack) CancelNow(slot.Entry, oce);
                 _stack.Clear();
-                _inFlight?.Cancel(oce);
-                while (_pending.Count > 0) _pending.Dequeue().Cancel(oce);
-                while (_waiting.Count > 0) _waiting.Dequeue().Cancel(oce);
+                if (_inFlight != null) CancelNow(_inFlight, oce);
+                while (_pending.Count > 0) CancelNow(_pending.Dequeue(), oce);
+                while (_waiting.Count > 0) CancelNow(_waiting.Dequeue(), oce);
                 AbandonInFlightPump();
             }
 
