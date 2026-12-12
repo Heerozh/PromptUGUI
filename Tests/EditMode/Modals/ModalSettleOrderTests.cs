@@ -342,5 +342,85 @@ namespace PromptUGUI.Tests.Modals
             Assert.AreEqual(1, counted, "the code after the await no longer counts the cancelled one");
             Assert.AreEqual(1, UI.Modal.QueuedCount);
         }
+
+        // ── CloseAll and teardown (spec §4.1 / §4.2) ───────────────────────────────────────
+
+        [Test]
+        public void A_dialog_opened_by_code_CloseAll_cancelled_stays_up_and_answers()
+        {
+            var first = UI.Modal.OpenAsync(new FakeRequest());
+            Action<int> closeAgain = null;
+            Seen again = null;
+            _ = Then(first, () => again = Watch(UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, c) => closeAgain = c })));
+
+            UI.Modal.CloseAll();
+
+            Assert.IsNotNull(closeAgain, "the code CloseAll cancelled opened another dialog (its document is cached)");
+            Assert.IsTrue(UI.Modal.IsAnyOpen, "it is on the stack, not swept by the same CloseAll");
+            Assert.IsFalse(again.Resumed, "and its await is not cancelled");
+            var screen = UI.Modal.TopScreen;
+            closeAgain(5);
+            Assert.AreEqual(5, again.Result);
+            Assert.IsFalse(UI.Modal.IsAnyOpen);
+            Assert.IsNull(screen.RootGameObject, "answering it closes it");
+        }
+
+        [Test]
+        public void A_dialog_opened_by_code_CloseAll_cancelled_loads_and_comes_up()
+        {
+            var first = UI.Modal.OpenAsync(new FakeRequest());
+            var gate = Gate("test/slow");
+            Action<int> closeAgain = null;
+            Seen again = null;
+            _ = Then(first, () => again = Watch(UI.Modal.OpenAsync(
+                new FakeRequest { Src = "test/slow", OnBind = (_, c) => closeAgain = c })));
+
+            UI.Modal.CloseAll();
+            Assert.IsFalse(again.Resumed, "the CloseAll that cancelled the code that opened it does not cancel it");
+
+            gate.SetResult(Box("test/slow"));
+
+            Assert.IsNotNull(closeAgain, "it came up once its document loaded");
+            Assert.IsTrue(UI.Modal.IsAnyOpen);
+            closeAgain(6);
+            Assert.AreEqual(6, again.Result);
+        }
+
+        [Test]
+        public void UnloadAll_settles_its_cancellations_once_it_has_finished()
+        {
+            var first = UI.Modal.OpenAsync(new FakeRequest());
+            var firstScreen = UI.Modal.TopScreen;
+            bool? anyOpen = null, oldGone = null;
+            Seen reopened = null;
+            _ = Then(first, () =>
+            {
+                anyOpen = UI.Modal.IsAnyOpen;
+                oldGone = firstScreen.RootGameObject == null;
+                reopened = Watch(UI.Modal.OpenAsync(new FakeRequest()));
+            });
+
+            Assert.DoesNotThrow(() => UI.UnloadAll());
+
+            Assert.AreEqual(false, anyOpen, "the code after the await runs once the stack is empty");
+            Assert.AreEqual(true, oldGone, "and once the teardown has destroyed the old dialog");
+            Assert.IsTrue(UI.Modal.IsAnyOpen, "a dialog it opens comes up: the resolver survives UnloadAll");
+            Assert.IsFalse(reopened.Resumed, "and it is not cancelled");
+        }
+
+        [Test]
+        public void ResetForTests_settles_its_cancellations_once_it_has_finished()
+        {
+            var first = UI.Modal.OpenAsync(new FakeRequest());
+            using var cts = new CancellationTokenSource();
+            UI.Modal.OpenAsync(new FakeRequest(), ct: cts.Token);
+            bool? anyOpen = null;
+            _ = Then(first, () => anyOpen = UI.Modal.IsAnyOpen);
+
+            Assert.DoesNotThrow(() => UI.ResetForTests());
+
+            Assert.AreEqual(false, anyOpen, "the code after the await runs once the stack is empty");
+            Assert.AreEqual(0, UI.Modal.TokenRegistrationsForTests, "the token registrations went with the teardown");
+        }
     }
 }

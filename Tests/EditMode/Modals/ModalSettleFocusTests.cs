@@ -151,5 +151,18 @@ namespace PromptUGUI.Tests.Modals
             Assert.AreSame(B, Selected);
             Assert.IsNull(UI.Navigation.ContainmentRoot);
         }
+
+        [Test]
+        public void CloseAll_takes_the_cage_away_and_gives_back_the_focus_from_before_the_first_dialog()
+        {
+            UI.Modal.OpenAsync(new FakeRequest());
+            UI.Modal.OpenAsync(new FakeRequest());
+            Assume.That(Inside(Selected, UI.Modal.TopScreen), "precondition: the top dialog has the focus");
+
+            UI.Modal.CloseAll();
+
+            Assert.IsTrue(ReferenceEquals(UI.Navigation.ContainmentRoot, null), "no cage on a dialog that is gone");
+            Assert.AreSame(A, Selected);
+        }
     }
 }

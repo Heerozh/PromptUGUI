@@ -1172,6 +1172,9 @@ namespace PromptUGUI.Application
             _depGraph.Clear();
             // 源缓存跟着 loaded state 走：切场景 / Play→Stop→Play（[OnEnteringPlayMode] 也走这里）后重读
             DocumentCache.Clear();
+            // Last: the code those dialogs' awaits resume finds a UI that is torn down, not half of one
+            // (spec 2026-12-12-modal-settle-after-close §4.2).
+            Modal.SettleTornDown();
         }
 
         internal static void NotifyVariantChangedForReSolve() =>
@@ -1387,6 +1390,7 @@ namespace PromptUGUI.Application
             Controls.Internal.PopupBounds.ResetForTests();
             EscapeChain.ResetForTests();
             Modal.CancelAllForTeardown();
+            Modal.OnTakeOffForTests = null;
             Modals.ModalTokenRegistrations.Live = 0;
             Modals.LoadingOverlay.CancelAllForTeardown();
             Toasts.ToastOverlay.CancelAllForTeardown();
@@ -1437,6 +1441,8 @@ namespace PromptUGUI.Application
             HotReload.Enabled = true;
 #endif
             OnReset?.Invoke();
+            // Last, like UnloadAll (spec 2026-12-12-modal-settle-after-close §4.2).
+            Modal.SettleTornDown();
         }
 
         private static ControlRegistry CreateRegistryWithBuiltins()

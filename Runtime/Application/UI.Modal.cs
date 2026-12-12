@@ -33,6 +33,9 @@ namespace PromptUGUI.Application
             // 快照一份；快照与当前值不符即说明自己已被 teardown 抛弃，必须立刻退出、不再触碰
             // 任何共享状态，把所有权让给 teardown 之后新起的 pump。
             private static int _materializeEpoch;
+            // What the last teardown cancelled: settled once UI.UnloadAll / UI.ResetForTests has finished (spec
+            // 2026-12-12-modal-settle-after-close §4.2), so the cancelled code finds a UI that is torn down, not half of one.
+            private static readonly List<IModalEntry> _tornDown = new();
 
             public static int SortingOrderBase { get; set; } = 1000;
 
@@ -380,37 +383,83 @@ namespace PromptUGUI.Application
                 _inFlight = null;
             }
 
+            /// <remarks>
+            /// Everything is taken down first — the stack emptied, the queues cleared, the Screens closed, the navigation given
+            /// back — and every await settles after that (spec 2026-12-12-modal-settle-after-close §4.1): a dialog the
+            /// cancelled code opens is a new one, and stays.
+            /// </remarks>
             public static void CloseAll()
             {
-                var oce = new OperationCanceledException("Modal cancelled (CloseAll)");
-                for (int i = _stack.Count - 1; i >= 0; i--)
+                var slots = _stack.ToArray();
+                var taken = TakeAll(new OperationCanceledException("Modal cancelled (CloseAll)"));
+                try
                 {
-                    CancelNow(_stack[i].Entry, oce);
-                    CloseModalScreen(_stack[i].Key);
+                    // Top first, as they always closed. A dialog opened meanwhile (by an OnClosing hook) keeps its cage.
+                    for (int i = slots.Length - 1; i >= 0; i--) CloseModalScreen(slots[i].Key);
+                    if (slots.Length > 0 && _stack.Count == 0) RestoreNavigation(slots[0].PrevSelected);
                 }
-                _stack.Clear();
-                if (_inFlight != null) CancelNow(_inFlight, oce);
-                while (_pending.Count > 0) CancelNow(_pending.Dequeue(), oce);
-                while (_waiting.Count > 0) CancelNow(_waiting.Dequeue(), oce);
-                AbandonInFlightPump();
+                finally
+                {
+                    SettleAll(taken);
+                }
             }
 
-            private static void CancelNow(IModalEntry entry, Exception ex)
-            {
-                if (entry.MarkCancelled(ex)) entry.Settle();
-            }
-
-            // UI.UnloadAll / UI.ResetForTests 调用:取消所有 await,但不关 Screen
-            // —— modal Screen 在 UI._open 里,由 teardown 的 _open 循环统一关。
+            // UI.UnloadAll / UI.ResetForTests 调用:记下取消、清空,但不关 Screen —— modal Screen 在 UI._open 里,由 teardown
+            // 的 _open 循环统一关。结算由 SettleTornDown 在 teardown 的最后做(spec 2026-12-12-modal-settle-after-close §4.2)。
             internal static void CancelAllForTeardown()
             {
-                var oce = new OperationCanceledException("Modal cancelled (UI teardown)");
-                foreach (var slot in _stack) CancelNow(slot.Entry, oce);
+                var hadStack = _stack.Count > 0;
+                _tornDown.AddRange(TakeAll(new OperationCanceledException("Modal cancelled (UI teardown)")));
+                // The pages go too: no focus to give back, but no cage left on a dialog that is gone.
+                if (hadStack) UI.Navigation.ContainmentRoot = null;
+            }
+
+            /// <summary>Settles what the teardown cancelled. UI.UnloadAll / UI.ResetForTests call it last.</summary>
+            internal static void SettleTornDown()
+            {
+                if (_tornDown.Count == 0) return;
+                var taken = new List<IModalEntry>(_tornDown);
+                _tornDown.Clear();
+                SettleAll(taken);
+            }
+
+            // Records every dialog still owed an outcome as cancelled — the stack from the top, then the one loading, the
+            // ones about to load, the ones waiting: the order they were always cancelled in — and empties the system.
+            // Nothing settles here.
+            private static List<IModalEntry> TakeAll(Exception ex)
+            {
+                var taken = new List<IModalEntry>();
+                for (int i = _stack.Count - 1; i >= 0; i--) Take(_stack[i].Entry);
+                if (_inFlight != null) Take(_inFlight);
+                foreach (var entry in _pending) Take(entry);
+                foreach (var entry in _waiting) Take(entry);
                 _stack.Clear();
-                if (_inFlight != null) CancelNow(_inFlight, oce);
-                while (_pending.Count > 0) CancelNow(_pending.Dequeue(), oce);
-                while (_waiting.Count > 0) CancelNow(_waiting.Dequeue(), oce);
+                _pending.Clear();
+                _waiting.Clear();
                 AbandonInFlightPump();
+                return taken;
+
+                void Take(IModalEntry entry)
+                {
+                    if (entry.MarkCancelled(ex)) taken.Add(entry);
+                }
+            }
+
+            // In order, each once. One that throws (a continuation keeps its own exception, so it should not) does not keep
+            // the rest waiting.
+            private static void SettleAll(List<IModalEntry> taken)
+            {
+                foreach (var entry in taken)
+                {
+                    try
+                    {
+                        entry.Settle();
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(e);
+                    }
+                }
             }
 
 #if UNITY_EDITOR

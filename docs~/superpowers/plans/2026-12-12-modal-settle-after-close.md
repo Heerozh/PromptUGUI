@@ -59,12 +59,12 @@
 **Files:** `Runtime/Application/UI.Modal.cs`、`Runtime/Application/UI.cs`；`ModalSettleOrderTests.cs`、`ModalSettleFocusTests.cs`；
 `Tests/EditMode/Modals/ModalTeardownTests.cs`（直接调 `CancelAllForTeardown` 的那条补 `SettleTornDown()`）。
 
-- [ ] Red：`CloseAll` 取消的代码里重开对话框，文档已缓存与未缓存（闸门 resolver）两种 —— 新的在栈上、不被取消、能答完关掉；`CloseAll`
+- [x] Red：`CloseAll` 取消的代码里重开对话框，文档已缓存与未缓存（闸门 resolver）两种 —— 新的在栈上、不被取消、能答完关掉；`CloseAll`
   之后 `ContainmentRoot == null`、焦点回到栈底弹出前的控件；`UnloadAll` / `ResetForTests` 时取消的代码里重开对话框 —— 不抛异常、续体运行时
   旧对话框已销毁且 `IsAnyOpen == false`、`UnloadAll` 之后新开的能打开、`TokenRegistrationsForTests == 0`。
-- [ ] Green：`CloseAll` 收集 → 清空 → 关界面 → 还原导航 → 结算；`CancelAllForTeardown` 收集进 `_tornDown`、围栏置空；
+- [x] Green：`CloseAll` 收集 → 清空 → 关界面 → 还原导航 → 结算；`CancelAllForTeardown` 收集进 `_tornDown`、围栏置空；
   `SettleTornDown()` 接在 `UnloadAll` / `ResetForTests` 末尾。
-- [ ] 回归（Modal / Router / 离开确认）；提交。
+- [x] 回归（Modal / Router / 离开确认）；提交。
 
 ## Task 4：层级随时重排
 

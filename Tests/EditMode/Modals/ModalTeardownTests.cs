@@ -83,8 +83,10 @@ namespace PromptUGUI.Tests.Modals
                 new MessageBoxRequest { Text = "A", Buttons = MsgBtn.OK });
             Assert.IsFalse(UI.Modal.IsAnyOpen, "A is still loading — not on the stack yet");
 
-            // Teardown while the pump is parked mid-await.
+            // Teardown while the pump is parked mid-await. UnloadAll / ResetForTests settle what it
+            // cancelled last (spec 2026-12-12-modal-settle-after-close §4.2); called alone, settle here.
             UI.Modal.CancelAllForTeardown();
+            UI.Modal.SettleTornDown();
             Assert.Throws<System.OperationCanceledException>(
                 () => aTask.GetAwaiter().GetResult(),
                 "teardown cancels the in-flight modal");
