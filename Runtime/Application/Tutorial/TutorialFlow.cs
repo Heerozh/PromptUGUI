@@ -72,7 +72,9 @@ namespace PromptUGUI.Application
 
         /// <summary>
         /// Navigates past the Router's guards, holding the input while the route switches — a tap on the page coming or going
-        /// must not take the tutorial elsewhere (spec 2026-11-23-input-correctness §5).
+        /// must not take the tutorial elsewhere (spec 2026-11-23-input-correctness §5). It asks no page's leave confirmation
+        /// and voids one in progress: a dialog under the held input could not be answered, and a "stay" would leave the
+        /// script on the wrong page (spec 2026-12-12-router-leave-confirm §9).
         /// </summary>
         public async Awaitable Navigate(string name, RouteQuery query = null)
         {
@@ -81,7 +83,7 @@ namespace PromptUGUI.Application
             try
             {
                 UI.Router.BypassGuardsOnce();
-                await UI.Router.Open(name, query);
+                await UI.Router.Open(name, query, confirmLeave: false);
             }
             finally
             {

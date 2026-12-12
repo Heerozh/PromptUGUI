@@ -28,7 +28,7 @@ namespace PromptUGUI.Tests.Tutorial
             UI.Tutorial.UseProgressStore(
                 id => _store.TryGetValue(id, out var v) ? v : 0,
                 (id, n) => _store[id] = n);
-            var files = new Dictionary<string, string> { ["home"] = Xml("home") };
+            var files = new Dictionary<string, string> { ["home"] = Xml("home"), ["editor"] = Xml("editor") };
             UI.SourceResolver = src =>
                 AwaitableHelpers.Completed(files.TryGetValue(src, out var v) ? v : null);
             UI.Router.Map("home", "home");
@@ -115,6 +115,53 @@ namespace PromptUGUI.Tests.Tutorial
             Assert.AreEqual("home", UI.Router.Current);
             ClickThrough();
             run.GetAwaiter().GetResult();
+        }
+
+        // The overlay holds the pointer while t.Navigate switches the route: a leave confirmation's dialog could not be
+        // answered, and a "stay" would let the script carry on on the wrong page (spec 2026-12-12-router-leave-confirm §9).
+        [Test]
+        public void Flow_Navigate_skips_the_leave_confirmation()
+        {
+            var asked = 0;
+            UI.Router.Map("editor", "editor", parent: "home",
+                confirmLeave: (s, to, ct) => { asked++; return AwaitableHelpers.Completed(false); });
+            UI.Router.Open("editor").GetAwaiter().GetResult();
+
+            var run = UI.Tutorial.Run("t1", async t =>
+            {
+                await t.Navigate("home");
+                await t.Step(null, text: "a");
+            });
+            UI.Tutorial.TickForTests(0.016f);
+
+            Assert.AreEqual(0, asked, "the script's navigation asks nobody");
+            Assert.AreEqual("home", UI.Router.Current);
+            ClickThrough();
+            run.GetAwaiter().GetResult();
+        }
+
+        [Test]
+        public void Flow_Navigate_voids_a_question_in_progress()
+        {
+            var gate = new UnityEngine.AwaitableCompletionSource<bool>();
+            UI.Router.Map("editor", "editor", parent: "home", confirmLeave: (s, to, ct) => gate.Awaitable);
+            UI.Router.Open("editor").GetAwaiter().GetResult();
+            var asked = UI.Router.TryOpen("home");   // the player's own navigation, waiting on the page
+            Assume.That(asked.GetAwaiter().IsCompleted, Is.False, "precondition: the page is being asked");
+
+            var run = UI.Tutorial.Run("t1", async t =>
+            {
+                await t.Navigate("home");
+                await t.Step(null, text: "a");
+            });
+            UI.Tutorial.TickForTests(0.016f);
+
+            Assert.IsTrue(asked.GetAwaiter().IsCompleted, "the question was voided");
+            Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
+            Assert.AreEqual("home", UI.Router.Current);
+            ClickThrough();
+            run.GetAwaiter().GetResult();
+            gate.TrySetResult(false);   // too late: nobody listens
         }
 
         [Test]
