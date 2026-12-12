@@ -265,7 +265,7 @@ namespace PromptUGUI.Editor
             "stateReact",
             // Drag and drop (Control base [UIAttr]s, spec 2026-11-16-drag-drop): legal on every element, and carried
             // onto a template instance root by its invocation.
-            "drag", "drop", "dragHold", "dragHandle", "dragDuration",
+            "drag", "drop", "dragHold", "dragHandle", "dragDuration", "dragGhost", "dragGhostSize",
             // UI sound cues (spec 2026-11-23-ui-sfx-cues §9): legal on every element, carried onto a template instance
             // root by its invocation.
             "sfx",

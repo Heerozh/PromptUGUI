@@ -108,6 +108,47 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
+        public void Ghost_and_its_size_parse()
+        {
+            var s = Open("<Frame id='x' size='10x10' drag='unit' dragGhost='icon' dragGhostSize='64x48'>" +
+                         "<Image id='icon' size='5x5'/></Frame>");
+            var x = s.Get<Frame>("x");
+
+            Assert.AreEqual("icon", x.DragGhost);
+            Assert.AreEqual(new Vector2(64f, 48f), x.DragGhostSize);
+        }
+
+        [Test]
+        public void Ghost_none_and_size_auto_are_off()
+        {
+            var s = Open("<Frame id='x' size='10x10' drag='unit' dragGhost='none' dragGhostSize='auto'/>");
+            var x = s.Get<Frame>("x");
+
+            Assert.IsNull(x.DragGhost);
+            Assert.IsNull(x.DragGhostSize);
+        }
+
+        [Test]
+        public void A_bad_ghost_size_warns_and_keeps_the_previous_one()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(@"PUI-DRAG-VALUE.*dragGhostSize='big'"));
+            var s = Open("<Frame id='x' size='10x10' drag='unit' dragGhostSize='big'/>");
+
+            Assert.IsNull(s.Get<Frame>("x").DragGhostSize);
+        }
+
+        [Test]
+        public void A_template_invocation_carries_the_ghost_attributes_onto_its_root()
+        {
+            var s = Open("<Cell id='c' drag='unit' dragGhost='icon' dragGhostSize='32x32'/>",
+                "<Template name='Cell'><Frame size='40x40'><Image id='icon' anchor='stretch'/></Frame></Template>");
+            var c = s.Get<Frame>("c");
+
+            Assert.AreEqual("icon", c.DragGhost);
+            Assert.AreEqual(new Vector2(32f, 32f), c.DragGhostSize);
+        }
+
+        [Test]
         public void DragKind_written_from_code_installs_the_source()
         {
             var s = Open("<Frame id='x' size='10x10'/>");

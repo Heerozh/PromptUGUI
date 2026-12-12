@@ -965,7 +965,7 @@ namespace PromptUGUI.Tests.Editor
             var r = new ControlRegistry();
             r.Register<Frame>("Frame", null);
             var xsd = XsdGenerator.Generate(r);
-            foreach (var name in new[] { "drag", "drop", "dragHold", "dragHandle", "dragDuration" })
+            foreach (var name in new[] { "drag", "drop", "dragHold", "dragHandle", "dragDuration", "dragGhost", "dragGhostSize" })
             {
                 StringAssert.Contains($"name=\"{name}\"", xsd);
                 var first = xsd.IndexOf($"name=\"{name}\"", System.StringComparison.Ordinal);

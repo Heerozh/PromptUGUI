@@ -68,6 +68,89 @@ namespace PromptUGUI.Tests.EditMode.Lint
             Assert.AreEqual(0, Count(DragDropRules.HandleCode, "<Frame dragHandle='nope'/>"));
         }
 
+        // ───── PUI-DRAG-GHOST-ID (spec 2026-12-12-drag-ghost §7) ─────
+
+        // Both passes, as the CLI runs them: the document as written, then the tree the runtime builds.
+        private static int CountBoth(string code, string inner, string templates = "")
+            => DocumentLinter.Walk(Doc(inner, templates)).Count(i => i.Code == code);
+
+        [Test]
+        public void A_ghost_picture_inside_the_source_is_fine()
+        {
+            Assert.AreEqual(0, CountBoth(DragDropRules.GhostCode,
+                "<Btn drag='item' dragGhost='icon'><Frame><Image id='icon'/></Frame></Btn>" +
+                "<Frame drag='item' dragGhost='star'><Icon id='star' name='ui:star'/></Frame>" +
+                "<Frame drag='item' dragGhost='face'><RawImage id='face'/></Frame>"));
+        }
+
+        [Test]
+        public void The_source_itself_may_be_the_picture()
+        {
+            Assert.AreEqual(0, CountBoth(DragDropRules.GhostCode, "<Icon id='gem' name='ui:gem' drag='item' dragGhost='gem'/>"));
+        }
+
+        [Test]
+        public void A_ghost_that_names_nothing_inside_the_source_is_reported()
+        {
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode,
+                "<Frame id='card' drag='item' dragGhost='nope'><Image id='icon'/></Frame>"));
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode,
+                "<Frame drag='item' dragGhost='icon'/><Image id='icon'/>"), "next to the source is not inside it");
+        }
+
+        [Test]
+        public void A_ghost_that_names_something_other_than_a_picture_is_reported()
+        {
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode,
+                "<Frame drag='item' dragGhost='bg'><Frame id='bg' color='#333'/></Frame>"));
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode,
+                "<Frame drag='item' dragGhost='label'><Text id='label'>x</Text></Frame>"));
+        }
+
+        [Test]
+        public void A_ghost_behind_a_template_invocation_is_judged_on_the_expanded_tree()
+        {
+            const string tpl = "<Template name='Pic'><Frame><Image id='icon'/></Frame></Template>" +
+                               "<Template name='Box'><Frame><Frame id='icon'/></Frame></Template>";
+            Assert.AreEqual(0, Count(DragDropRules.GhostCode, "<Frame drag='item' dragGhost='icon'><Box/></Frame>", tpl),
+                "as written the invocation hides what is inside");
+            Assert.AreEqual(0, CountBoth(DragDropRules.GhostCode, "<Frame drag='item' dragGhost='icon'><Pic/></Frame>", tpl));
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode, "<Frame drag='item' dragGhost='icon'><Box/></Frame>", tpl),
+                "expanded, the node is a <Frame>");
+        }
+
+        [Test]
+        public void A_ghost_in_a_row_template_is_judged()
+        {
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode, "<ScrollList itemTemplate='Cell'/>",
+                "<Template name='Cell'><Btn drag='item' dragGhost='pic'><Image id='icon'/></Btn></Template>"));
+        }
+
+        [Test]
+        public void No_ghost_none_or_no_source_is_not_judged()
+        {
+            Assert.AreEqual(0, CountBoth(DragDropRules.GhostCode,
+                "<Frame drag='item' dragGhost='none'/><Frame dragGhost='nope'/><Frame drag='item'/>"));
+        }
+
+        [Test]
+        public void A_ghost_written_in_a_variant_is_judged_too()
+        {
+            Assert.AreEqual(1, CountBoth(DragDropRules.GhostCode,
+                "<Frame drag='item' dragGhost.portrait='nope'><Image id='icon'/></Frame>"));
+        }
+
+        [Test]
+        public void Ghost_sizes_are_WxH_or_auto()
+        {
+            Assert.AreEqual(0, Count(DragDropRules.ValueCode,
+                "<Frame drag='u' dragGhostSize='64x48'/><Frame drag='u' dragGhostSize='auto'/>" +
+                "<Frame drag='u' dragGhostSize='12.5x8'/>"));
+            Assert.AreEqual(1, Count(DragDropRules.ValueCode, "<Frame drag='u' dragGhostSize='64'/>"));
+            Assert.AreEqual(1, Count(DragDropRules.ValueCode, "<Frame drag='u' dragGhostSize='0x10'/>"), "positive only");
+            Assert.AreEqual(1, Count(DragDropRules.ValueCode, "<Frame drag='u' dragGhostSize.portrait='big'/>"));
+        }
+
         // ───── PUI-DRAG-REORDER / -CAROUSEL-CARD ─────
 
         private const string CardRow =

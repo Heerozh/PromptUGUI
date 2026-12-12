@@ -66,6 +66,15 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>The live drag, null outside one (a pending drop is not a drag any more).</summary>
         internal static DragInfo Current => s_state == State.Dragging ? s_info : null;
 
+        // dragGhost (spec 2026-12-12-drag-ghost): the picture following the pointer while the source stays, and the point the
+        // drop is judged at — the picture's centre. A probe event asks the raycast about that point when it is not the pointer.
+        private static DragGhost s_ghost;
+        private static PointerEventData s_probe;
+        private static EventSystem s_probeSystem;
+
+        /// <summary>The picture this drag carries in the source's place; null when the source itself is carried.</summary>
+        internal static DragGhost Ghost => s_ghost;
+
         /// <summary>Tests replace the raycast: screen point → what the pointer is over.</summary>
         internal static Func<Vector2, GameObject> HitTestForTests;
 
@@ -339,10 +348,18 @@ namespace PromptUGUI.Controls.Internal
             ForgetPress(src);
             SettleFlight.Complete(ctrl.LayoutHost);   // a flight still landing it ends here
 
+            // A picture follows instead and the source stays put (spec 2026-12-12-drag-ghost §5.1) — when the node can be
+            // one; otherwise it says why once, and the source is carried as without dragGhost (GH-D10).
+            var picture = DragGhost.Resolve(ctrl, out var why);
+            if (picture == null && why != null) src.WarnGhostOnce(why);
+
             var carry = new Carry(src, e.pressEventCamera);
             carry.Pin();
-            carry.TakeOut();
-            carry.Raise();
+            if (picture == null)
+            {
+                carry.TakeOut();
+                carry.Raise();
+            }
             carry.LiftAnchored = carry.Host.anchoredPosition;
             if (carry.Parent == null
                 || !RectTransformUtility.ScreenPointToLocalPointInRectangle(carry.Parent, e.pressPosition, carry.Cam, out carry.LiftLocal))
@@ -363,13 +380,21 @@ namespace PromptUGUI.Controls.Internal
             };
 
             EndPress(e);
+            if (picture != null)
+            {
+                // Released first (a pressed button's darkening is no part of it), before the lift hooks draw on the source.
+                s_ghost = DragGhost.Create(ctrl, picture, LiftGesture.IsTouch(e));
+                s_ghost.Follow(e.position, 0f);
+                s_info.ScreenPosition = s_ghost.HitPoint;
+            }
             // The user picked it up (spec 2026-11-23-ui-sfx-cues §7.11) — before the lift hooks and OnLift.
             ctrl.RaiseSfx(PromptUGUI.Lint.SfxRules.Lift, kind: SfxKind);
             // Hooks first (an authored <Animation on="lift"> starts now); the default look only for a source
-            // with no lift hook of its own — the two must not both write localScale.
+            // with no lift hook of its own — the two must not both write localScale. A source that stays put while its
+            // picture follows has no default look: it is not picked up, and does not grow (spec 2026-12-12-drag-ghost §5.1).
             var marker = src.Marker;
             if (marker != null) marker.Lift();
-            if (marker == null || !marker.HasLiftHook) src.Look.Apply(carry.Host);
+            if (s_ghost == null && (marker == null || !marker.HasLiftHook)) src.Look.Apply(carry.Host);
             s_carousel = carry.Host.GetComponentInParent<CarouselView>();
             if (s_carousel != null) s_carousel.HeldByDrag = true;
 
@@ -521,7 +546,7 @@ namespace PromptUGUI.Controls.Internal
                 foreach (var m in s_targets.ToArray())
                     if (m != null && !s_judged.Contains(m)) Judge(m);
             }
-            Follow();
+            Follow(dt);
             if (AutoScroll(dt)) Follow();
             UpdateHover();
         }
@@ -542,8 +567,22 @@ namespace PromptUGUI.Controls.Internal
                    && IsInteractable(ctrl);
         }
 
-        private static void Follow()
+        /// <summary>
+        /// Where the drop is judged (spec 2026-12-12-drag-ghost §5.3): the pointer, or the centre of the picture that follows
+        /// it — above a finger, so not the same point on a touch screen.
+        /// </summary>
+        private static Vector2 HitPoint => s_ghost != null ? s_ghost.HitPoint : s_pointer.position;
+
+        /// <summary><paramref name="dt"/> moves the picture's appearance on; 0 between frames (an OnDrag).</summary>
+        private static void Follow(float dt = 0f)
         {
+            if (s_ghost != null)
+            {
+                if (s_pointer == null) return;
+                s_ghost.Follow(s_pointer.position, dt);
+                s_info.ScreenPosition = s_ghost.HitPoint;
+                return;
+            }
             var c = s_carry;
             if (c?.Host == null || c.Parent == null || s_pointer == null) return;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(c.Parent, s_pointer.position, c.Cam, out var local))
@@ -567,8 +606,9 @@ namespace PromptUGUI.Controls.Internal
                 var viewport = list.ViewportRect;
                 if (viewport == null || !viewport.gameObject.activeInHierarchy) continue;
                 var cam = LiftLayer.CameraOf(viewport);
-                if (!RectTransformUtility.RectangleContainsScreenPoint(viewport, s_pointer.position, cam)) continue;
-                moved |= EdgeAutoScroller.Step(viewport, list.ContentRect, list.IsHorizontal, s_pointer.position, cam, dt);
+                var at = HitPoint;
+                if (!RectTransformUtility.RectangleContainsScreenPoint(viewport, at, cam)) continue;
+                moved |= EdgeAutoScroller.Step(viewport, list.ContentRect, list.IsHorizontal, at, cam, dt);
             }
             return moved;
         }
@@ -591,7 +631,7 @@ namespace PromptUGUI.Controls.Internal
         private static void UpdateHover()
         {
             if (s_pointer == null) return;
-            var top = TopHit(s_pointer.position);
+            var top = TopHit(HitPoint);
             var m = HoveredTarget(top, out var denied);
             SetHover(m, denied);
         }
@@ -601,9 +641,23 @@ namespace PromptUGUI.Controls.Internal
             if (HitTestForTests != null) return HitTestForTests(screen);
             var es = EventSystem.current;
             if (es == null) return null;
-            // The pointer's own event data: its position is the screen point, and it carries the display index.
+            // The pointer's own event data: its position is the screen point, and it carries the display index. Asked about
+            // another point (a picture above the finger), the same pointer through a probe.
+            var data = s_pointer;
+            if (screen != s_pointer.position)
+            {
+                if (s_probe == null || s_probeSystem != es)
+                {
+                    s_probe = new PointerEventData(es);
+                    s_probeSystem = es;
+                }
+                s_probe.position = screen;
+                s_probe.pointerId = s_pointer.pointerId;
+                s_probe.displayIndex = s_pointer.displayIndex;
+                data = s_probe;
+            }
             s_hits.Clear();
-            es.RaycastAll(s_pointer, s_hits);
+            es.RaycastAll(data, s_hits);
             return s_hits.Count > 0 ? s_hits[0].gameObject : null;
         }
 
@@ -659,7 +713,7 @@ namespace PromptUGUI.Controls.Internal
             UpdateHover();
             var carry = s_carry;
             var target = s_hover != null && !s_hoverDenied ? s_hover : null;
-            var ghost = carry.ScreenRect();
+            var ghost = s_ghost != null ? s_ghost.ScreenRect() : carry.ScreenRect();
 
             // 1. Structure first: whatever answers the drop sees a normal tree and may push into it (P9).
             carry.PutBack(pin: true);
@@ -677,6 +731,7 @@ namespace PromptUGUI.Controls.Internal
             s_info.CopyTo(drop);
             SetTarget(drop, target);
             drop.GhostRect = ghost;
+            drop.GhostMode = s_ghost != null;
             drop.Duration = carry.Ctrl.DragDuration;
             drop.InCallback = true;
             try { target.Owner?.RaiseDrop(drop); }
@@ -713,6 +768,21 @@ namespace PromptUGUI.Controls.Internal
             // without settling, and raise nothing (spec 2026-11-23-ui-sfx-cues §7.11).
             CueOutcome(carry.Ctrl, target, accepted);
             var duration = carry.Ctrl != null ? carry.Ctrl.DragDuration : Control.DefaultDragDuration;
+            if (s_ghost != null)
+            {
+                // The source never moved: the picture is what lands — or fades (spec 2026-12-12-drag-ghost §5.4).
+                if (accepted)
+                {
+                    LandGhost(s_ghost, drop.LandSet ? drop.LandOn : SingleSourceIn(target, drop.Kind), target, duration);
+                    FlyQueued(drop, duration);
+                    if (target != null) target.Receive();
+                }
+                else
+                {
+                    s_ghost.FadeOut(duration);
+                }
+                return;
+            }
             if (accepted)
             {
                 var land = drop.LandSet ? drop.LandOn : SingleSourceIn(target, drop.Kind);
@@ -734,6 +804,35 @@ namespace PromptUGUI.Controls.Internal
                 carry.FlyHomeFrom(from, duration);
             }
             if (carry.Source != null) carry.Source.Look.Undo(instant: false);
+        }
+
+        /// <summary>
+        /// Where a taken drop's picture goes (spec 2026-12-12-drag-ghost §5.4, GH-D7): into the control that shows what was
+        /// dropped, fitted to it — that control does not fly; otherwise into the target, never grown past its size on screen;
+        /// nowhere to go (the target is gone) — it fades.
+        /// </summary>
+        private static void LandGhost(DragGhost ghost, IControl land, DropTargetMarker target, float duration)
+        {
+            if (land is Control lc && lc.GameObject != null && lc.GameObject.activeInHierarchy)
+            {
+                var rt = lc.LayoutHost;
+                // The answer the layout gives AFTER whatever the drop changed.
+                if (rt.parent is RectTransform parent && parent.GetComponent<LayoutGroup>() != null)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+                var rect = LiftLayer.ScreenRect(rt, LiftLayer.CameraOf(rt));
+                if (!SettleFlight.OutOfSight(rt, rect))
+                {
+                    ghost.FlyInto(rect, mayGrow: true, duration);
+                    return;
+                }
+            }
+            var into = target != null && target.Owner is Control tc && tc.GameObject != null ? tc.LayoutHost : null;
+            if (into != null && into.gameObject.activeInHierarchy)
+            {
+                ghost.FlyInto(LiftLayer.ScreenRect(into, LiftLayer.CameraOf(into)), mayGrow: false, duration);
+                return;
+            }
+            ghost.FadeOut(duration);
         }
 
         // ───── UI sound cues (spec 2026-11-23-ui-sfx-cues §7.11) ─────
@@ -804,6 +903,7 @@ namespace PromptUGUI.Controls.Internal
             s_source = null;
             s_pointer = null;
             s_info = null;
+            s_ghost = null;   // what is left of it — a landing, a fade — is its own
             Runner.Ensure(listenForEscape: false);
             // The row goes back to its list last (spec 2026-12-12-virtual-list-drag §5.2): its drop hooks fired where it
             // was, and the lift is already off it (Settle / the cancel lowered it), so a row parked now carries nothing.
@@ -842,8 +942,17 @@ namespace PromptUGUI.Controls.Internal
             s_pendingTarget = target;
             s_pendingElapsed = 0f;
             drop.Owner = carry;
-            carry.TakeOut();
-            carry.Park(target.Owner?.LayoutHost, carry.Ctrl.DragDuration);
+            if (s_ghost != null)
+            {
+                // The picture waits over the target; the source never left its place (spec 2026-12-12-drag-ghost §5.5).
+                var over = target.Owner?.LayoutHost;
+                if (over != null) s_ghost.Park(LiftLayer.ScreenRect(over, LiftLayer.CameraOf(over)), carry.Ctrl.DragDuration);
+            }
+            else
+            {
+                carry.TakeOut();
+                carry.Park(target.Owner?.LayoutHost, carry.Ctrl.DragDuration);
+            }
             // The hovered target stays over — and armed — and starts waiting; every other one lets go (§7.10.1).
             s_hover = target;
             s_hoverDenied = false;
@@ -892,6 +1001,7 @@ namespace PromptUGUI.Controls.Internal
             s_sourceClosing?.Dispose();
             s_sourceClosing = null;
             LetGoOfPark();
+            s_ghost?.FadeOut(DurationOf(s_carry));
             var drop = s_pending;
             var target = s_pendingTarget;
             drop.Resolved = true;
@@ -947,6 +1057,8 @@ namespace PromptUGUI.Controls.Internal
         /// <summary><see cref="DropEvent.Land"/> after the drop has landed: fly it in from where it was let go, now.</summary>
         internal static void LandLate(DropEvent drop)
         {
+            // A picture chose where to go when it landed (spec 2026-12-12-drag-ghost §5.4).
+            if (drop.GhostMode) return;
             if (drop.LandOn is Control c && c.GameObject != null)
                 SettleFlight.FlyFrom(c.LayoutHost, drop.GhostRect, morph: true, drop.Duration, UI.Drag.SortingOrder);
         }
@@ -966,6 +1078,7 @@ namespace PromptUGUI.Controls.Internal
             carry.PutBack(pin: false);
             carry.Lower();
             if (src != null) src.Look.Undo(instant: true);
+            s_ghost?.FadeOut(DurationOf(carry));   // a picture fades where it is (spec 2026-12-12-drag-ghost §5.4)
             Finish(DragResult.Cancelled, null);
         }
 
@@ -1086,6 +1199,9 @@ namespace PromptUGUI.Controls.Internal
 
         // ───── helpers ─────
 
+        private static float DurationOf(Carry carry)
+            => carry?.Ctrl != null ? carry.Ctrl.DragDuration : Control.DefaultDragDuration;
+
         /// <summary>
         /// The row index of <paramref name="c"/> (or of the row it sits in) in the nearest <c>&lt;ScrollList&gt;</c> /
         /// <c>&lt;Carousel&gt;</c>, -1 outside one.
@@ -1156,6 +1272,7 @@ namespace PromptUGUI.Controls.Internal
             if (s_state == State.Dragging) CancelDrag();
             else if (s_state == State.Pending) EndPending(DragResult.Cancelled);
             SettleFlight.CompleteAll();
+            DragGhost.DestroyAll();
             ResetStatics();
         }
 
@@ -1174,6 +1291,9 @@ namespace PromptUGUI.Controls.Internal
             s_pendingTarget = null;
             s_pendingElapsed = 0f;
             s_carousel = null;
+            s_ghost = null;
+            s_probe = null;
+            s_probeSystem = null;
             s_targets.Clear();
             s_armed.Clear();
             s_denied.Clear();

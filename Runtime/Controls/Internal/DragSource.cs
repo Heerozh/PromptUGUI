@@ -183,6 +183,21 @@ namespace PromptUGUI.Controls.Internal
                    && RectTransformUtility.RectangleContainsScreenPoint(rt, e.pressPosition, e.pressEventCamera);
         }
 
+        private bool _ghostWarned;
+
+        /// <summary>
+        /// A <c>dragGhost</c> that cannot be the picture says why, once per source; the source itself is carried (spec
+        /// 2026-12-12-drag-ghost GH-D10, the <c>dragHandle</c> way) — the lint CLI (<c>PUI-DRAG-GHOST-ID</c>) tells first.
+        /// </summary>
+        internal void WarnGhostOnce(string why)
+        {
+            if (_ghostWarned) return;
+            _ghostWarned = true;
+            UILog.Warn(Owner,
+                $"[{PromptUGUI.Lint.DragDropRules.GhostCode}] dragGhost='{Owner.DragGhost}': {why} — the source itself is " +
+                "carried instead.");
+        }
+
         private void OnDestroy()
         {
             Look.Kill();

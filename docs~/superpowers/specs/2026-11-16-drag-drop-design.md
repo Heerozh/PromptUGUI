@@ -74,6 +74,8 @@
 **C. 跟手的图 = 用源的 IR 节点（`Control.SourceNode`）重新实例化一份。否决作为默认。** bind 回调或 C# 写进去的运行时
 内容（头像、名字、数量）全都没有，作者得为「图」再写一遍绑定，违背需求 4。保留为 v2 的 `dragGhost="Template"`：
 「原物留在原处、另一张图跟手」的复制语义（商店 → 槽位那种），那时作者本来就要说清楚图长什么样。
+（2026-12-12 已做，换了形态：`dragGhost` 指向源里的一张图，库新建一张图抄它的显示状态，不用 C# —
+`2026-12-12-drag-ghost-design.md`。）
 
 **D. RenderTexture 快照。否决。** Overlay 画布要另搭相机才能渲进 RT；玻璃 / 雾采样的是背景；每次拿起一次离屏渲染。
 
@@ -675,7 +677,7 @@ PlayMode（`Tests/PlayMode/Controls/DragDropPlayTests.cs`，真 `EventSystem` + 
 
 | # | 决策 | 理由 | 备选 |
 |---|---|---|---|
-| DND-D1 | 拖的是**本体**，原地抬层；源原来的位置在拖动中变空（可用 `<Show on="lift@x">` 画空位） | 零配置、像素级一致（P1）；阵形移动本来就是「拿走」 | 「原物留着、另一张图跟手」→ v2 `dragGhost="Template"` |
+| DND-D1 | 拖的是**本体**，原地抬层；源原来的位置在拖动中变空（可用 `<Show on="lift@x">` 画空位） | 零配置、像素级一致（P1）；阵形移动本来就是「拿走」 | 「原物留着、另一张图跟手」→ v2（2026-12-12 已做：`dragGhost`，见 `2026-12-12-drag-ghost-design.md`） |
 | DND-D2 | 抬层 = 嵌套 Canvas（overrideSorting、复制 channel / gamma、无 raycaster），拿起时加、飞完摘 | P2–P5 | reparent 到顶层 Canvas（§3-E） |
 | DND-D3 | 落点 = `RaycastAll` 最上层命中向上找；目标只在武装期可命中 | P6 / P7 | 几何判定 |
 | DND-D4 | 属性做在 `Control` 基类：`drag` / `drop` / `dragHold` / `dragHandle` / `dragDuration`；C# 名 `DragKind` / `DropKinds` | 行为不是部件；Variant 可切 | 包装元素 |
@@ -701,7 +703,8 @@ PlayMode（`Tests/PlayMode/Controls/DragDropPlayTests.cs`，真 `EventSystem` + 
 - **手柄 / 键盘「搬运模式」**：Submit 拿起、方向键在 armed 目标间移动、Submit 放下、Cancel 放回。会话的拿起 / 悬停 /
   放下 / 取消是与输入无关的 API，指针只是其中一个驱动，v2 加一个方向驱动即可；还要设计目标不是 Selectable 时的焦点代理、
   `<FocusCursor>` 带着图走。
-- `dragGhost="Template"`：原物留着，另一张图跟手（复制语义），C# 在 `OnLift` 里绑图。
+- `dragGhost="Template"`：原物留着，另一张图跟手（复制语义），C# 在 `OnLift` 里绑图 —— 2026-12-12 已做，换了形态（指向源里的
+  一张图、库抄它的显示状态、不用 C#）：`2026-12-12-drag-ghost-design.md`。
 - 列表内排序 + 拖出列表（reorder 行里的 `drag=`）。
 - 虚拟列表的行作拖源（会话期间钉住源行）—— 2026-12-12 已做：`2026-12-12-virtual-list-drag-design.md`。
 - 悬停在 `<Tab>` / 翻页按钮上一段时间自动切页（spring-loaded）。

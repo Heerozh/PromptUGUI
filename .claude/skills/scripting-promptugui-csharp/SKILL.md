@@ -819,6 +819,12 @@ void Refresh()
 UI.Drag.OnEnd.Subscribe(_ => { if (dirty) { dirty = false; Refresh(); } }).AddTo(screen);
 ```
 
+- **A source with `dragGhost`** (XML: the source stays put and a picture of one of its images follows — a shop, a
+  library) needs no C# of its own; the same events come. Two things read differently: **`ScreenPosition`** is where the
+  drop is judged — the picture's centre, which with a finger is **above** the finger (raycast your 3D world from there,
+  not from the touch); and **`e.Land(control)`** names where the **picture** flies (fitted to it) — that control does not
+  fly itself; `null` / no such control = into the target. A `Land` called after it has landed does nothing. A rejected,
+  returned or cancelled drop fades the picture where it is; the source never moved.
 - **Lock a source** with `Interactable = false` (a drag declared in the XML is replayed on every ReSolve; don't switch
   `DragKind` off from code to lock it). `UI.Drag.SortingOrder` (4000) is the layer a lifted thing draws in.
 
@@ -1685,7 +1691,9 @@ DRAG & DROP    UI.Drag.OnDrop          Observable<DropEvent> — any accepted dr
                control.DragData        what it stands for (source item / target slot); set in EVERY bind (rows are recycled);
                                        e.Data / e.SourceIndex are taken at the lift (a virtual list keeps the dragged row)
                control.CanDrop         Func<DragInfo,bool> — target acceptance, asked once per lift (refused = drop-deny)
-               e.Land(c) / e.Fly(c, from: t)   what flies in (default: the target's one same-kind source) / extra flight (swap)
+               e.Land(c) / e.Fly(c, from: t)   what flies in (default: the target's one same-kind source) / extra flight (swap);
+                                       with dragGhost: where the picture flies (c itself stays)
+               e.ScreenPosition        where the drop is judged: the pointer — with dragGhost and a finger, the picture above it
                e.Reject()              goes home; e.Defer() + later e.Accept(() => push) / e.Reject() = wait for a server
                UI.Drag.OnLift / OnHover / OnEnd(Result) / Current / IsDragging / IsPending / Cancel() / PendingTimeout
 SOUND          UI.Sfx.OnCue            Observable<SfxCue> — Kind / Action / Key / DefaultKey / Source / Target / Screen;

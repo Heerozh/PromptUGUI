@@ -1076,6 +1076,15 @@ namespace PromptUGUI.Controls
         /// <summary>Length of the landing / going-home flight.</summary>
         internal float DragDuration { get; private set; } = DefaultDragDuration;
 
+        /// <summary>
+        /// Id of the picture inside the source (or the source itself) that follows the pointer while the source stays
+        /// where it is; null = the source itself is carried (spec 2026-12-12-drag-ghost §4).
+        /// </summary>
+        internal string DragGhost { get; private set; }
+
+        /// <summary>The box that picture is fitted into, in canvas units; null = the node's own size on screen.</summary>
+        internal Vector2? DragGhostSize { get; private set; }
+
         /// <summary><c>dragHold</c>: <c>auto</c> (mouse 0, a finger in a scroller 0.4s) or a duration.</summary>
         [UIAttr("dragHold"), Preserve]
         public string DragHoldAttr
@@ -1113,6 +1122,30 @@ namespace PromptUGUI.Controls
                     PromptUGUI.Application.UILog.Warn(this,
                         $"[{PromptUGUI.Lint.DragDropRules.ValueCode}] dragDuration='{value}' is not a duration " +
                         "(0.18s / 180ms / 0.18); keeping the previous value.");
+            }
+        }
+
+        /// <summary>
+        /// <c>dragGhost</c>: id of an <c>&lt;Image&gt;</c> / <c>&lt;Icon&gt;</c> / <c>&lt;RawImage&gt;</c> inside the source — a copy
+        /// of it follows the pointer and the source stays put; <c>none</c> = off.
+        /// </summary>
+        [UIAttr("dragGhost"), Preserve]
+        public string DragGhostAttr
+        {
+            set => DragGhost = PromptUGUI.Lint.DragDropRules.ParseGhost(value);
+        }
+
+        /// <summary><c>dragGhostSize</c>: <c>WxH</c> the picture is fitted into (uniformly); <c>auto</c> = its size on screen.</summary>
+        [UIAttr("dragGhostSize"), Preserve]
+        public string DragGhostSizeAttr
+        {
+            set
+            {
+                if (PromptUGUI.Lint.DragDropRules.TryParseGhostSize(value, out var size, out var error))
+                    DragGhostSize = size.HasValue ? new Vector2(size.Value.W, size.Value.H) : null;
+                else
+                    PromptUGUI.Application.UILog.Warn(this,
+                        $"[{PromptUGUI.Lint.DragDropRules.ValueCode}] dragGhostSize='{value}' {error}; keeping the previous value.");
             }
         }
 

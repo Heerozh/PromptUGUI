@@ -154,7 +154,7 @@ namespace PromptUGUI.Controls.Internal
         /// its window for a drag. The lift layer is not clipped by the viewport, so a flight there would cross the UI around
         /// the list and vanish on landing.
         /// </summary>
-        private static bool OutOfSight(RectTransform rt, Rect destination)
+        internal static bool OutOfSight(RectTransform rt, Rect destination)
         {
             var content = rt.GetComponentInParent<ScrollListContentMarker>();
             var list = content != null ? content.Owner : null;

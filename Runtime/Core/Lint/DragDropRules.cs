@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using PromptUGUI.IR;
 using Unity.Scripting.LifecycleManagement;
 
@@ -15,12 +16,52 @@ namespace PromptUGUI.Lint
     {
         public const string ValueCode = "PUI-DRAG-VALUE";
         public const string HandleCode = "PUI-DRAG-HANDLE-ID";
+        public const string GhostCode = "PUI-DRAG-GHOST-ID";
         public const string ReorderCode = "PUI-DRAG-REORDER";
         public const string CarouselCardCode = "PUI-DRAG-CAROUSEL-CARD";
         public const string NoTargetCode = "PUI-DROP-NO-SOURCE";
 
         /// <summary>The attributes every element takes, and a template invocation carries onto its root.</summary>
-        public static readonly string[] Attributes = { "drag", "drop", "dragHold", "dragHandle", "dragDuration" };
+        public static readonly string[] Attributes =
+        {
+            "drag", "drop", "dragHold", "dragHandle", "dragDuration", "dragGhost", "dragGhostSize",
+        };
+
+        /// <summary>
+        /// The tags a <c>dragGhost</c> picture is copied from (spec 2026-12-12-drag-ghost GH-D1): one picture, whose state
+        /// the runtime copies field by field — a subtree of the library's own graphics cannot be cloned.
+        /// </summary>
+        public static readonly string[] GhostTags = { "Image", "Icon", "RawImage" };
+
+        /// <summary><c>dragGhost=</c>: the id of a node inside the source; <c>none</c> / empty = off (null).</summary>
+        public static string ParseGhost(string value)
+        {
+            var v = value?.Trim();
+            return string.IsNullOrEmpty(v) || v == "none" ? null : v;
+        }
+
+        /// <summary>
+        /// <c>dragGhostSize=</c>: <c>WxH</c>, two positive numbers in canvas units — the box the picture is fitted into;
+        /// <c>auto</c> / empty = the node's own size on screen (<paramref name="size"/> null).
+        /// </summary>
+        public static bool TryParseGhostSize(string value, out (float W, float H)? size, out string error)
+        {
+            size = null;
+            error = null;
+            var v = value?.Trim();
+            if (string.IsNullOrEmpty(v) || v == "auto") return true;
+            var x = v.IndexOf('x');
+            if (x > 0 && x < v.Length - 1 && v.IndexOf('x', x + 1) < 0
+                && float.TryParse(v.Substring(0, x), NumberStyles.Float, CultureInfo.InvariantCulture, out var w)
+                && float.TryParse(v.Substring(x + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var h)
+                && w > 0f && h > 0f)
+            {
+                size = (w, h);
+                return true;
+            }
+            error = "is not 'WxH' (two positive numbers, e.g. 64x64) or 'auto'";
+            return false;
+        }
 
         /// <summary>
         /// Whether <paramref name="n"/> writes <paramref name="attr"/> at all — base or any variant.
@@ -127,6 +168,9 @@ namespace PromptUGUI.Lint
             foreach (var (attr, value) in Values(n, styles, "dragDuration"))
                 if (!IsDuration(value, allowAuto: false))
                     yield return BadValue(n, attr, value, "is not a duration (0.18s / 180ms / 0.18)");
+            foreach (var (attr, value) in Values(n, styles, "dragGhostSize"))
+                if (!TryParseGhostSize(value, out _, out var error))
+                    yield return BadValue(n, attr, value, error);
         }
 
         private static LintIssue BadValue(ElementNode n, string attr, string value, string error) =>
@@ -151,6 +195,50 @@ namespace PromptUGUI.Lint
             yield return new LintIssue(HandleCode, n.Tag, n.Id,
                 $"<{n.Tag} id='{n.Id}'>: dragHandle=\"{handle}\" names no node inside this drag source. At runtime the " +
                 "whole source lifts instead.");
+        }
+
+        /// <summary>
+        /// <c>PUI-DRAG-GHOST-ID</c> (spec 2026-12-12-drag-ghost §7): <c>dragGhost="x"</c> on a drag source whose subtree — itself
+        /// included — holds no <c>id="x"</c>, or holds one that is not an <c>&lt;Image&gt;</c> / <c>&lt;Icon&gt;</c> /
+        /// <c>&lt;RawImage&gt;</c>. At runtime the source itself is carried instead (warned once). A subtree that still holds a
+        /// template invocation (the document as written) cannot be judged: the expanded pass sees through it.
+        /// </summary>
+        public static IEnumerable<LintIssue> CheckGhost(ElementNode n, StyleAttributeView styles = null)
+        {
+            styles ??= StyleAttributeView.Empty;
+            if (!BuiltinTags.IsBuiltin(n.Tag) || !DeclaresSource(n, styles)) yield break;
+            foreach (var (attr, value) in Values(n, styles, "dragGhost"))
+            {
+                var id = ParseGhost(value);
+                if (id == null) continue;
+                var unknown = false;
+                var found = FindId(n, id, ref unknown);
+                if (found == null)
+                {
+                    if (unknown) continue;
+                    yield return new LintIssue(GhostCode, n.Tag, n.Id,
+                        $"<{n.Tag} id='{n.Id}'>: {attr}=\"{id}\" names no node inside this drag source. At runtime the source " +
+                        "itself is carried instead.");
+                    continue;
+                }
+                // A template invocation's root: its tag is known once expanded.
+                if (!BuiltinTags.IsBuiltin(found.Tag) || Array.IndexOf(GhostTags, found.Tag) >= 0) continue;
+                yield return new LintIssue(GhostCode, n.Tag, n.Id,
+                    $"<{n.Tag} id='{n.Id}'>: {attr}=\"{id}\" names a <{found.Tag}> — the picture that follows is copied " +
+                    "from an <Image>, an <Icon> or a <RawImage>. At runtime the source itself is carried instead.");
+            }
+        }
+
+        private static ElementNode FindId(ElementNode n, string id, ref bool unknown)
+        {
+            if (n.Id == id) return n;
+            foreach (var child in n.Children)
+            {
+                if (!BuiltinTags.IsBuiltin(child.Tag)) unknown = true;
+                var found = FindId(child, id, ref unknown);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         private static bool HoldsId(ElementNode n, string id, ref bool unknown)
