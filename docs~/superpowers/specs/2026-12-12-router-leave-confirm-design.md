@@ -1,6 +1,6 @@
 # 路由页的离开前确认 —— 拿掉一页之前先问它
 
-> 状态：**实施中**（2026-12-12）。§11 的决策 RLC-D1…D9 按推荐实施。分支 `feat/router-leave-confirm`，plan 见
+> 状态：**已实施**（2026-12-12，实施记录见 §16）。§11 的决策 RLC-D1…D9 按推荐实施。分支 `feat/router-leave-confirm`，plan 见
 > `docs~/superpowers/plans/2026-12-12-router-leave-confirm.md`。
 > 需求：一个路由页可以登记离开前的确认（异步，答「走」或「不走」）。凡是要把这一页从路由链上拿掉的导航都先等它答：返回、Esc、
 > `Open` 别的页、`Navigate` 深链都算。这一页上面还盖着子页时也算：从子页直接跳去别处同样要问；打开它自己的子页不算离开。答「不走」：
@@ -179,6 +179,8 @@ if (await UI.Router.TryNavigate(url) == RouteOutcome.Arrived) MarkNotificationRe
   Esc 触发的 `_ = Back()` 没有人 await，不记就丢了）；异常交给本请求的 await 方。`OperationCanceledException` 而又不是 Router 自己取消的（对话框被别处的 `UI.Modal.CloseAll()` 关掉，没有回答）按「不走」
   处理，不记错误。
 - **一直不结束**：询问期一直持续，普通导航全被丢弃；不问的导航、`Reset`、`UnloadAll` 能打破它。文档写明回调必须结束。
+- **每次询问返回新的 `Awaitable`**（`async` lambda 自然如此）：把存起来的同一个 `.Awaitable` 再交出去，第二次被问时就在池化的
+  `Awaitable` 里出错（实现时测试替身踩到过，§16）。
 - `screen` 是这一页当前的实例；`to` 是本请求的目标路由名（`Back` 时是父路由）。
 
 ## 8. 请求的结局与等待者
@@ -293,3 +295,22 @@ PlayMode：§10 的待验证项（真实 Esc 按键 → 同步弹出确认框）
 5. 问过的导航先加载再拆（RLC-D6）。
 6. `TryOpen` / `TryNavigate` / `RouteOutcome`；`t.Navigate` 改用 `confirmLeave: false`。
 7. PlayMode 验证项；docs：skill、router spec 更正、实施记录。
+
+## 16. 实施记录（2026-12-12）
+
+按 plan 分步提交，一个 PR。与正文的出入、实现中才看清的细节：
+
+| 处 | 记录 |
+|---|---|
+| 顺序 | `TryOpen` / `TryNavigate` / `RouteOutcome` 与按请求结算一起落在第一步（plan Task 1）：之后每一步的测试都直接读结局。§15 的里程碑 6 只剩教程 |
+| 结算 | `Reset` / 拆除截下的请求，在停用整条链**之后**才结算：等待者在主线程上内联恢复，若它接着导航，不会撞上拆到一半的链。`Reset` 时已经到达、只等 pump 空闲的请求按自己的结局（`Arrived`）结算，在跑的、待办的记 `Superseded` |
+| 作废 | `AbandonPump` 先推进 epoch、再作废询问 —— 作废会内联恢复 pump，它看到 epoch 已变就返回。作废的登记在**调用回调之后**才挂：回调内部同步作废了自己的问题（用 `confirmLeave: false` 导航、调 `Reset`），登记挂在已取消的 token 上会当场回答 Voided。询问用的 `CancellationTokenSource` 不 Dispose：问题被作废之后，回调还可能往它的 token 上登记 |
+| P5 | 回调里的普通导航被丢弃、立即结算，`await` 它当场返回 —— 死锁不存在了；回调里的不问导航作废自己的问题并到达。两条都有用例钉住 |
+| 回调 | 返回 null 与抛异常同样处理（`InvalidOperationException`，记日志，交给请求）。错误日志用 `[PromptUGUI]` 前缀、页面根作 context，与 Prompt 失败的日志同一写法：出错的是路由，不是节点，所以不走 `UILog` |
+| 预加载 | 加载完目标链之后再读一次链（加载也花了时间），才开始拆 |
+| 测试替身 | 「丢弃」实现之前，排队的导航又问了一遍，替身把同一个 `AwaitableCompletionSource` 的 `.Awaitable` 交给 Router 两次，第二次在池化的 `Awaitable` 里抛 NRE（`Awaiter.IsCompleted`）。写进 §7 与 C# skill：每次询问返回新的 `Awaitable` |
+| §10 待验证项 | 已验证：`RouterLeaveConfirmPlayTests`（Input System 测试夹具，只加键盘、不碰 EventSystem）—— 真实 Esc → routed Modal 的 `Back()` → 回调在按键回调里同步弹出 `MessageBox`（它的 Esc 监听在回调里建图并启用），没有 Input System 断言；再按 Esc 由对话框答 No（不走）；第三次答 Yes 回到父页 |
+
+回归：EditMode / EditorOnly / PlayMode 全量在宿主工程中跑通，只有 `I18nFontSwapTests` 的 2 条失败 —— 测试环境里另有一份
+`PromptUGUISettings` 资产时，`Instance` 取到它而不是测试自建的实例，断言的字体随之不对；该测试不经过 Router / 教程，与本改动无关。
+`dotnet format --verify-no-changes --severity warn` 干净。

@@ -1803,7 +1803,8 @@ LOADING        var h = Loading.Open(text, configure); h.Close()  idempotent; h.I
 ROUTER         UI.Router.Scheme = "myapp"                   optional scheme enforcement (null = any/none)
                UI.Router.Map(name, src, screen=null,        register a Page or Modal destination
                              present=Page, parent=null,
-                             onEnter: (screen,q)=>{})
+                             onEnter: (screen,q)=>{},
+                             confirmLeave: async (screen,to,ct)=>bool)   asked before it leaves the chain; false = stay
                UI.Router.MapTab(name, parent, tabId,        register a Tab destination (selects <Tab> in host)
                                 onEnter: (screen,q)=>{})
                UI.Router.MapPrompt(name, parent, run)       register a Prompt (async flow, no screen)
@@ -1815,7 +1816,10 @@ ROUTER         UI.Router.Scheme = "myapp"                   optional scheme enfo
                await UI.Router.Open("name", query)          with RouteQuery
                await UI.Router.Navigate("myapp://name?k=v") parse URL then Open
                await UI.Router.Back()                       navigate to parent; no-op at root
-               await UI.Router.Reset()                      close entire chain
+               Open/Navigate/Back(..., confirmLeave: false) ask no page; void a question in progress
+               await UI.Router.TryOpen(name, query)         → RouteOutcome Arrived / Declined / Dropped / Superseded
+               await UI.Router.TryNavigate(url)             same, URL form (errors still throw)
+               await UI.Router.Reset()                      close entire chain (asks nobody; voids a question)
                UI.Router.Transition = RouteTransition.Sequential   wait for the outgoing page's exit before building the next (default Overlap)
                UI.Router.PageSortingOrderBase = 0           routed Page sortingOrder = Base + depth × Step (depth = Pages ahead in the chain)
                UI.Router.PageSortingOrderStep = 10          ≥ 4 (setter throws); overrides the configurator on routed Pages
@@ -2114,7 +2118,7 @@ public static class UI.Modal {
   | 2 | An open `<Dropdown>` list | the list closes | the list closes |
   | 3 | An open popup (`<Popover>` / `<TabMenu>` / a suggestion list) not under the top dialog | the popup closes | the popup closes |
   | 4 | An ad-hoc dialog | the top dialog's `TryEscape` (refusing still consumes it) | — |
-  | 5 | A routed `Modal` on top of the chain | `UI.Router.Back()` (a guard's rejection still consumes it) | — |
+  | 5 | A routed `Modal` on top of the chain | `UI.Router.Back()` (a guard's rejection, a leave confirmation being asked or answering "stay", still consumes it) | — |
   | 6 | A text field being edited | Escape: consumed — TMP cancels the edit (rolling the text back); Start: not consumed | consumed — TMP cancels the edit |
 
   So a dialog with a menu open inside it survives the press that closes the menu, and a routed
@@ -2554,7 +2558,7 @@ UI.Router.Clear();            // remove all registrations (does not close active
 
 **`Map` parameters** (full signature):
 ```
-UI.Router.Map(name, src, screen = null, present = RoutePresent.Page, parent = null, onEnter = null)
+UI.Router.Map(name, src, screen = null, present = RoutePresent.Page, parent = null, onEnter = null, confirmLeave = null)
 ```
 - `name` — stable opaque destination id used in URLs and `Open()` calls.
 - `src` — `.ui.xml` src key (resolved on first navigation to that route, not at registration).
@@ -2562,6 +2566,7 @@ UI.Router.Map(name, src, screen = null, present = RoutePresent.Page, parent = nu
 - `present` — `RoutePresent.Page` (default) or `RoutePresent.Modal` (overlay panel with sorting-order bump and ESC→Back).
 - `parent` — parent route name (`null` = root). Declared at registration; not encoded in URLs.
 - `onEnter` — `Action<IScreen, RouteQuery>` called each time this node is entered or re-entered.
+- `confirmLeave` — `RouteLeaveConfirm` = `Awaitable<bool> (IScreen screen, string to, CancellationToken ct)`, asked before any navigation takes this page off the chain; answer `false` to stay. See **Leave confirmation** below.
 
 **`MapTab` parameters**:
 ```
@@ -2589,7 +2594,18 @@ await UI.Router.Navigate("myapp://details?id=42&tab=info");   // URL form
 
 await UI.Router.Back();    // navigate to Current's parent; no-op at root
 await UI.Router.Reset();   // close the entire chain (does not clear registrations)
+
+await UI.Router.Open("login", confirmLeave: false);           // asks no page (see Leave confirmation); also on Navigate / Back
 ```
+
+**Each call is one request, settled with its own result.** `Open` / `Navigate` / `Back` complete normally when the request arrived, when a page's leave confirmation answered "stay" (**declined**), when it came while a page was being asked (**dropped**), or when it was **superseded** — a later request replaced it before it ran (latest wins), or `Reset` cut it. They throw only that request's own error: `RouteException`, a failed load, a `confirmLeave` that threw (a guard's `NavigationRejectedException` is thrown at the call, as before). A request replaced by one that fails does not get that error; one that failed throws even if a later request then succeeds. To learn how a request ended, use the `Try` forms:
+
+```csharp
+RouteOutcome outcome = await UI.Router.TryOpen("details", query);   // Arrived / Declined / Dropped / Superseded
+if (await UI.Router.TryNavigate(url) == RouteOutcome.Arrived) MarkNotificationRead();
+```
+
+`TryOpen` / `TryNavigate` take the same `confirmLeave` argument and throw what `Open` / `Navigate` throw.
 
 **Exit animations.** A deactivated page plays whatever its XML bound to `close` (`<Animation on="open" reverse-on="close">`) and is destroyed when that finishes; `Open` / `Back` return as soon as the chain is reconciled, not when the ghost is gone. By default (`RouteTransition.Overlap`) the incoming page is built immediately, so the two overlap for the length of the exit. Pages are layered by route depth (see **Layering** below) and an exiting page steps one below its slot, which gives push and pop the expected stacking: a child slides in over its parent, a child leaving with `Back` slides out over it, and a sibling coming in draws above the one going out. `UI.Router.Transition = RouteTransition.Sequential` instead waits for the outgoing page to be destroyed before building the next (no two full screens drawn at once; navigation feels a `duration` slower).
 
@@ -2606,8 +2622,8 @@ UI.Router.Changed += () => Debug.Log(UI.Router.Current);  // event Action; fires
 Register a predicate that vetoes navigation before it runs. Any guard returning `false` makes the next `Open` / `Navigate` / `Back` throw `NavigationRejectedException` **synchronously** — the chain is unchanged and `Changed` does not fire.
 
 ```csharp
-// Block leaving the current screen while there are unsaved changes.
-Func<string, bool> guard = name => !HasUnsavedChanges;   // false → rejected
+// Lock navigation while a match is being set up.
+Func<string, bool> guard = name => !MatchLoading;   // false → rejected
 UI.Router.AddGuard(guard);
 // ...later
 UI.Router.RemoveGuard(guard);   // removed by reference — keep the delegate instance
@@ -2616,6 +2632,49 @@ UI.Router.RemoveGuard(guard);   // removed by reference — keep the delegate in
 - The guard receives the **target route name**. Keep guards pure (no navigation side effects).
 - `AddGuard(null)` throws `ArgumentNullException`. Guards are cleared on `UI.ResetForTests()` and when a Play session starts (see *Teardown & reconnect* below) — add yours at boot. `UI.Router.Clear()` does not remove guards.
 - The tutorial system (below) uses a guard internally to lock navigation for the duration of a `Run`.
+- **To keep a page with unsaved changes from being left, use its leave confirmation (next section), not a guard.** A guard is global, synchronous, sees only the target name — it cannot tell whether a navigation takes the page off — and throws. Order: guards (inside the call) → the route is resolved → leave confirmations → the chain changes.
+
+### Leave confirmation
+
+A Page or Modal route mapped with `confirmLeave` is asked before any navigation takes it off the chain. Answer `true` to leave, `false` to stay; "stay" ends that navigation **silently** — nothing moves and the caller does not throw (`TryOpen` reports `Declined`).
+
+```csharp
+UI.Router.Map("editor", src: "screens/Editor", parent: "home",
+    onEnter: (screen, q) => Editor.Bind(screen, q),
+    confirmLeave: async (screen, to, ct) =>
+    {
+        if (!Editor.IsDirty(screen)) return true;   // nothing to lose: answers at once, navigation stays synchronous
+        var answer = await MessageBox.Open("Discard unsaved changes?", MsgBtn.Yes | MsgBtn.No, ct: ct);
+        return answer == MsgBtn.Yes;                  // Escape answers No → stay
+    });
+
+// Discard (or save) when the page really closes — not in the callback. Subscribe once per page instance:
+// onEnter runs again on every re-entry.
+editorScreen.OnClosing.Subscribe(_ => Editor.DiscardDraft()).AddTo(editorScreen);
+```
+
+**What asks** — any navigation whose reconcile takes the page off the chain:
+
+- `Back()`, including Escape / gamepad Start on a routed Modal on top (it becomes `Back()`) and your own back key calling `Back()`;
+- `Open` / `Navigate` to a sibling, another branch or an ancestor of the page;
+- the same from a child page above it — the page goes too, so it is asked even though it is covered.
+
+Several registered pages in the way are asked **top-down** (the one the player sees first); the first "stay" ends it and the pages below are not asked.
+
+**What does not ask**: opening the page's own children or switching between them; navigating to the same chain with a new query (`onEnter` runs again with it — a deep link to `editor?id=7` while editing item 5 rebinds the page **without asking**; check in `onEnter` if that matters); `Back()` from a child into the page; `UI.Router.Reset()` (unsaved content is simply gone); `UI.UnloadAll()` and other teardown; hot reload; a Prompt popping itself; navigations made with `confirmLeave: false`; `t.Navigate` in a tutorial.
+
+**Stay**: the chain, the screens, open dialogs and running Prompts are exactly as they were; `Changed` does not fire. **Leave**: the navigation goes on with its original query. The target's documents are loaded *before* any page is taken down, so a target that fails to load leaves the player where they were, work and all (the request throws the load error).
+
+**While a page is being asked**, every other navigation that would ask is **dropped**: it completes at once (`TryOpen` → `Dropped`) and nothing queues behind the question. That covers a gamepad B the dialog does not take (dialogs answer Escape / Start only), a pushed deep link, a second Back. `confirmLeave: false` navigations — signed out, a match ended — **void** the question instead: its `ct` is cancelled, the request waiting on it ends `Superseded`, and the forced navigation goes ahead (latest wins still applies to it while something loads; to lock navigation after it, add a guard). `Reset` voids the question too; `UI.UnloadAll()` cancels it.
+
+Rules for the callback:
+
+- **Answer, don't act.** A page above may agree and one below refuse: the whole navigation is cancelled, and a draft discarded in the first callback would be gone. Discard / save in `screen.OnClosing`.
+- **Use an ad-hoc dialog and pass `ct`** (`MessageBox.Open(..., ct: ct)`, default `ModalMode.Popup` — `Queued` would wait behind an open dialog). A voided question then closes its dialog. Don't use a routed Prompt for it and don't navigate from the callback — such navigations are dropped.
+- **Always finish.** While it waits, ordinary navigations are dropped.
+- **Return a fresh `Awaitable` for every question** — an `async` lambda does. Handing back a stored one (an `AwaitableCompletionSource`'s `.Awaitable` kept in a field) fails the second time it is asked: `Awaitable` is pooled and can be awaited once.
+- A callback that throws (or returns `null`) is logged; the navigation does not happen and the request throws that error. An `OperationCanceledException` the router did not cause — the dialog closed from elsewhere, e.g. `UI.Modal.CloseAll()` — counts as "stay".
+- Only `Map` routes take `confirmLeave`; Tab and Prompt routes have none (a tab tapped on its `<TabBar>` does not go through the Router at all).
 
 ### Four presentations
 
@@ -2691,7 +2750,7 @@ Both paths run the same `run` delegate. The `reason` query param is available in
 - **Modal route's close button should call `UI.Router.Back()`**, not `UI.Close(...)`. The ESC listener already does this automatically.
 - **A Page cannot sit under a Modal** — `Open` / `Navigate` throw `RouteException`. Pages sort in the page band, below every Modal, so it would be hidden behind its own ancestor; map it with `present: RoutePresent.Modal`. Tabs, Prompts and Modals under a Modal are fine.
 - **Ad-hoc overlays** (`MessageBox`, `InputBox`, `Loading`, `Toast`) remain entirely outside the router. They are closed during reconcile if they block navigation — this is by design.
-- At teardown (`UI.UnloadAll()` / `UI.ResetForTests()`), all active router screens are closed and any running Prompt `ct` tokens are cancelled.
+- At teardown (`UI.UnloadAll()` / `UI.ResetForTests()`), all active router screens are closed and any running Prompt `ct` tokens are cancelled, as is the `ct` of a leave confirmation being asked; pending navigations throw `OperationCanceledException`.
 
 ### Teardown & reconnect (runtime scene reload)
 
@@ -2854,7 +2913,7 @@ Awaitable Step(
 
 ### Navigating during a tutorial
 
-A `Run` locks the router (an internal reject-all guard), so any direct `UI.Router.Open` / `Navigate` throws `NavigationRejectedException`. To move between screens as part of the script, use `t.Navigate(...)` — it bypasses the guard for that one call:
+A `Run` locks the router (an internal reject-all guard), so any direct `UI.Router.Open` / `Navigate` throws `NavigationRejectedException`. To move between screens as part of the script, use `t.Navigate(...)` — it bypasses the guard for that one call. It also asks no page's leave confirmation and voids one in progress: the overlay holds the pointer while the route switches, so a confirmation dialog could not be answered.
 
 ```csharp
 await UI.Tutorial.Run("intro", async t =>
