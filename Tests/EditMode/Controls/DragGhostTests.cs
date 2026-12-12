@@ -1,8 +1,11 @@
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Controls.Internal;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Image = PromptUGUI.Controls.Image;
 using RawImage = PromptUGUI.Controls.RawImage;
@@ -271,6 +274,206 @@ namespace PromptUGUI.Tests.EditMode.Controls
             StringAssert.Contains("not showing", c);
             Assert.IsNull(DragGhost.Resolve(s.Get<Control>("d"), out var d), "no dragGhost at all");
             Assert.IsNull(d);
+        }
+    }
+
+    /// <summary>
+    /// The session with a picture (spec 2026-12-12-drag-ghost §5.1, §5.3): the source stays where it is and still shows it
+    /// is lifted; the picture follows — centred on a mouse, above a finger — and the drop is judged where the picture is.
+    /// </summary>
+    public class DragGhostSessionTests : DragDropTestBase
+    {
+        private Texture2D _tex;
+        private Sprite _sprite;
+        private Vector2? _hitAt;
+
+        [SetUp]
+        public override void SetUp()
+        {
+            base.SetUp();
+            _tex = new Texture2D(8, 8);
+            _sprite = Sprite.Create(_tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f));
+            UI.SpriteResolver = _ => _sprite;
+            DragGhost.DpiForTests = 254f;   // 5mm = 50 px
+            _hitAt = null;
+        }
+
+        [TearDown]
+        public override void TearDown()
+        {
+            DragGhost.DestroyAll();
+            DragGhost.DpiForTests = 0f;
+            DragGhost.MotionForTests = null;
+            base.TearDown();
+            Object.DestroyImmediate(_sprite);
+            Object.DestroyImmediate(_tex);
+        }
+
+        // A card whose icon is the picture, and a slot that takes it.
+        private const string Board =
+            "<Frame id='card' anchor='top-left' size='100x100' margin='20,_,_,20' drag='item' dragGhost='icon'>" +
+            "  <Show on='lift'><Frame id='ring' anchor='stretch' color='#ffffff'/></Show>" +
+            "  <Image id='icon' anchor='top-left' size='40x40' margin='10,_,_,10'/>" +
+            "</Frame>" +
+            "<Frame id='slot' anchor='top-left' size='100x100' margin='20,_,_,300' drop='item'/>";
+
+        /// <summary>Geometric hits, remembering the point each one was asked about.</summary>
+        private void UseRecordedHits()
+        {
+            UseGeometricHits();
+            var pick = DragSession.HitTestForTests;
+            DragSession.HitTestForTests = p =>
+            {
+                _hitAt = p;
+                return pick(p);
+            };
+        }
+
+        private static PointerEventData Touch(IControl c)
+        {
+            var src = SourceOf(c);
+            var e = Press(src, ScreenOf(c), pointerId: 0);
+            Begin(src, e);
+            return e;
+        }
+
+        [Test]
+        public void Lifting_leaves_the_source_where_it_is_and_a_picture_follows()
+        {
+            var s = Open(Board);
+            var card = s.Get<Frame>("card");
+            var at = Host(card).anchoredPosition;
+
+            Lift(card);
+
+            Assert.IsTrue(UI.Drag.IsDragging);
+            Assert.IsNotNull(DragSession.Ghost);
+            Assert.AreEqual(1, DragGhost.LiveCount);
+            Assert.AreEqual(at, Host(card).anchoredPosition, "it stays");
+            Assert.AreEqual(Vector3.one, Host(card).localScale, "no default 1.03 look");
+            Assert.IsNull(LiftCanvasOf(card), "not lifted out of its Screen");
+        }
+
+        [Test]
+        public void In_a_layout_group_it_keeps_its_place()
+        {
+            var s = Open("<VStack anchor='top-left' size='120x300'>" +
+                         "  <Frame id='card' height='100' drag='item' dragGhost='icon'>" +
+                         "    <Image id='icon' anchor='top-left' size='40x40'/></Frame>" +
+                         "  <Frame id='next' height='50'/>" +
+                         "</VStack>");
+            var card = s.Get<Frame>("card");
+            var next = Host(s.Get<Frame>("next")).anchoredPosition;
+
+            Lift(card);
+
+            Assert.IsNull(Placeholder(card));
+            var le = Host(card).GetComponent<LayoutElement>();
+            Assert.IsTrue(le == null || !le.ignoreLayout, "still in the flow");
+            Assert.AreEqual(next, Host(s.Get<Frame>("next")).anchoredPosition);
+        }
+
+        [Test]
+        public void The_lift_hooks_still_fire()
+        {
+            var s = Open(Board);
+            var ring = s.Get<Frame>("ring");
+            Assert.IsFalse(ring.GameObject.activeInHierarchy);
+
+            Lift(s.Get<Frame>("card"));
+
+            Assert.IsTrue(ring.GameObject.activeInHierarchy, "the source shows it is being dragged");
+        }
+
+        [Test]
+        public void A_mouse_carries_the_picture_centred_on_the_pointer()
+        {
+            var s = Open(Board);
+            UseRecordedHits();
+            var card = s.Get<Frame>("card");
+            var e = Lift(card);
+            var to = ScreenOf(card) + new Vector2(150f, -40f);
+
+            Move(SourceOf(card), e, to);
+            Tick();
+
+            var at = DragSession.Ghost.ScreenRect().center;
+            Assert.AreEqual(to.x, at.x, 0.5f);
+            Assert.AreEqual(to.y, at.y, 0.5f);
+            Assert.AreEqual(to, _hitAt);
+            Assert.AreEqual(to, UI.Drag.Current.ScreenPosition);
+        }
+
+        [Test]
+        public void A_finger_carries_it_above_and_the_drop_is_judged_there()
+        {
+            var s = Open(Board);
+            UseRecordedHits();
+            var card = s.Get<Frame>("card");
+            var e = Touch(card);
+            Assert.IsTrue(UI.Drag.IsDragging, "not in a scroller: a finger lifts at once");
+            var finger = new Vector2(ScreenOf(card).x + 100f, 300f);
+
+            Move(SourceOf(card), e, finger);
+            Tick();
+
+            var rect = DragSession.Ghost.ScreenRect();
+            var above = rect.height / 2f + 50f;   // half the picture, and 5mm at 254 dpi
+            Assert.AreEqual(finger.x, rect.center.x, 0.5f);
+            Assert.AreEqual(finger.y + above, rect.center.y, 0.5f);
+            Assert.IsTrue(_hitAt.HasValue);
+            Assert.AreEqual(finger.y + above, _hitAt.Value.y, 0.5f, "judged where the picture is");
+            Assert.AreEqual(_hitAt.Value, UI.Drag.Current.ScreenPosition);
+        }
+
+        [Test]
+        public void Near_the_bottom_edge_the_picture_comes_down_to_the_finger()
+        {
+            var s = Open(Board);
+            UseRecordedHits();
+            var card = s.Get<Frame>("card");
+            var e = Touch(card);
+
+            Move(SourceOf(card), e, new Vector2(200f, 30f));
+            Tick();
+            Assert.AreEqual(60f, _hitAt.Value.y, 0.5f, "never further above than the finger is above the edge");
+
+            Move(SourceOf(card), e, new Vector2(200f, 0f));
+            Tick();
+            Assert.AreEqual(0f, _hitAt.Value.y, 0.5f, "a target on the very edge is under the finger");
+        }
+
+        [Test]
+        public void The_target_under_the_picture_is_hovered_not_the_one_under_the_finger()
+        {
+            var s = Open(Board);
+            UseRecordedHits();
+            var card = s.Get<Frame>("card");
+            var slot = s.Get<Frame>("slot");
+            var e = Touch(card);
+            var above = DragSession.Ghost.ScreenRect().height / 2f + 50f;
+
+            Move(SourceOf(card), e, ScreenOf(slot) - new Vector2(0f, above));
+            Tick();
+
+            Assert.AreSame(slot, UI.Drag.Current.Target, "the picture is on the slot, the finger below it");
+        }
+
+        [Test]
+        public void A_ghost_that_cannot_be_used_warns_once_and_the_source_is_carried()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(@"PUI-DRAG-GHOST-ID.*dragGhost='nope'"));
+            var s = Open("<Frame id='card' anchor='top-left' size='100x100' drag='item' dragGhost='nope'/>");
+            var card = s.Get<Frame>("card");
+
+            var e = Lift(card);
+
+            Assert.IsNotNull(LiftCanvasOf(card), "carried, as without dragGhost");
+            Assert.IsNull(DragSession.Ghost);
+            End(SourceOf(card), e);
+
+            Lift(card);
+            LogAssert.NoUnexpectedReceived();
         }
     }
 }

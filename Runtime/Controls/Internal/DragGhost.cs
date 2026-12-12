@@ -93,7 +93,7 @@ namespace PromptUGUI.Controls.Internal
             }
             var go = node.GameObject;
             var picture = go != null ? go.GetComponent<Graphic>() : null;
-            if (picture == null || !picture.isActiveAndEnabled)
+            if (picture == null || !picture.isActiveAndEnabled || LiftLayer.RootOf(picture.transform) == null)
             {
                 why = $"'{id}' is not showing";
                 return null;
