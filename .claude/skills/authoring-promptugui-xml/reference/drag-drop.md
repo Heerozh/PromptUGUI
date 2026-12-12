@@ -41,7 +41,7 @@ Any control can be picked up (`drag="kind"`) and put onto another (`drop="kinds"
 
 - **Mouse: lifts on the first drag frame.** A click is still a click.
 - **Touch, outside any scroller: lifts on the first drag frame too** — nothing to tell apart.
-- **Touch, inside a scroller:** move along the scroll axis before 0.4s → the list scrolls as it always did; keep still for 0.4s → it lifts. In a **single-axis** scroller a finger whose first movement is **across** the axis (more than 60° off it) lifts at once — drag an item up out of a horizontal bag without waiting.
+- **Touch, inside a scroller:** move along the scroll axis before 0.4s → the list scrolls as it always did; keep still for 0.4s → it lifts. In a **single-axis** scroller a finger whose first movement is **across** the axis (more than 60° off it) lifts at once — drag an item up out of a horizontal bag without waiting. A scroll that starts on a source is the scroller's to the end of the gesture (it keeps it even when a virtual list recycles that source's row), and a `<Btn>` source lets go of its press as any button under a scroll does.
 - **Clicks stay clicks.** A source that is also a `<Btn>` (tap for details, hold to move) is let go the moment it lifts — no Pressed tint while it flies, no click on release.
 - **A `drag=` node catches its press** even if it is a click-through `<Frame>` or `<Image>`; clicks still reach the `<Btn>` around it. An explicit `raycastTarget="false"` on the source wins (it can never be picked up — reported once).
 - **One drag at a time.** A second finger's events are ignored; pressing another source meanwhile does nothing special.
@@ -135,6 +135,7 @@ Resolved **upward to the nearest `drop=` control** (`@<id>` to name one):
 3. The landing, over the already-updated screen:
    - **dropped:** the one active drag source of the same kind inside the target (a slot's card, which the push has just filled) flies in from where the source was let go, growing or shrinking from its size; the target fires `receive`. Zero or several such sources: nothing flies — animate `receive` instead. C# can name what lands or add flights (a swap's displaced card) — see the C# skill.
    - **released over nothing / a refusing target / rejected by C#:** the source flies home.
+   - A place **scrolled out of sight** gets no flight: when where something would land is outside its `<ScrollList>`'s viewport (its centre), it is simply put there — see **From a scrolling list**.
 4. `drop` fires on the source, every target goes back to `drop-out` / `drop-disarmed`.
 
 ### Waiting for confirmation
@@ -144,6 +145,29 @@ When a server has the final word, C# can **defer** the drop: the source flies ov
 ## Across Screens
 
 A source in one Screen and a target in another (a bag page and an equipment modal) needs nothing special: the lifted thing draws above every Screen, the hover raycast sees every Screen, and the event says both Screens. Sizes: the lifted thing keeps its own Screen's scale while dragged and the landing grows / shrinks it into the target's. **Limitation:** a source on a `canvas="camera"` Screen dragged over an Overlay Screen draws under it (Overlay always draws above camera canvases) — keep both Overlay, or both on the same camera.
+
+## From a scrolling list
+
+A source can sit in a row of any `<ScrollList>` — `virtualize="true"` included — inside the row, or as the row itself (a card template whose root is the `<Btn>`):
+
+```xml
+<ScrollList id="bag" anchor="stretch" itemTemplate="BagCell" virtualize="true"
+            columns="4" cellSize="60x80" spacing="4"/>
+
+<Template name="BagCell">
+  <Btn drag="item">                                <!-- the whole cell is picked up; a tap still clicks -->
+    <Image id="icon" anchor="stretch" margin="4,4,16,4"/>
+    <Text id="name" anchor="bottom-stretch" height="14"/>
+  </Btn>
+</Template>
+```
+
+- **The row being dragged stays.** A virtual list recycles the rows that scroll away; the one a drag was lifted from is kept — bound to its item, in its place — until the drag is over, however far the list scrolls meanwhile (the wheel, a second finger, `ScrollTo*`, edge auto-scroll). The other rows keep their places while it is lifted.
+- **What C# gets is fixed at the lift:** `Data` is the source's `DragData` then, `SourceIndex` the item's index (in a sorted list, its position in the sorted order). `Source` is that row until the drop settles — read the item from the event, not from the row, afterwards.
+- **Write `DragData` in every bind** (and `DragKind` if it depends on the item): a recycled row keeps whatever its bind did not write, the previous item's data included.
+- **A push to the list cancels a drag from it**, as on any list — C# gets `OnEnd(Cancelled)`, never a drop of an item that moved. A list that refreshes on its own (a timer, server updates) holds its pushes while `UI.Drag.IsDragging` and pushes once on `UI.Drag.OnEnd`; the push from `OnDrop` is not held (`IsDragging` is already false there). → C# skill, **Drag and drop**.
+- **Out of sight, no flight.** When the place a source would fly back to is scrolled out of its list's viewport, it goes back without a flight — no card crossing the UI around the list. The same for anything landing in a list.
+- **Touch is unchanged** — hold 0.4s inside the list, a first move across a single-axis list lifts at once, a move along it scrolls (see **The gesture**).
 
 ## Cancellation
 
@@ -179,11 +203,10 @@ raise nothing. Not the same moments as the `drop` hook, which fires for any endi
 | `PUI-DRAG-VALUE` | `drag` is not a kind (incl. `true` / `false`), `drop` lists a non-kind, `dragHold` is not `auto` / a duration, `dragDuration` is not a duration (base and variants, through `class=` too) |
 | `PUI-DRAG-HANDLE-ID` | `dragHandle="x"` but the source's subtree has no `id="x"` |
 | `PUI-DRAG-REORDER` | `drag=` on or inside a row of a `<ScrollList reorder="true">` (any variant) — two gestures would fight over one drag |
-| `PUI-DRAG-VIRTUAL` | `drag=` inside a row of a `<ScrollList virtualize="true">` — its rows are recycled while scrolling |
 | `PUI-DRAG-CAROUSEL-CARD` | `drag=` on a `<Carousel>` card root (it repositions its cards) — put it on a node inside the card |
 | `PUI-DROP-NO-SOURCE` | a bare `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` / `receive` with no `drop=` around it (template bodies and `@id` forms exempt) |
 | `PUI-LIFT-NO-SOURCE` | a bare `lift` / `drop` with neither a `drag=` source nor a `<ScrollList>` row around it |
 
 ## Not in v1
 
-Gamepad / keyboard drag and drop; a copy that follows the finger while the original stays (`dragGhost`); dragging a row out of a sortable list; dragging out of a virtual list; switching tabs / pages by hovering over them; several drags at once.
+Gamepad / keyboard drag and drop; a copy that follows the finger while the original stays (`dragGhost`); dragging a row out of a sortable list; switching tabs / pages by hovering over them; several drags at once.

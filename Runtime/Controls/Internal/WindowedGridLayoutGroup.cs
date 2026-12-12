@@ -22,8 +22,24 @@ namespace PromptUGUI.Controls.Internal
         private bool _windowing;
         private int _firstIndex;
         private int _itemCount;
+        private RectTransform _held;
 
         internal bool Windowing => _windowing;
+
+        /// <summary>
+        /// A row root lifted by a drag (spec 2026-12-12-virtual-list-drag §5.3): it keeps its cell — every other cell is
+        /// placed by its own index anyway — but the group does not move it; the drag does.
+        /// </summary>
+        internal RectTransform Held
+        {
+            get => _held;
+            set
+            {
+                if (_held == value) return;
+                _held = value;
+                SetDirty();
+            }
+        }
 
         internal int FirstIndex => _firstIndex;
 
@@ -78,6 +94,7 @@ namespace PromptUGUI.Controls.Internal
             for (var i = 0; i < children.Count; i++)
             {
                 var rect = children[i];
+                if (rect == _held) continue;
                 var item = _firstIndex + rect.GetSiblingIndex();
                 SetChildAlongAxis(rect, 0, padding.left + step * (item % columns), cellSize.x);
             }
@@ -95,6 +112,7 @@ namespace PromptUGUI.Controls.Internal
             for (var i = 0; i < children.Count; i++)
             {
                 var rect = children[i];
+                if (rect == _held) continue;
                 var item = _firstIndex + rect.GetSiblingIndex();
                 var top = VirtualGridModel.RowTop(item / columns, cellSize.y, spacing.y, padding.top);
                 SetChildAlongAxis(rect, 1, top, cellSize.y);

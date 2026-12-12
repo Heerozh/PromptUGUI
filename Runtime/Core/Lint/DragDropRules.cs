@@ -16,7 +16,6 @@ namespace PromptUGUI.Lint
         public const string ValueCode = "PUI-DRAG-VALUE";
         public const string HandleCode = "PUI-DRAG-HANDLE-ID";
         public const string ReorderCode = "PUI-DRAG-REORDER";
-        public const string VirtualCode = "PUI-DRAG-VIRTUAL";
         public const string CarouselCardCode = "PUI-DRAG-CAROUSEL-CARD";
         public const string NoTargetCode = "PUI-DROP-NO-SOURCE";
 
@@ -169,9 +168,9 @@ namespace PromptUGUI.Lint
         /// <summary>
         /// Screen-wide, with the document's templates (a list's rows are its <c>itemTemplate</c>'s body):
         /// <c>PUI-DRAG-REORDER</c> — a source in a row of a list that reorders (two gestures over one drag);
-        /// <c>PUI-DRAG-VIRTUAL</c> — a source in a row of a virtual list (rows are recycled while it scrolls);
         /// <c>PUI-DRAG-CAROUSEL-CARD</c> — a source that IS a carousel card (the carousel repositions its cards).
-        /// Reported on the source.
+        /// Reported on the source. A virtual list's rows are fine: the row a drag is lifted from stays for the session
+        /// (spec 2026-12-12-virtual-list-drag §6).
         /// </summary>
         public static IEnumerable<LintIssue> CheckContainers(
             ElementNode node, IReadOnlyDictionary<string, TemplateDef> templates, StyleAttributeView styles = null)
@@ -179,20 +178,13 @@ namespace PromptUGUI.Lint
             styles ??= StyleAttributeView.Empty;
             if (node.Tag == "ScrollList")
             {
-                var reorder = DeclaresTrue(node, styles, "reorder");
-                var virtualize = DeclaresTrue(node, styles, "virtualize");
-                if (reorder || virtualize)
+                if (DeclaresTrue(node, styles, "reorder"))
                     foreach (var row in RowsOf(node, templates, styles))
                         foreach (var source in SourcesIn(row, styles))
-                            yield return Located(source, reorder
-                                ? new LintIssue(ReorderCode, source.Tag, source.Id,
-                                    $"<{source.Tag} id='{source.Id}'>: drag= inside a row of <ScrollList id='{node.Id}' " +
-                                    "reorder=\"true\"> — two gestures would fight over one drag. Dragging a row out of a " +
-                                    "sortable list is not supported yet; turn one of them off.")
-                                : new LintIssue(VirtualCode, source.Tag, source.Id,
-                                    $"<{source.Tag} id='{source.Id}'>: drag= inside a row of <ScrollList id='{node.Id}' " +
-                                    "virtualize=\"true\"> — a virtual list recycles its rows while it scrolls, so the dragged " +
-                                    "row could become another item. Not supported yet."));
+                            yield return Located(source, new LintIssue(ReorderCode, source.Tag, source.Id,
+                                $"<{source.Tag} id='{source.Id}'>: drag= inside a row of <ScrollList id='{node.Id}' " +
+                                "reorder=\"true\"> — two gestures would fight over one drag. Dragging a row out of a " +
+                                "sortable list is not supported yet; turn one of them off."));
             }
             else if (node.Tag == "Carousel")
             {

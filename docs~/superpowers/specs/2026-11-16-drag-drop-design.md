@@ -58,7 +58,7 @@
 | P20 | **拖动时内容在手指下移动**（自动滚动、动画） | 悬停目标不更新；源离开手指 | 会话每帧重新跟手、重测落点，不只在 `OnDrag` 里做 |
 | P21 | **轮播卡根当拖源**：`CarouselView.Reposition` 每次滚动重写卡的几何；autoplay 在拖动中照转 | 卡被拽回去 | 拖源放进卡里面（卡根上写 `drag=` 报 lint）；拖动期间暂停所在 `<Carousel>` 的 autoplay |
 | P22 | **reorder 列表的行里又写 `drag=`**：两套手势抢同一次拖动 | 行为不可预测 | v1 互斥，lint 报错（§8）；「列表内排序 + 拖出列表」是 v2 |
-| P23 | **虚拟列表的行**会在滚动时被回收 | 拖着的源被回收成另一项 | v1 不支持（lint）；v2 让虚拟列表在会话期间钉住源行 |
+| P23 | **虚拟列表的行**会在滚动时被回收 | 拖着的源被回收成另一项 | v1 不支持（lint）；v2 让虚拟列表在会话期间钉住源行（2026-12-12 已做：`2026-12-12-virtual-list-drag-design.md`） |
 | P24 | **暂停菜单**（`timeScale = 0`） | 长按、飞行、自动滚动全停 | 全部 unscaled time（同 REO-D14） |
 | P25 | **多指** | 第二根手指改写会话 | 全局同时只有一个会话；其它指针的事件不进会话（同 reorder） |
 | P26 | **开着 blocker 的弹层 / 引导遮罩** | 从弹层里往下面页面拖，目标在 blocker 之下 | 遵守射线的答案：被盖住的目标就是放不进去。引导步要允许「从 A 拖到 B」，镂空就得同时露出 A 和 B（文档写明） |
@@ -567,7 +567,7 @@ drag / end 事件吞掉（不转发 —— 半途交给 ScrollRect 一个没有 
 | `PUI-DRAG-VALUE` | `drag` 不是 kind（含写成 `true` / `false`）；`drop` 列表里有非法 kind；`dragHold` 不是 `auto` / 时长；`dragDuration` 不是时长。base 与 variant、经 `class=` 的都查 | raw + expanded |
 | `PUI-DRAG-HANDLE-ID` | `dragHandle="x"`，但拖源子树里没有 `id="x"` | expanded |
 | `PUI-DRAG-REORDER` | `drag=` 写在 `reorder="true"`（任何 variant）的 `<ScrollList>` 的行上或行里 | expanded |
-| `PUI-DRAG-VIRTUAL` | `drag=` 在 `virtualize="true"` 的 `<ScrollList>` 的行里 | expanded |
+| `PUI-DRAG-VIRTUAL` | `drag=` 在 `virtualize="true"` 的 `<ScrollList>` 的行里（2026-12-12 删除：虚拟列表钉住源行，见 `2026-12-12-virtual-list-drag-design.md`） | expanded |
 | `PUI-DRAG-CAROUSEL-CARD` | `drag=` 写在 `<Carousel>` 的卡根上（应写在卡里面） | expanded |
 | `PUI-DROP-NO-SOURCE` | 裸 `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` / `receive` 没有 `drop=` 祖先（或自身）；模板体、`@id` 形式免检 | raw |
 | `PUI-LIFT-NO-SOURCE`（扩展） | 裸 `lift` / `drop` 既没有 `<ScrollList>` 祖先，也没有 `drag=` 祖先（或自身） | raw |
@@ -703,7 +703,7 @@ PlayMode（`Tests/PlayMode/Controls/DragDropPlayTests.cs`，真 `EventSystem` + 
   `<FocusCursor>` 带着图走。
 - `dragGhost="Template"`：原物留着，另一张图跟手（复制语义），C# 在 `OnLift` 里绑图。
 - 列表内排序 + 拖出列表（reorder 行里的 `drag=`）。
-- 虚拟列表的行作拖源（会话期间钉住源行）。
+- 虚拟列表的行作拖源（会话期间钉住源行）—— 2026-12-12 已做：`2026-12-12-virtual-list-drag-design.md`。
 - 悬停在 `<Tab>` / 翻页按钮上一段时间自动切页（spring-loaded）。
 - 源一侧的「当前落点是否有效」挂钩（图变红）—— v1 用 `UI.Drag.OnHover` 在 C# 做。
 - 多会话 / 多指同时拖。

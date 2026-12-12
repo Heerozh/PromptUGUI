@@ -99,6 +99,12 @@ namespace PromptUGUI.Controls.Internal
             private LiftLayer.Token _layer;
             private MotionHandle _park;
 
+            // The virtual list whose row the source sits in (or is), and that row — pinned for the session. _held: the source
+            // IS that row, and the list's group holds it in place of a placeholder (§5.3).
+            private ScrollList _list;
+            private RectTransform _row;
+            private bool _held;
+
             internal Carry(DragSource source, Camera cam)
             {
                 Source = source;
@@ -108,10 +114,51 @@ namespace PromptUGUI.Controls.Internal
                 Parent = Host.parent as RectTransform;
             }
 
+            /// <summary>
+            /// A source in a row of a list that recycles its rows keeps that row for the whole session — not handed to
+            /// another item, not parked (spec 2026-12-12-virtual-list-drag §5.1). The nearest list decides; one that does
+            /// not window recycles nothing and pins nothing.
+            /// </summary>
+            internal void Pin()
+            {
+                for (var t = (Transform)Host; t != null; t = t.parent)
+                {
+                    var parent = t.parent;
+                    if (parent == null) return;
+                    if (!parent.TryGetComponent<ScrollListContentMarker>(out var content)) continue;
+                    var row = t as RectTransform;
+                    if (content.Owner != null && row != null && content.Owner.PinRow(row))
+                    {
+                        _list = content.Owner;
+                        _row = row;
+                    }
+                    return;
+                }
+            }
+
+            /// <summary>The session is over: the row is the list's again (out of its window it is parked).</summary>
+            internal void Unpin()
+            {
+                var list = _list;
+                var row = _row;
+                _list = null;
+                _row = null;
+                if (list != null) list.UnpinRow(row);
+            }
+
             internal void TakeOut()
             {
                 if (Out || Host == null) return;
                 Parent = Host.parent as RectTransform;
+                if (_list != null && ReferenceEquals(_row, Host))
+                {
+                    // A virtual list's row root (spec 2026-12-12-virtual-list-drag §5.3): no placeholder, no ignoreLayout —
+                    // both mean something else in a window. The list's group keeps its place and leaves its position to us.
+                    _held = _list.HoldRow(Host, true);
+                    _inFlowGroup = true;
+                    Out = true;
+                    return;
+                }
                 var group = Parent != null ? Parent.GetComponent<LayoutGroup>() : null;
                 var le = Host.GetComponent<LayoutElement>();
                 _inFlowGroup = group != null && (le == null || !le.ignoreLayout);
@@ -140,6 +187,11 @@ namespace PromptUGUI.Controls.Internal
                 Out = false;
                 StopPark();
                 var visual = Host != null ? Host.anchoredPosition : default;
+                if (_held)
+                {
+                    _held = false;
+                    _list?.HoldRow(Host, false);
+                }
                 FlowPlaceholder.Remove(_placeholder);
                 _placeholder = null;
                 if (_le != null) _le.ignoreLayout = _prevIgnore;
@@ -171,7 +223,20 @@ namespace PromptUGUI.Controls.Internal
             /// <summary>Back home at once, layer off.</summary>
             internal void SnapHome()
             {
-                if (Host != null) Host.anchoredPosition = Home;
+                if (Host != null)
+                {
+                    if (_inFlowGroup && Parent != null && Host.parent == Parent)
+                    {
+                        // Home is where the layout puts it NOW (spec 2026-12-12-virtual-list-drag §5.4): a push in OnDrop
+                        // may have moved its row since the structure was put back (a keyed list re-orders its rows).
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(Parent);
+                        Home = Host.anchoredPosition;
+                    }
+                    else
+                    {
+                        Host.anchoredPosition = Home;
+                    }
+                }
                 Lower();
             }
 
@@ -275,6 +340,7 @@ namespace PromptUGUI.Controls.Internal
             SettleFlight.Complete(ctrl.LayoutHost);   // a flight still landing it ends here
 
             var carry = new Carry(src, e.pressEventCamera);
+            carry.Pin();
             carry.TakeOut();
             carry.Raise();
             carry.LiftAnchored = carry.Host.anchoredPosition;
@@ -726,7 +792,8 @@ namespace PromptUGUI.Controls.Internal
         {
             s_sourceClosing?.Dispose();
             s_sourceClosing = null;
-            var source = s_carry != null ? s_carry.Source : s_source;
+            var carry = s_carry;
+            var source = carry != null ? carry.Source : s_source;
             var info = s_info;
             if (source != null && source.Marker is { } marker) marker.Drop();
             Disarm(keepHover: false);
@@ -738,6 +805,9 @@ namespace PromptUGUI.Controls.Internal
             s_pointer = null;
             s_info = null;
             Runner.Ensure(listenForEscape: false);
+            // The row goes back to its list last (spec 2026-12-12-virtual-list-drag §5.2): its drop hooks fired where it
+            // was, and the lift is already off it (Settle / the cancel lowered it), so a row parked now carries nothing.
+            carry?.Unpin();
             if (info == null) return;
             info.Result = result;
             if (drop != null) drop.Result = result;
@@ -918,6 +988,23 @@ namespace PromptUGUI.Controls.Internal
             if ((host != null && host.IsChildOf(root))
                 || (s_pendingTarget != null && s_pendingTarget.transform.IsChildOf(root)))
                 LetGoOfPark();
+        }
+
+        /// <summary>
+        /// A virtual list is about to park a row, or to bind it to an item (spec 2026-12-12-virtual-list-drag §5.6): what a
+        /// drag left moving in it lands now — a flight home or in, the default look easing back — and a source let go but not
+        /// settled yet (a push from OnDrop) loses its lift. Nothing of a drag carries over to the row's next item. O(1) when
+        /// nothing is moving: every recycled row of a scroll comes through here.
+        /// </summary>
+        internal static void BeforeRowRecycled(Transform row)
+        {
+            if (row == null) return;
+            if (SettleFlight.Count > 0) SettleFlight.CompleteUnder(row);
+            if (LiftLook.EasingCount > 0) LiftLook.SettleUnder(row);
+            var c = s_carry;
+            if (c == null || s_state != State.Idle || c.Out || c.Host == null || !c.Host.IsChildOf(row)) return;
+            c.Lower();
+            if (c.Source != null) c.Source.Look.Undo(instant: true);
         }
 
         /// <summary>A layer opened at <paramref name="sortingOrder"/> (a modal, a routed page): a drag from below it ends.</summary>

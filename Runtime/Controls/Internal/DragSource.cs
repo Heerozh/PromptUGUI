@@ -89,7 +89,14 @@ namespace PromptUGUI.Controls.Internal
         void LiftGesture.IHost.Forward<T>(PointerEventData e, ExecuteEvents.EventFunction<T> fn)
         {
             var parent = transform.parent;
-            if (parent != null) ExecuteEvents.ExecuteHierarchy(parent.gameObject, e, fn);
+            if (parent == null) return;
+            var taker = ExecuteEvents.ExecuteHierarchy(parent.gameObject, e, fn);
+            // A drag that turned out to be a scroll belongs to the scroller to its end (spec 2026-12-12-virtual-list-drag
+            // §5.7): the input module hands it the rest straight away — uGUI sends nothing to an inactive object, and a
+            // virtual list may park this source's row while it scrolls, which left the ScrollRect dragging with no end.
+            // The module then also lets go of the press the way it does for any scroll that starts on a button.
+            if (typeof(T) == typeof(IBeginDragHandler) && taker != null && e.pointerDrag == gameObject)
+                e.pointerDrag = taker;
         }
 
         // ───── hold ─────
