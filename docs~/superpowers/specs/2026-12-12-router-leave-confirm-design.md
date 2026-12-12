@@ -1,6 +1,7 @@
 # 路由页的离开前确认 —— 拿掉一页之前先问它
 
-> 状态：**设计阶段（待 review）**。分支 `feat/router-leave-confirm`。§11 的决策 RLC-D1…D9 都给了推荐，待对齐。
+> 状态：**实施中**（2026-12-12）。§11 的决策 RLC-D1…D9 按推荐实施。分支 `feat/router-leave-confirm`，plan 见
+> `docs~/superpowers/plans/2026-12-12-router-leave-confirm.md`。
 > 需求：一个路由页可以登记离开前的确认（异步，答「走」或「不走」）。凡是要把这一页从路由链上拿掉的导航都先等它答：返回、Esc、
 > `Open` 别的页、`Navigate` 深链都算。这一页上面还盖着子页时也算：从子页直接跳去别处同样要问；打开它自己的子页不算离开。答「不走」：
 > 这次导航静默取消，调用方不抛异常；答「走」：照原样继续，带着原来的 query。问的期间又来了新导航怎么处理（排队还是丢掉），由库定。
@@ -174,8 +175,8 @@ if (await UI.Router.TryNavigate(url) == RouteOutcome.Arrived) MarkNotificationRe
   不要用路由 Prompt，也不要导航。
 - **可以同步作答**：没有未保存的内容时直接 `return true;` —— 不经 `await` 返回的 `async Awaitable<bool>` 返回时已完成，导航保持同步
   （§10 实测）。
-- **抛异常**（RLC-D2）：不导航；`UILog.Error` 记一条（带路由名 —— Esc 触发的 `_ = Back()` 没有人 await，不记就丢了）；异常交给本请求
-  的 await 方。`OperationCanceledException` 而又不是 Router 自己取消的（对话框被别处的 `UI.Modal.CloseAll()` 关掉，没有回答）按「不走」
+- **抛异常**（RLC-D2）：不导航；记一条错误日志（`[PromptUGUI]` 前缀、带路由名、页面根作 context，与 Prompt 失败的日志同一写法 ——
+  Esc 触发的 `_ = Back()` 没有人 await，不记就丢了）；异常交给本请求的 await 方。`OperationCanceledException` 而又不是 Router 自己取消的（对话框被别处的 `UI.Modal.CloseAll()` 关掉，没有回答）按「不走」
   处理，不记错误。
 - **一直不结束**：询问期一直持续，普通导航全被丢弃；不问的导航、`Reset`、`UnloadAll` 能打破它。文档写明回调必须结束。
 - `screen` 是这一页当前的实例；`to` 是本请求的目标路由名（`Back` 时是父路由）。
@@ -209,7 +210,7 @@ if (await UI.Router.TryNavigate(url) == RouteOutcome.Arrived) MarkNotificationRe
 - **不经 `await` 返回的 `async Awaitable<bool>` 返回时已完成，`await` 它内联继续**（实测）：回调同步作答的路径不让步。
 - **`Awaitable` 是池化对象，必须恰好等一次**（`AwaitableHelpers.WhenAll` 的注释）。询问作废时 pump 不能挂在回调上：用一个
   `AwaitableCompletionSource<bool>` 让"回调完成"与"`ct` 取消"赛跑，另起一个观察者把回调的 `Awaitable` 等完（作废之后的回答丢掉，
-  `OperationCanceledException` 吞掉，其它异常 `UILog.Error`）。
+  `OperationCanceledException` 吞掉，其它异常记错误日志）。
 - 待办槽从 `(name, query)` 扩成请求对象：目标、query、`confirmLeave`、等待者（`Awaitable` 或 `Awaitable<RouteOutcome>` 的完成源）、结局。
   等待者从一张共享表改成挂在各自的请求上；被顶掉的请求留在一张"待结算"表里，pump 空闲时一起结算。
 - 新的静态状态 —— 询问用的 `CancellationTokenSource`（非 null 即在询问期）—— 在 `AbandonPump` / `CancelAllForTeardown` /
@@ -225,7 +226,7 @@ if (await UI.Router.TryNavigate(url) == RouteOutcome.Arrived) MarkNotificationRe
 | # | 问题 | 推荐 | 备选 |
 |---|---|---|---|
 | RLC-D1 | 询问期间到来的普通导航 | **丢弃**，立即结算（§6）| 排队（现有 latest-wins，问完再跑）：「不走」后再问一遍，「走」后被按旧链算出的 Back 带走；合并进这次询问（目标换成最新的、共用回答）：B 键会把「走」的去向改成父页，`to` 在问的途中变 |
-| RLC-D2 | 回调抛异常 | **不导航 + `UILog.Error` + 异常交给 await 方**；不是 Router 取消的 `OperationCanceledException` 按「不走」| 一律当「不走」静默（bug 被吞）；当「走」（bug 让玩家丢数据）|
+| RLC-D2 | 回调抛异常 | **不导航 + 记错误日志 + 异常交给 await 方**；不是 Router 取消的 `OperationCanceledException` 按「不走」| 一律当「不走」静默（bug 被吞）；当「走」（bug 让玩家丢数据）|
 | RLC-D3 | 登记位置与签名 | **`Map(..., confirmLeave)`；`RouteLeaveConfirm(IScreen, string to, CancellationToken)` 返回 `Awaitable<bool>`**：与 `onEnter` 同生命周期，回调从活的 `IScreen` 读脏状态 | 运行时 `Router.SetLeaveConfirm(name, fn)`（多一个注册面）；按页面实例登记（要随关闭注销；在 `onEnter` 里登记会因重复触发而叠加）|
 | RLC-D4 | 不问的导航怎么表达 | **`Open` / `Navigate` / `Back` / `Try*` 加 `bool confirmLeave = true`** | 独立方法（`OpenForced` 一类，方法翻倍）；只放在 `TryOpen` 上（不好找）|
 | RLC-D5 | 让调用方知道结局 | **新增 `TryOpen` / `TryNavigate` 返回 `Awaitable<RouteOutcome>`**，既有签名不动 | 把 `Open` 改成返回 `Awaitable<RouteOutcome>`（破坏性，P8）；不做（与需求字面一致，但分不出走没走）|
