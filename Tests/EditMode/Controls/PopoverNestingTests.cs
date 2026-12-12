@@ -118,6 +118,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             _q.Open(_s.Get<Btn>("first"));
             OutsidePressProbe.HitForTests = _ => _s.Get<Btn>("second").GameObject;
+            OutsidePressProbe.ScreenForTests = () => new Rect(0f, 0f, 1920f, 1080f);
             var frame = _q.Core.OpenFrame + 1;
             OutsidePressProbe.PressesForTests = () => new[] { new OutsidePressProbe.Press(Vector2.zero, frame) };
 
