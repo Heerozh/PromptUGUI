@@ -1,0 +1,402 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using NUnit.Framework;
+using PromptUGUI.Application;
+using PromptUGUI.Application.Modals;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace PromptUGUI.Tests.Router
+{
+    /// <summary>
+    /// A routed page's leave confirmation (spec 2026-12-12-router-leave-confirm): every navigation that would take it off
+    /// the chain waits for its answer; "stay" ends the navigation silently; navigations that keep it never ask.
+    /// </summary>
+    public class RouterLeaveConfirmTests
+    {
+        private const string Head = "<?xml version='1.0' encoding='utf-8'?><PromptUGUI version='1'>";
+
+        private const string BoxXml = Head + @"<Screen name='test/LeaveBox'>
+  <Image id='backdrop' anchor='stretch' color='#0000007F'/>
+  <Frame id='dialog' anchor='center' size='400x300'>
+    <VStack anchor='stretch' margin='16' spacing='8'>
+      <Text id='title' fontSize='20'/>
+      <Text id='text'  fontSize='14'/>
+      <Btn  id='ok'>OK</Btn>
+      <Btn  id='cancel'>Cancel</Btn>
+      <Btn  id='yes'>Yes</Btn>
+      <Btn  id='no'>No</Btn>
+      <Btn  id='close'>Close</Btn>
+    </VStack>
+  </Frame>
+</Screen></PromptUGUI>";
+
+        /// <summary>One page's confirmLeave: records each question and answers it at once, through a gate, or by hand.</summary>
+        private sealed class Asker
+        {
+            public readonly List<(IScreen Screen, string To, CancellationToken Ct)> Calls = new();
+            public bool Answer = true;
+            public AwaitableCompletionSource<bool> Gate;
+            public RouteLeaveConfirm Custom;
+
+            public Awaitable<bool> Ask(IScreen screen, string to, CancellationToken ct)
+            {
+                Calls.Add((screen, to, ct));
+                if (Custom != null) return Custom(screen, to, ct);
+                if (Gate != null) return Gate.Awaitable;
+                return AwaitableHelpers.Completed(Answer);
+            }
+        }
+
+        private Asker _editor, _inspector, _settings;
+        private int _changed;
+        private RouteQuery _shopQuery;
+        private AwaitableCompletionSource _promptBox;
+        private CancellationToken _promptCt;
+
+        [SetUp]
+        public void SetUp()
+        {
+            UI.ResetForTests();
+            MessageBox.XmlSrc = "test/LeaveBox";
+            var files = new Dictionary<string, string> { ["test/LeaveBox"] = BoxXml };
+            foreach (var name in new[] { "home", "editor", "palette", "palette2", "inspector", "shop", "settings" })
+                files[name] = Head + $"<Screen name='{name}'><Frame id='f'/></Screen></PromptUGUI>";
+            UI.SourceResolver = src => AwaitableHelpers.Completed(files.TryGetValue(src, out var v) ? v : null);
+
+            _editor = new Asker();
+            _inspector = new Asker();
+            _settings = new Asker();
+            _changed = 0;
+            _shopQuery = null;
+            _promptBox = null;
+            _promptCt = default;
+
+            UI.Router.Map("home", "home");
+            UI.Router.Map("editor", "editor", parent: "home", confirmLeave: _editor.Ask);
+            UI.Router.Map("palette", "palette", parent: "editor");
+            UI.Router.Map("palette2", "palette2", parent: "editor");
+            UI.Router.Map("inspector", "inspector", parent: "editor", confirmLeave: _inspector.Ask);
+            UI.Router.Map("shop", "shop", parent: "home", onEnter: (s, q) => _shopQuery = q);
+            UI.Router.Map("settings", "settings", present: RoutePresent.Modal, parent: "home",
+                confirmLeave: _settings.Ask);
+            UI.Router.MapPrompt("rename", parent: "editor", run: async (q, ct) =>
+            {
+                var box = _promptBox = new AwaitableCompletionSource();
+                _promptCt = ct;
+                using (ct.Register(() => box.TrySetResult())) await box.Awaitable;
+            });
+            UI.Router.Changed += () => _changed++;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _editor.Gate?.TrySetResult(false);
+            _inspector.Gate?.TrySetResult(false);
+            _settings.Gate?.TrySetResult(false);
+            UI.ResetForTests();
+            MessageBox.XmlSrc = "PromptUGUI/Modals/MessageBox.ui";
+        }
+
+        private static List<string> Chain() => UI.Router.Chain.ToList();
+
+        // Navigates where nothing is asked, then forgets what the setup did.
+        private void Go(string name)
+        {
+            UI.Router.Open(name).GetAwaiter().GetResult();
+            _editor.Calls.Clear();
+            _inspector.Calls.Clear();
+            _settings.Calls.Clear();
+            _changed = 0;
+        }
+
+        private static RouteQuery Query(string key, string value) =>
+            new RouteQuery(new Dictionary<string, string> { [key] = value });
+
+        // ───── answering ─────
+
+        [Test]
+        public void An_answer_given_at_once_keeps_the_navigation_synchronous([Values] bool leave)
+        {
+            Go("editor");
+            _editor.Answer = leave;
+
+            var nav = UI.Router.Open("shop");
+
+            Assert.IsTrue(nav.GetAwaiter().IsCompleted, "no new yield point when the page answers at once");
+            Assert.AreEqual(1, _editor.Calls.Count);
+            CollectionAssert.AreEqual(leave ? new[] { "home", "shop" } : new[] { "home", "editor" }, Chain());
+        }
+
+        [Test]
+        public void Leave_goes_on_with_the_original_query()
+        {
+            Go("editor");
+            var editor = UI.Get("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.TryOpen("shop", Query("id", "7"));
+
+            Assert.AreEqual(1, _editor.Calls.Count);
+            Assert.AreSame(editor, _editor.Calls[0].Screen, "the page's live instance");
+            Assert.AreEqual("shop", _editor.Calls[0].To);
+            Assert.IsFalse(nav.GetAwaiter().IsCompleted, "it waits for the answer");
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(), "nothing moves while it asks");
+            Assert.AreEqual(0, _changed);
+
+            _editor.Gate.SetResult(true);
+
+            Assert.AreEqual(RouteOutcome.Arrived, nav.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+            Assert.AreEqual("7", _shopQuery?["id"]);
+            Assert.AreEqual(1, _changed);
+        }
+
+        [Test]
+        public void Stay_changes_nothing_and_ends_silently([Values] bool tryOpen)
+        {
+            Go("editor");
+            var editor = UI.Get("editor");
+            _ = MessageBox.Open("a dialog the player had open", MsgBtn.OK);
+            Assume.That(UI.Modal.IsAnyOpen, "precondition: a dialog is open");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            Awaitable plain = tryOpen ? null : UI.Router.Open("shop");
+            Awaitable<RouteOutcome> typed = tryOpen ? UI.Router.TryOpen("shop") : null;
+            _editor.Gate.SetResult(false);
+
+            if (tryOpen) Assert.AreEqual(RouteOutcome.Declined, typed.GetAwaiter().GetResult());
+            else Assert.DoesNotThrow(() => plain.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+            Assert.AreSame(editor, UI.Get("editor"), "the same page, untouched");
+            Assert.IsNull(UI.Get("shop"));
+            Assert.IsTrue(UI.Modal.IsAnyOpen, "the dialog that was open is still open");
+            Assert.AreEqual(0, _changed);
+        }
+
+        [Test]
+        public void Stay_leaves_a_running_prompt_running()
+        {
+            Go("editor");
+            Go("rename");
+            Assume.That(Chain(), Is.EqualTo(new[] { "home", "editor", "rename" }));
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.Open("shop");
+            _editor.Gate.SetResult(false);
+            nav.GetAwaiter().GetResult();
+
+            CollectionAssert.AreEqual(new[] { "home", "editor", "rename" }, Chain());
+            Assert.IsFalse(_promptCt.IsCancellationRequested, "the prompt was not navigated away from");
+        }
+
+        // ───── what asks ─────
+
+        [Test]
+        public void Navigations_that_take_the_page_off_ask_it([Values("back", "sibling", "ancestor", "url")] string how)
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = how switch
+            {
+                "back" => UI.Router.Back(),
+                "sibling" => UI.Router.Open("shop"),
+                "ancestor" => UI.Router.Open("home"),
+                _ => UI.Router.Navigate("shop?from=link"),
+            };
+
+            Assert.AreEqual(1, _editor.Calls.Count, "asked");
+            Assert.IsFalse(nav.GetAwaiter().IsCompleted);
+            _editor.Gate.SetResult(false);
+            Assert.IsTrue(nav.GetAwaiter().IsCompleted);
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+        }
+
+        [Test]
+        public void From_a_child_page_the_page_below_is_asked()
+        {
+            Go("palette");
+            Assume.That(Chain(), Is.EqualTo(new[] { "home", "editor", "palette" }));
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.Open("shop");
+
+            Assert.AreEqual(1, _editor.Calls.Count);
+            Assert.AreEqual("shop", _editor.Calls[0].To);
+            _editor.Gate.SetResult(true);
+            nav.GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+        }
+
+        [Test]
+        public void Escape_on_a_routed_modal_asks_it()
+        {
+            Go("settings");
+            _settings.Gate = new AwaitableCompletionSource<bool>();
+
+            Assert.IsTrue(EscapeChain.Dispatch(EscapeKey.Escape, EscapeChain.NextTestPress()), "the press is spent");
+
+            Assert.AreEqual(1, _settings.Calls.Count);
+            Assert.AreEqual("home", _settings.Calls[0].To);
+            _settings.Gate.SetResult(false);
+            CollectionAssert.AreEqual(new[] { "home", "settings" }, Chain());
+        }
+
+        [Test]
+        public void Navigations_that_keep_the_page_do_not_ask(
+            [Values("child", "between children", "same chain", "back to it", "reset")] string how)
+        {
+            Go(how == "between children" || how == "back to it" ? "palette" : "editor");
+            _editor.Answer = false;   // it would refuse
+
+            string[] expected;
+            switch (how)
+            {
+                case "child":
+                    UI.Router.Open("palette").GetAwaiter().GetResult();
+                    expected = new[] { "home", "editor", "palette" };
+                    break;
+                case "between children":
+                    UI.Router.Open("palette2").GetAwaiter().GetResult();
+                    expected = new[] { "home", "editor", "palette2" };
+                    break;
+                case "same chain":
+                    UI.Router.Open("editor", Query("id", "8")).GetAwaiter().GetResult();
+                    expected = new[] { "home", "editor" };
+                    break;
+                case "back to it":
+                    UI.Router.Back().GetAwaiter().GetResult();
+                    expected = new[] { "home", "editor" };
+                    break;
+                default:
+                    UI.Router.Reset().GetAwaiter().GetResult();
+                    expected = new string[0];
+                    break;
+            }
+
+            Assert.AreEqual(0, _editor.Calls.Count, "not asked");
+            CollectionAssert.AreEqual(expected, Chain());
+        }
+
+        [Test]
+        public void An_unmapped_target_throws_before_asking()
+        {
+            Go("editor");
+            _editor.Answer = false;
+
+            Assert.Throws<RouteException>(() => UI.Router.Open("nowhere").GetAwaiter().GetResult());
+
+            Assert.AreEqual(0, _editor.Calls.Count, "no question for a navigation that cannot happen");
+        }
+
+        [Test]
+        public void Pages_are_asked_top_down_and_the_first_stay_ends_it()
+        {
+            Go("inspector");
+            Assume.That(Chain(), Is.EqualTo(new[] { "home", "editor", "inspector" }));
+            var order = new List<string>();
+            _editor.Custom = (s, to, ct) => { order.Add("editor"); return AwaitableHelpers.Completed(true); };
+            _inspector.Custom = (s, to, ct) => { order.Add("inspector"); return AwaitableHelpers.Completed(false); };
+
+            UI.Router.Open("shop").GetAwaiter().GetResult();
+
+            CollectionAssert.AreEqual(new[] { "inspector" }, order, "the one on top first; its stay ends it");
+            CollectionAssert.AreEqual(new[] { "home", "editor", "inspector" }, Chain());
+
+            order.Clear();
+            _inspector.Custom = (s, to, ct) => { order.Add("inspector"); return AwaitableHelpers.Completed(true); };
+            UI.Router.Open("shop").GetAwaiter().GetResult();
+
+            CollectionAssert.AreEqual(new[] { "inspector", "editor" }, order, "both agree before it goes");
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+        }
+
+        // ───── when the confirmation goes wrong ─────
+
+        private static async Awaitable<bool> ThrowAfter(AwaitableCompletionSource<bool> gate, Exception error)
+        {
+            await gate.Awaitable;
+            throw error;
+        }
+
+        [Test]
+        public void A_confirmation_that_throws_stops_the_navigation_and_is_logged([Values] bool afterAwait)
+        {
+            Go("editor");
+            var boom = new InvalidOperationException("the confirmation blew up");
+            var gate = new AwaitableCompletionSource<bool>();
+            _editor.Custom = afterAwait
+                ? (s, to, ct) => ThrowAfter(gate, boom)
+                : (s, to, ct) => throw boom;
+            LogAssert.Expect(LogType.Error, new Regex("editor.*confirmLeave"));
+
+            var nav = UI.Router.Open("shop");
+            gate.SetResult(true);
+
+            Assert.AreSame(boom, Assert.Catch(() => nav.GetAwaiter().GetResult()));
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+        }
+
+        [Test]
+        public void A_dialog_closed_from_elsewhere_counts_as_stay()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.TryOpen("shop");
+            _editor.Gate.SetException(new OperationCanceledException("Modal cancelled (CloseAll)"));
+
+            Assert.AreEqual(RouteOutcome.Declined, nav.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void A_confirmation_that_returns_null_is_an_error()
+        {
+            Go("editor");
+            _editor.Custom = (s, to, ct) => null;
+            LogAssert.Expect(LogType.Error, new Regex("editor.*confirmLeave"));
+
+            Assert.Throws<InvalidOperationException>(() => UI.Router.Open("shop").GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+        }
+
+        // ───── after the answer ─────
+
+        [Test]
+        public void A_prompt_that_ended_while_the_page_was_asked_is_already_gone()
+        {
+            Go("editor");
+            Go("rename");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.Open("shop");
+            _promptBox.SetResult();   // the prompt's run ends meanwhile: it pops itself
+            Assume.That(Chain(), Is.EqualTo(new[] { "home", "editor" }));
+            _editor.Gate.SetResult(true);
+            nav.GetAwaiter().GetResult();
+
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+        }
+
+        [Test]
+        public void The_route_table_is_read_again_after_the_answer()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.Open("shop");
+            UI.Router.Clear();   // re-registered while the player was deciding
+            _editor.Gate.SetResult(true);
+
+            Assert.Throws<RouteException>(() => nav.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(), "nothing was taken down");
+        }
+    }
+}

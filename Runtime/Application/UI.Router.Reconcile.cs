@@ -203,6 +203,8 @@ namespace PromptUGUI.Application
                     held.Add(_pending);
                     _pending = null;
                 }
+                // The pump resumes inline here if it was asking a page, sees the new epoch and returns.
+                VoidAsk();
                 return held;
             }
 
@@ -243,21 +245,40 @@ namespace PromptUGUI.Application
             private static async Awaitable<RouteOutcome> Reconcile(NavRequest request, int epoch)
             {
                 var query = request.Query;
-                AssertChainNotStale();
-                var target = ResolveChain(request.Name);   // 校验 + 根→叶
-
-                // 完全相同的链路 = 无结构变化:跳过(后续 Task 6 的)临时模态清理,只刷新栈顶。
-                // 这条也保证"重复导航到正在显示的 Prompt"是 no-op,不会把它误关再重开。
-                if (SameChain(target))
+                HashSet<ActiveNode> approved = null;   // pages that agreed to leave, for this request
+                List<RouteNode> target;
+                int k;
+                while (true)
                 {
-                    if (_chain.Count > 0) RefreshTarget(_chain[_chain.Count - 1], query);
-                    Changed?.Invoke();
-                    return RouteOutcome.Arrived;
-                }
+                    AssertChainNotStale();
+                    target = ResolveChain(request.Name);   // 校验 + 根→叶
 
-                int k = 0;
-                while (k < _chain.Count && k < target.Count
-                       && _chain[k].Def.Name == target[k].Name) k++;
+                    // 完全相同的链路 = 无结构变化:跳过(后续 Task 6 的)临时模态清理,只刷新栈顶。
+                    // 这条也保证"重复导航到正在显示的 Prompt"是 no-op,不会把它误关再重开。
+                    if (SameChain(target))
+                    {
+                        if (_chain.Count > 0) RefreshTarget(_chain[_chain.Count - 1], query);
+                        Changed?.Invoke();
+                        return RouteOutcome.Arrived;
+                    }
+
+                    k = 0;
+                    while (k < _chain.Count && k < target.Count
+                           && _chain[k].Def.Name == target[k].Name) k++;
+
+                    // The registered pages this would take off are asked before anything moves, the one on top first
+                    // (spec 2026-12-12-router-leave-confirm §5). The route is resolved first: a navigation that cannot
+                    // happen asks nobody.
+                    var pages = PagesToAsk(k, approved);
+                    if (pages == null) break;
+                    approved ??= new HashSet<ActiveNode>();
+                    var answer = await Ask(pages, request.Name, approved);
+                    if (epoch != _epoch) return RouteOutcome.Superseded;
+                    if (answer == Answer.Stay) return RouteOutcome.Declined;
+                    if (answer == Answer.Voided) return RouteOutcome.Superseded;
+                    // All of them agreed. A person took their time: the chain and the route table are read again
+                    // before acting on it — a page not asked yet would only appear if the table changed meanwhile.
+                }
 
                 // 先把尾部从 _chain 快照 + 移除,再 deactivate。这样若 deactivate(或 Task 6 的
                 // 临时模态清理)同步触发了某个 Prompt 续体的 SelfPop,它看到自己已不在 _chain → no-op,

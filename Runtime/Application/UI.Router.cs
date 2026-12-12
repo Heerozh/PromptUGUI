@@ -39,9 +39,15 @@ namespace PromptUGUI.Application
             /// <summary>See <see cref="RouteTransition"/>. Default <see cref="RouteTransition.Overlap"/>.</summary>
             public static RouteTransition Transition { get; set; } = RouteTransition.Overlap;
 
+            /// <summary>
+            /// Registers a Page or Modal destination. <paramref name="confirmLeave"/>, when given, is asked before any
+            /// navigation takes this page off the chain — Back, Escape, opening a route elsewhere, a deep link — even from a
+            /// child page above it; "stay" ends that navigation silently (spec 2026-12-12-router-leave-confirm).
+            /// </summary>
             public static void Map(string name, string src, string screen = null,
                 RoutePresent present = RoutePresent.Page, string parent = null,
-                Action<IScreen, RouteQuery> onEnter = null)
+                Action<IScreen, RouteQuery> onEnter = null,
+                RouteLeaveConfirm confirmLeave = null)
             {
                 if (src == null) throw new RouteException($"route '{name}': src required");
                 AddRoute(new RouteNode
@@ -52,6 +58,7 @@ namespace PromptUGUI.Application
                     Src = src,
                     Screen = screen,
                     OnEnter = onEnter,
+                    ConfirmLeave = confirmLeave,
                 });
             }
 

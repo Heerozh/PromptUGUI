@@ -43,6 +43,16 @@ namespace PromptUGUI.Application
         Superseded,
     }
 
+    /// <summary>
+    /// Asked before a Page / Modal route is taken off the chain (spec 2026-12-12-router-leave-confirm): answer true to
+    /// leave, false to stay — a navigation told to stay ends silently. <paramref name="screen"/> is the page's live
+    /// instance, <paramref name="to"/> the route the navigation goes to, and <paramref name="ct"/> is cancelled when the
+    /// question is voided (a navigation that skips the confirmation, <c>Router.Reset</c>, teardown): pass it to the dialog.
+    /// Only answer — do the discarding / saving in the screen's <c>OnClosing</c>.
+    /// </summary>
+    public delegate UnityEngine.Awaitable<bool> RouteLeaveConfirm(
+        IScreen screen, string to, System.Threading.CancellationToken ct);
+
     /// <summary>Prompt 节点的支撑 handler:跑内置对话框 + 处理结果。ct 取消 = 被导航走。</summary>
     public delegate UnityEngine.Awaitable RoutePromptRun(
         RouteQuery query, System.Threading.CancellationToken ct);
@@ -60,5 +70,6 @@ namespace PromptUGUI.Application
         public string TabId;                     // Tab:宿主 screen 内 <Tab> 控件的 id 路径
         public RoutePromptRun Run;               // Prompt
         public Action<IScreen, RouteQuery> OnEnter;  // Page/Modal/Tab
+        public RouteLeaveConfirm ConfirmLeave;       // Page/Modal:被拿掉之前问它
     }
 }
