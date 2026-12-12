@@ -106,6 +106,7 @@ menu.OpenAt(eventData.position);
 - A popover whose Screen is torn down without `UI.Close` (a scene change, leaving Play mode) leaves the chain silently — no `OnClosed`, nothing left to tell.
 - Pressing something **inside** the panel never closes it — an emoji picker must take several taps. A menu closes itself from C# (`menu.Close()` in the row handlers).
 - While a tutorial `Block` step holds input, neither Escape nor a press outside closes it.
+- A press off the game screen is not a press outside: in the Editor, clicking the Game view's tab or the letterbox around the picture leaves a `pass` popover open.
 
 ## Placement
 
