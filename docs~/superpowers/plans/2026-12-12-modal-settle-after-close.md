@@ -79,10 +79,11 @@
 
 ## Task 5：`Screen.CompleteClosed`
 
-**Files:** `Runtime/Application/Screen.cs`；`Tests/EditMode/Application/CloseReliabilityTests.cs`。
+**Files:** `Runtime/Application/Screen.cs`；`Tests/PlayMode/Lifecycle/CloseTransitionPlayTests.cs`（EditMode 里 `CloseAsync()` 当场销毁、
+返回已完成的 Awaitable，等待者不经过 `CompleteClosed`，只能在 PlayMode 用带退场的 Screen 测）。
 
-- [ ] Red：`await screen.CloseAsync()` 的续体里 `UI.ClosingCountForTests == 0`。
-- [ ] Green：先 `OnClosed`，再放行等待者。提交。
+- [x] Red：`await UI.CloseAsync(name)` 的续体里 `UI.ClosingCountForTests == 0`。
+- [x] Green：先 `OnClosed`，再放行等待者。提交。
 
 ## Task 6：PlayMode
 

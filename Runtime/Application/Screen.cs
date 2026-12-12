@@ -1015,12 +1015,14 @@ namespace PromptUGUI.Application
             CloseImmediate();
         }
 
+        // UI's bookkeeping first, then the waiters: the code after `await CloseAsync()` resumes inside TrySetResult, and finds
+        // this Screen out of the closing set (spec 2026-12-12-modal-settle-after-close §8).
         private void CompleteClosed()
         {
+            OnClosed?.Invoke(this);
             var waiters = _closedWaiters;
             _closedWaiters = null;
             if (waiters != null) foreach (var w in waiters) w.TrySetResult();
-            OnClosed?.Invoke(this);
         }
 
         /// <summary>The destroy body: what <see cref="Close"/> used to be. Idempotent.</summary>
