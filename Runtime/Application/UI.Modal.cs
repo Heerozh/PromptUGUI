@@ -36,8 +36,18 @@ namespace PromptUGUI.Application
 
             public static int SortingOrderBase { get; set; } = 1000;
 
+            // A queued entry already settled (its token cancelled it while it waited) is skipped when its turn comes:
+            // it is not counted (spec 2026-12-12-modal-settle-after-close MSC-D8).
             public static int QueuedCount =>
-                _stack.Count + _waiting.Count + _pending.Count + (_inFlight != null ? 1 : 0);
+                _stack.Count + Live(_waiting) + Live(_pending) + (_inFlight is { Resolved: false } ? 1 : 0);
+
+            private static int Live(IEnumerable<IModalEntry> entries)
+            {
+                var n = 0;
+                foreach (var entry in entries)
+                    if (!entry.Resolved) n++;
+                return n;
+            }
 
             public static bool IsAnyOpen => _stack.Count > 0;
 
@@ -68,10 +78,18 @@ namespace PromptUGUI.Application
                             main.Post(_ => CancelEntry(entry, cancelled), null);
                     }));
                 }
-                if (mode == ModalMode.Queued && !IsIdle())
+                if (mode == ModalMode.Queued)
+                {
+                    // Behind every dialog already waiting, and PromoteWaiting decides — also for one opened by the code
+                    // after an await, which runs while the stack is empty and the queue not yet promoted (spec
+                    // 2026-12-12-modal-settle-after-close §5; modal-layering spec §3.3's idle includes an empty queue).
                     _waiting.Enqueue(entry);
+                    PromoteWaiting();
+                }
                 else
+                {
                     QueueForMaterialize(entry);
+                }
                 return awaitable;
             }
 

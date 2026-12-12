@@ -49,10 +49,10 @@
 
 **Files:** `Runtime/Application/UI.Modal.cs`；`ModalSettleOrderTests.cs`。
 
-- [ ] Red：A 在屏、X（Queued）在等 —— A 的续体开 Queued Y → 先 X 后 Y；A 的续体开 Popup Z → Z 立刻显示、X 等 Z 关掉；等待中的被 ct
+- [x] Red：A 在屏、X（Queued）在等 —— A 的续体开 Queued Y → 先 X 后 Y；A 的续体开 Popup Z → Z 立刻显示、X 等 Z 关掉；等待中的被 ct
   取消，续体里 `QueuedCount` 不计入它。
-- [ ] Green：`OpenAsync` 的 Queued 一律入队再 `PromoteWaiting()`；`QueuedCount` 只数未结算的。
-- [ ] 回归（`ModalQueuedModeTests` 等）；提交。
+- [x] Green：`OpenAsync` 的 Queued 一律入队再 `PromoteWaiting()`；`QueuedCount` 只数未结算的。
+- [x] 回归（`ModalQueuedModeTests` 等）；提交。
 
 ## Task 3：`CloseAll` 与拆除
 

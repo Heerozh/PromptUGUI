@@ -162,7 +162,8 @@ namespace PromptUGUI.Tests.Modals
 
         private static async Awaitable Then<T>(Awaitable<T> task, Action then)
         {
-            await task;
+            try { await task; }
+            catch (OperationCanceledException) { }
             then();
         }
 
@@ -291,6 +292,55 @@ namespace PromptUGUI.Tests.Modals
 
             Assert.AreEqual(3, first.GetAwaiter().GetResult(), "the await got its answer anyway");
             Assert.IsTrue(queuedShown, "and the queued dialog came up");
+        }
+
+        // ── the waiting queue (spec §5) ────────────────────────────────────────────────────
+
+        [Test]
+        public void A_queued_dialog_opened_after_the_await_waits_behind_the_ones_already_waiting()
+        {
+            Action<int> closeA = null;
+            var a = UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, c) => closeA = c });
+            var shown = new List<string>();
+            UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, __) => shown.Add("X") }, ModalMode.Queued);
+            _ = Then(a, () => UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, __) => shown.Add("Y") }, ModalMode.Queued));
+
+            closeA(1);
+
+            CollectionAssert.AreEqual(new[] { "X" }, shown, "X was waiting first: X comes up, Y waits behind it");
+        }
+
+        [Test]
+        public void A_popup_dialog_opened_after_the_await_comes_up_at_once_and_the_queued_one_waits_for_it()
+        {
+            Action<int> closeA = null, closeZ = null;
+            var a = UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, c) => closeA = c });
+            var xShown = false;
+            UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, __) => xShown = true }, ModalMode.Queued);
+            _ = Then(a, () => UI.Modal.OpenAsync(new FakeRequest { OnBind = (_, c) => closeZ = c }));
+
+            closeA(1);
+
+            Assert.IsNotNull(closeZ, "a Popup dialog comes up at once");
+            Assert.IsFalse(xShown, "the queued one waits for the stack to empty");
+            closeZ(2);
+            Assert.IsTrue(xShown);
+        }
+
+        [Test]
+        public void A_waiting_dialog_cancelled_by_its_token_is_no_longer_counted()
+        {
+            UI.Modal.OpenAsync(new FakeRequest());
+            using var cts = new CancellationTokenSource();
+            var waiting = UI.Modal.OpenAsync(new FakeRequest(), ModalMode.Queued, cts.Token);
+            Assume.That(UI.Modal.QueuedCount, Is.EqualTo(2), "precondition: one up, one waiting");
+            int? counted = null;
+            _ = Then(waiting, () => counted = UI.Modal.QueuedCount);
+
+            cts.Cancel();
+
+            Assert.AreEqual(1, counted, "the code after the await no longer counts the cancelled one");
+            Assert.AreEqual(1, UI.Modal.QueuedCount);
         }
     }
 }
