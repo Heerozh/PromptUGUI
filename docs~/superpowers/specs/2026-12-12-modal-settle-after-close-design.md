@@ -1,6 +1,7 @@
 # 对话框先收掉、再交答案 —— `await` 返回时它已经不在栈上
 
-> 状态：**草案，待 review**（§11 的决策 MSC-D1…D9）。分支 `fix/modal-settle-after-close`；plan 待写。
+> 状态：**决策已对齐**（2026-12-12：§11 的 MSC-D1…D9 全部按推荐）。分支 `fix/modal-settle-after-close`，plan 见
+> `docs~/superpowers/plans/2026-12-12-modal-settle-after-close.md`。
 > 需求：对话框答完（按钮、Esc）时，`ModalEntry` 只记下答案；由 `UI.Modal` 先做完收尾 —— 出栈、关界面、还原导航焦点、刷新 Esc 监听 ——
 > 再交答案，最后提升排队的对话框。`await MessageBox.Open(...)` 返回的那一刻，这个对话框已经不在栈上，`IsAnyOpen` 反映的是它下面那一层。
 > `CloseAll`、`CancelAllForTeardown`、`OnScreenClosedOutside` 同样先改状态、后统一取消：被取消的代码里新开的对话框，不会被同一次
@@ -150,7 +151,7 @@ Router 的拆除结算（`Router.CancelAllForTeardown` 里的 `SettleAbandoned`�
 - 续体仍在按钮的 `OnClick`、Esc 的 Input System 回调里内联运行（同今天）。`EscapeChain.Dispatch` 在 `Decide` 之前就记下了按键编号，续体里
   新开的对话框的监听不会把同一次按键再判一次（原样）。
 
-## 11. 决策（待 review）
+## 11. 决策（已对齐：全部按推荐）
 
 | # | 问题 | 推荐 | 备选 |
 |---|---|---|---|
