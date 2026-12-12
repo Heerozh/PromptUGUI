@@ -386,10 +386,12 @@ namespace PromptUGUI.Lint
             foreach (var issue in GradientStopRules.Check(node, styles))
                 yield return issue;
 
-            // Drag and drop: the value grammar, and a dragHandle that names nothing inside the source.
+            // Drag and drop: the value grammar, and a dragHandle / dragGhost that names nothing (usable) inside the source.
             foreach (var issue in DragDropRules.CheckValues(node, styles))
                 yield return issue;
             foreach (var issue in DragDropRules.CheckHandle(node, styles))
+                yield return issue;
+            foreach (var issue in DragDropRules.CheckGhost(node, styles))
                 yield return issue;
             var selfIsSource = DragDropRules.DeclaresSource(node, styles);
             var selfIsTarget = DragDropRules.DeclaresTarget(node, styles);

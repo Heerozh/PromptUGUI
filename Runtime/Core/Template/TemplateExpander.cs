@@ -15,7 +15,7 @@ namespace PromptUGUI.Template
             "padding", "spacing",
             "hidden", "interactable",
             // Drag and drop (spec 2026-11-16-drag-drop, 5.1): <Card drag="unit"/> drags the instance.
-            "drag", "drop", "dragHold", "dragHandle", "dragDuration",
+            "drag", "drop", "dragHold", "dragHandle", "dragDuration", "dragGhost", "dragGhostSize",
             // UI sound cues (spec 2026-11-23-ui-sfx-cues §5.4): <DangerButton sfx="none"/> sets the instance root's.
             "sfx",
             // Lint-only (PUI-FONT-FLOOR's node-level floor); lands on the instance root so it covers
