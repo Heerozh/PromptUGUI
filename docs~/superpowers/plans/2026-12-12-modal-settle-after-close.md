@@ -95,6 +95,6 @@
 
 ## Task 7：文档、收尾、PR
 
-- [ ] `scripting-promptugui-csharp/SKILL.md`：Modal Behavior（`await` 返回时、Queued FIFO）、Cancelling、configure hook、淡出段措辞。
-- [ ] `2026-05-20-modal-layering-design.md` §3.3 / §3.4 加更正指针；spec 状态与实施记录。
-- [ ] `dotnet format --verify-no-changes`；EditMode + PlayMode 全量（宿主上已知的 2 个 PlayMode 环境失败不算回归）；提交；开 PR。
+- [x] `scripting-promptugui-csharp/SKILL.md`：Modal Behavior（`await` 返回时、Queued FIFO）、Cancelling、configure hook、淡出段措辞。
+- [x] `2026-05-20-modal-layering-design.md` §3.3 / §3.4 加更正指针；spec 状态与实施记录。
+- [x] `dotnet format --verify-no-changes`；EditMode + PlayMode 全量（宿主上已知的 2 个 PlayMode 环境失败不算回归）；提交；开 PR。

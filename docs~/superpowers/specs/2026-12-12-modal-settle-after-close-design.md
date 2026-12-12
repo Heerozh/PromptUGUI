@@ -1,6 +1,6 @@
 # 对话框先收掉、再交答案 —— `await` 返回时它已经不在栈上
 
-> 状态：**决策已对齐**（2026-12-12：§11 的 MSC-D1…D9 全部按推荐）。分支 `fix/modal-settle-after-close`，plan 见
+> 状态：**已实施**（2026-12-12，实施记录见 §16）。§11 的 MSC-D1…D9 全部按推荐。分支 `fix/modal-settle-after-close`，plan 见
 > `docs~/superpowers/plans/2026-12-12-modal-settle-after-close.md`。
 > 需求：对话框答完（按钮、Esc）时，`ModalEntry` 只记下答案；由 `UI.Modal` 先做完收尾 —— 出栈、关界面、还原导航焦点、刷新 Esc 监听 ——
 > 再交答案，最后提升排队的对话框。`await MessageBox.Open(...)` 返回的那一刻，这个对话框已经不在栈上，`IsAnyOpen` 反映的是它下面那一层。
@@ -223,3 +223,19 @@ PlayMode：带淡出的内置皮 —— 续体里旧对话框 `IsClosing`、`IsA
 5. `Restack` 与 Router 的调用点（MSC-D4）。
 6. `Screen.CompleteClosed`（MSC-D9）。
 7. PlayMode；docs：C# skill、分层 spec 更正、实施记录。
+
+## 16. 实施记录（2026-12-12）
+
+按 §15 的里程碑分步提交，每步 Red 先行。与上文不同或上文没写到的：
+
+| 项 | 实际 |
+|---|---|
+| 收尾的入口 | `UI.Modal.Retire(slot, closeScreen)`：`TakeOff`（出栈 → `OnTakeOffForTests` 钩子 → 关 Screen → `AfterSlotGone` → `RefreshTopListener` → `Restack`）→ finally `Settle` → finally `PromoteWaiting`。按钮、Esc、ct、实例化失败（pump 的 catch）、外部关闭都走它；外部关闭传 `closeScreen: false` |
+| `IModalEntry` | `RunBind(screen, onAnswered)` / `TryEscape()` / `MarkCancelled(ex)` 只记下，`Settle()` 结算一次；`Cancel(ex)` 删除。token 在记下时释放 |
+| 层级的调用点 | `TakeOff` 末尾；Router 在 `Reconcile` 里 routed Modal 加入 `_chain` 之后、`Reset()` 清链之后。§6 列的其余改链处不调用：`RemoveRange` 之后紧跟 `CloseAll`（栈已空，留下来的对话框按改链后的数入栈），Router 拆除之后紧跟对话框拆除，`SelfPop` 只摘 Prompt、不改 routed Modal 数 |
+| `CloseAll` 的导航 | 关界面期间若有对话框新开（被关对话框的 `OnClosing` 钩子开的），它自己设了围栏，就不再还原 |
+| 拆除 | `CancelAllForTeardown` 收集进 `_tornDown`，栈上有对话框时把围栏置空；`SettleTornDown()` 接在 `UnloadAll` 末尾与 `ResetForTests` 末尾（`OnReset` 之后）。`ModalTeardownTests` 里那条单独调用 `CancelAllForTeardown` 的用例随之补一句 `SettleTornDown()` |
+| §8 的测试 | 放在 PlayMode（`CloseTransitionPlayTests`）：EditMode 里 `CloseAsync()` 当场销毁、返回已完成的 Awaitable，等待者不经过 `CompleteClosed` |
+| 测试文件 | EditMode：`ModalSettleOrderTests`（答完 / Esc / 两层 / 连环 / 三种内置对话框 / ct / 实例化失败 / Bind 期间作答 / 外部关闭 / 收尾抛异常 / FIFO / `QueuedCount` / `CloseAll` 两种 / `UnloadAll` / `ResetForTests`）、`ModalSettleFocusTests`、`ModalRestackTests`；PlayMode：`ModalSettlePlayTests`（淡出的对话框；真实 Esc，`InputTestFixture`）|
+| 结果 | EditMode 6413/6413；PlayMode 381/383，另 2 个是 `I18nFontSwapTests` 在宿主环境的已知失败（main 上同样失败，与本改动无关）；`dotnet format --verify-no-changes` 通过 |
+| 文档 | C# skill：Modal **Behavior**（`await` 返回时、Queued FIFO）、**Cancelling**、configure hook（别在 `await` 之后读控件，含示例）、淡出段、速查表、Router 导航与层级表；`2026-05-20-modal-layering-design.md` §3.3 / §3.4 加更正 |

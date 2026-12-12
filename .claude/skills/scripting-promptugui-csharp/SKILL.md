@@ -347,7 +347,7 @@ Two consequences for the exiting kind:
 **Closing through the Screen itself is the same close.** `screen.CloseAsync()` / `screen.Dispose()` (and `Screen.Close()`) take the Screen out of `UI`'s registry exactly like `UI.Close` — `UI.Get` returns null and the next `UI.Open` builds a new instance. Two kinds of Screen have an owner to close them through instead:
 
 - a **routed page** — closing it directly leaves its route in the Router's chain: a warning is logged and the next navigation throws `RouteException`. Navigate with `UI.Router.Back()` / `UI.Router.Open()`;
-- a **dialog** (`UI.Modal.*`, MessageBox & co.) — closing its Screen directly (say, from the `IScreen` a `configure` hook got) settles its `await` with `OperationCanceledException` and frees the dialog stack, so the next queued dialog comes up.
+- a **dialog** (`UI.Modal.*`, MessageBox & co.) — closing its Screen directly (say, from the `IScreen` a `configure` hook got) frees the dialog stack and then settles its `await` with `OperationCanceledException` (the code after it already sees the layers below — see Modal **Behavior**); the next queued dialog comes up.
 
 Note: when a Template invocation carries `id="bagPanel"`, that id is **transferred to the template body's single root element** automatically — `screen.Get<TitledPanel>("bagPanel")` returns the root. Use the path form (`"bagPanel/close"`) only when reaching into an element that has its own id **inside** the template body. XML's `@id` takes the same path (`on="click@bagPanel/close"`), with its first segment found nearest-scope-first.
 
@@ -1801,7 +1801,11 @@ MODAL          var r = await MessageBox.Open(text, MsgBtn.OK|MsgBtn.Cancel, icon
                backdrop       author writes <Image anchor="stretch"/> — NOT auto-injected
                UI.Modal.OpenAsync(new MyRequest(), ModalMode.Popup) custom ModalRequest<T>
                               override TryEscape(out T) to map ESC → result
-               UI.Modal.CloseAll()                          cancel all (OperationCanceledException)
+               UI.Modal.CloseAll()                          cancel all (OperationCanceledException);
+                                                            a dialog the cancelled code opens stays up
+               after await    the dialog is already off the stack: IsAnyOpen = the layers below, focus
+                              restored, Esc → next layer; open a Popover / set focus / next dialog at once
+                              // read a dialog's extra inputs in configure / at the click, not after await
                UI.Modal.SortingOrderBase = 1000             default; configurator can't pin sortingOrder
 LOADING        var h = Loading.Open(text, configure); h.Close()  idempotent; h.IsClosed
                Loading.XmlSrc = "MyUI/Modals/Foo.ui"        override; only <Text id="text"> recognised
@@ -2108,8 +2112,19 @@ public static class UI.Modal {
 - **Stacking (`ModalMode`)**: **`ModalMode.Popup`** (default) shows the dialog immediately,
   stacked on top of any current dialog — use it for nested dialogs (e.g. a confirm dialog
   opened from inside another modal). **`ModalMode.Queued`** waits until the whole dialog
-  stack is empty, then shows as the new base; multiple `Queued` dialogs show FIFO.
+  stack is empty, then shows as the new base; multiple `Queued` dialogs show FIFO — one
+  opened by the code after another dialog's `await` too, behind the ones already waiting.
   Closing the top dialog reveals the one below.
+- **When the `await` returns, the dialog has already left the stack.** Whatever ends it — a
+  button, Escape, its `ct`, its Screen closed from a `configure` hook, `CloseAll`, a teardown —
+  the dialog stack is put right first, and the awaiting code resumes after that, inside the same
+  call and frame: `UI.Modal.IsAnyOpen` / `QueuedCount` describe the layers below, keyboard /
+  gamepad focus is back where it was before the dialog came up, and Escape goes to the next
+  layer down. So the code after `await` can open a `<Popover>`, set the focus or open the next
+  dialog right away — nothing covers the page any more. A dialog with an exit animation is
+  still fading out as a non-interactive ghost at that point; one without has been destroyed.
+  A `Queued` dialog that was waiting comes up after that code's synchronous part, closing a
+  popover it opened (a dialog appearing over a popup closes it).
 - **ESC / Android Back**: only the top dialog responds; maps to `Cancel > No > Close` in
   that priority (whichever flag is set in the requested `buttons` mask wins). ESC on an
   `OK`-only dialog does nothing. The listener (`ModalEscapeListener`) is auto-attached —
@@ -2211,6 +2226,20 @@ param into it), so **custom `ModalRequest<T>` subclasses inherit it for free** �
 `new MyRequest { Configure = s => … }`. Subscriptions made in the hook should still
 `.AddTo(screen)`. A throwing `configure` cancels that modal's await (logged for Loading).
 
+**Read what a dialog holds before it closes, not after the `await`.** By the time the `await`
+returns the dialog has left the stack and its Screen is closing: a skin without an exit
+animation has already disposed its controls (`screen.Get(...)` throws `KeyNotFoundException`),
+one that fades still has them while it fades — so code that reads them after the `await` works
+or not depending on the skin. Read extra inputs from inside the hook, or return them from a
+custom `ModalRequest<T>`:
+
+```csharp
+var dontAskAgain = false;
+var answer = await MessageBox.Open(text, MsgBtn.Yes | MsgBtn.No, configure: s =>
+    s.Get<Toggle>("dontAsk").OnValueChanged.Subscribe(v => dontAskAgain = v).AddTo(s));
+// dontAskAgain holds the toggle's last value; the dialog's controls may be gone here.
+```
+
 > **`Interactable` at runtime (Btn / Tab / Toggle)**: setting it from code (here or anywhere)
 > now drives the underlying uGUI Selectable — greying it + emitting `InteractState.Disabled` —
 > and blocks raycasts via the CanvasGroup. Same end state as the XML `interactable="false"`
@@ -2224,6 +2253,13 @@ UI.Modal.CloseAll();   // every pending await throws OperationCanceledException
 
 `UI.UnloadAll()` and `UI.ResetForTests()` also cancel all pending modals AND close all
 active Loading overlays.
+
+`CloseAll` takes everything down first — the stack emptied, the queues cleared, the Screens
+closed, the focus given back — and the awaits throw after that. A dialog the cancelled code
+opens (an error box in a `catch`) is a new one: it stays up, and its own await is not
+cancelled. A teardown goes one step further: those awaits throw only once `UnloadAll` /
+`ResetForTests` has finished, so the code they resume finds the UI torn down rather than half
+of it (`UnloadAll` keeps the `SourceResolver`, so a dialog opened there loads again).
 
 ### Custom modal types
 
@@ -2272,7 +2308,7 @@ MessageBox.XmlSrc = "MyUI/Modals/PixelMessageBox.ui";   // your SourceResolver r
 
 There is no per-call `template:` override; `MessageBox.XmlSrc` is the global swap point.
 
-**The builtin modals fade.** Every shipped modal XML (`MessageBox` / `InputBox` / `MarkdownBox` / `CenteredSlideBox` / `Loading`) wraps its content in `<Animation anchor="stretch" on="open" reverse-on="close" fade="0:1" duration="0.15s">`: the dialog fades in, and on dismiss it fades back out as a non-interactive ghost while the result has already resolved at the click (`UI.Modal.IsAnyOpen` is false at once; the next `Queued` modal is promoted immediately). A replacement XML gets no fade unless it declares one — copy the wrapper, or write any other exit (see the XML skill's *Exit animations*).
+**The builtin modals fade.** Every shipped modal XML (`MessageBox` / `InputBox` / `MarkdownBox` / `CenteredSlideBox` / `Loading`) wraps its content in `<Animation anchor="stretch" on="open" reverse-on="close" fade="0:1" duration="0.15s">`: the dialog fades in, and on dismiss it fades back out as a non-interactive ghost while the result is delivered at the click: the `await` returns with the dialog already off the stack (`UI.Modal.IsAnyOpen` is false), and the next `Queued` modal is promoted right after the code it resumes. A replacement XML gets no fade unless it declares one — copy the wrapper, or write any other exit (see the XML skill's *Exit animations*).
 
 #### Setup prerequisites (read BEFORE swapping `XmlSrc`)
 
@@ -2519,7 +2555,7 @@ live toast `IScreen` (recolor, add nodes) — same shape as the modal `configure
 
 ### Mental model
 
-Every destination carries a canonical `parent` (declared at registration, never encoded in the URL). `Open("details")` walks the parent chain from the root to `"details"` and **reconciles** the live chain: it closes the non-shared tail (in reverse order) and opens the missing tail (bottom-up). Navigating via a button and navigating via a deep-link both call `Open` — identical chain → identical result. Ad-hoc modals (`MessageBox`, `InputBox`, `Loading`, `Toast`) that happen to be open at navigation time are closed first (equivalent to the user dismissing them before navigating), so a deep-link cannot bypass them unpredictably.
+Every destination carries a canonical `parent` (declared at registration, never encoded in the URL). `Open("details")` walks the parent chain from the root to `"details"` and **reconciles** the live chain: it closes the non-shared tail (in reverse order) and opens the missing tail (bottom-up). Navigating via a button and navigating via a deep-link both call `Open` — identical chain → identical result. Ad-hoc modals (`MessageBox`, `InputBox`, `Loading`, `Toast`) that happen to be open at navigation time are closed first (equivalent to the user dismissing them before navigating), so a deep-link cannot bypass them unpredictably. A dialog the cancelled code opens in response is a new one: it stays, above the routed Modal the navigation brings.
 
 `Navigate(url)` parses `<scheme>://<name>?<query>` (or just `<name>?<query>` when no scheme enforcement is needed) and calls `Open`. All of:
 
@@ -2704,7 +2740,7 @@ Every routed canvas gets a deterministic `sortingOrder`. Two Overlay canvases le
 | Popup panel (`<Popover>`, an expanded `<TabMenu>`, `<Suggestions>`) | `max(its screen's order, the top routed Page's) + 2 + 2 × chain depth`; a `dismiss="block"` catcher one below |
 | `Loading` overlay | `Loading.SortingOrder` (`500`) |
 | Routed **Modal** | `UI.Modal.SortingOrderBase + routed Modals ahead of it` (`1000, 1001 …`) |
-| Ad-hoc dialogs (`MessageBox`, `InputBox`, `UI.Modal.OpenAsync`) | `UI.Modal.SortingOrderBase + routed Modals in the chain + stack depth` — always above every routed Modal |
+| Ad-hoc dialogs (`MessageBox`, `InputBox`, `UI.Modal.OpenAsync`) | `UI.Modal.SortingOrderBase + routed Modals in the chain + its index in the stack` — always above every routed Modal; re-sorted when a dialog below leaves or a routed Modal joins or leaves the chain (one moved up closes the popup open in it) |
 | Toast / Tutorial | `UI.Toast.SortingOrder` (`2000`) / `UI.Tutorial.SortingOrder` (`3000`) |
 
 - **depth** = the routed Pages ahead of this one in the chain. Tab and Prompt nodes own no canvas and add nothing (`home → shop → shop/deals (tab) → item` puts `item` at depth 2). Siblings share a depth, so switching between them never climbs, and since the depth comes from the registered parent chain, `Back` / re-navigating never moves a page that stays up.
