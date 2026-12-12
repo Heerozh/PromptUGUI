@@ -53,8 +53,10 @@ namespace PromptUGUI.Tests.E2E
                     },
                 },
             };
-            // Pin into Resources.FindObjectsOfTypeAll so PromptUGUISettings.Instance finds it.
-            _settings.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            // Instance has to be this object, not the first one Resources.FindObjectsOfTypeAll
+            // lists: a host project with its own settings asset has that asset in memory too.
+            PromptUGUISettings.FinderForTests = () => new[] { _settings };
+            PromptUGUISettings.ResetInstanceCache();
 
             UI.LoadDocument("S", Xml);
 
@@ -72,6 +74,8 @@ namespace PromptUGUI.Tests.E2E
         public void Teardown()
         {
             UI.ResetForTests();
+            PromptUGUISettings.FinderForTests = null;
+            PromptUGUISettings.ResetInstanceCache();
             if (_settings != null) Object.DestroyImmediate(_settings);
             if (_fontEn != null) Object.DestroyImmediate(_fontEn);
             if (_fontZh != null) Object.DestroyImmediate(_fontZh);
@@ -87,11 +91,10 @@ namespace PromptUGUI.Tests.E2E
 
             // zh-Hans: no translation loaded → msgid passes through unchanged.
             Assert.AreEqual("开始游戏", GetTmpText(txt));
-            // Font swap: only assert when settings object is discoverable AND font assets
-            // were successfully created (Arial may be absent in headless Unity / CI).
+            // Font swap: only assert when the font assets were successfully created
+            // (Arial may be absent in headless Unity / CI).
             // TODO: font swap assertion needs CI font setup if Arial is unavailable.
-            var canAssertFont = PromptUGUISettings.Instance != null
-                                 && _fontEn != null && _fontZh != null;
+            var canAssertFont = _fontEn != null && _fontZh != null;
             if (canAssertFont)
             {
                 Assert.AreSame(_fontZh, GetTmpFont(txt),
@@ -116,8 +119,8 @@ namespace PromptUGUI.Tests.E2E
         {
             // Same font type 'title' carries a per-locale material preset; switching
             // locale must swap fontSharedMaterial, not just the font asset.
-            _matEn = new Material(Shader.Find("UI/Default"));
-            _matZh = new Material(Shader.Find("UI/Default"));
+            _matEn = PresetOf(_fontEn);
+            _matZh = PresetOf(_fontZh);
             foreach (var lc in _settings.locales)
                 foreach (var fe in lc.fonts)
                     if (fe.type == "title")
@@ -126,8 +129,7 @@ namespace PromptUGUI.Tests.E2E
             var screen = UI.Open("S");
             var txt = screen.Get<Text>("lbl");
 
-            var canAssert = PromptUGUISettings.Instance != null
-                            && _fontEn != null && _fontZh != null;
+            var canAssert = _fontEn != null && _fontZh != null;
             if (canAssert)
                 Assert.AreSame(_matZh, GetTmpMaterial(txt), "zh-Hans should use _matZh preset");
 
@@ -136,6 +138,12 @@ namespace PromptUGUI.Tests.E2E
             if (canAssert)
                 Assert.AreSame(_matEn, GetTmpMaterial(txt), "en should use _matEn preset");
         }
+
+        // A TMP material preset is a copy of its font's material, so it samples that font's atlas.
+        // TMP keeps no other: its Awake, which runs when the Screen activates (after the font is
+        // applied), swaps a material whose _MainTex is not the font's atlas back to the font's own.
+        private static Material PresetOf(TMP_FontAsset font) =>
+            font != null ? new Material(font.material) : null;
 
         private static string GetTmpText(Text t) =>
             ((Control)t).GameObject.GetComponent<TMP_Text>().text;
