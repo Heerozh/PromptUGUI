@@ -158,6 +158,21 @@ namespace PromptUGUI.Tests.Router
         }
 
         [Test]
+        public void A_request_that_skips_the_confirmation_can_still_be_replaced_while_another_loads()
+        {
+            _gated.Add("shop");
+            var running = UI.Router.TryOpen("shop");
+            var forced = UI.Router.TryOpen("battle", confirmLeave: false);
+            var later = UI.Router.TryOpen("home");   // latest wins, whoever it replaces (spec RLC-D9)
+            Release("shop");
+
+            Assert.AreEqual(RouteOutcome.Arrived, running.GetAwaiter().GetResult());
+            Assert.AreEqual(RouteOutcome.Superseded, forced.GetAwaiter().GetResult());
+            Assert.AreEqual(RouteOutcome.Arrived, later.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home" }, Chain());
+        }
+
+        [Test]
         public void Reset_keeps_the_outcome_of_a_request_that_already_arrived()
         {
             _gated.Add("shop");

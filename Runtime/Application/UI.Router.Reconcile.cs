@@ -35,12 +35,16 @@ namespace PromptUGUI.Application
                 }
             }
 
-            public static Awaitable Back()
+            /// <summary>
+            /// Navigates to the parent of <see cref="Current"/>; nothing at the root. <paramref name="confirmLeave"/>: see
+            /// <see cref="Open"/>.
+            /// </summary>
+            public static Awaitable Back(bool confirmLeave = true)
             {
                 if (_chain.Count == 0) return AwaitableHelpers.Completed();
                 var parent = _chain[_chain.Count - 1].Def.Parent;
                 if (parent == null) return AwaitableHelpers.Completed();   // 已在根
-                return Open(parent);
+                return Open(parent, null, confirmLeave);
             }
 
             public static Awaitable Reset()
@@ -62,6 +66,7 @@ namespace PromptUGUI.Application
             {
                 public readonly string Name;
                 public readonly RouteQuery Query;
+                public readonly bool ConfirmLeave;                                 // false: asks nobody, voids a question
                 private readonly AwaitableCompletionSource _plain;                 // Open / Navigate / Back
                 private readonly AwaitableCompletionSource<RouteOutcome> _typed;   // TryOpen / TryNavigate
 
@@ -69,10 +74,11 @@ namespace PromptUGUI.Application
                 public RouteOutcome Outcome;
                 public Exception Error;
 
-                public NavRequest(string name, RouteQuery query, bool typed)
+                public NavRequest(string name, RouteQuery query, bool confirmLeave, bool typed)
                 {
                     Name = name;
                     Query = query ?? RouteQuery.Empty;
+                    ConfirmLeave = confirmLeave;
                     if (typed) _typed = new AwaitableCompletionSource<RouteOutcome>();
                     else _plain = new AwaitableCompletionSource();
                 }
@@ -106,18 +112,25 @@ namespace PromptUGUI.Application
             private static bool _reconciling;
             private static int _epoch;
 
-            public static Awaitable Open(string name, RouteQuery query = null)
+            /// <summary>
+            /// Reconciles the chain to <paramref name="name"/>. A page it would take off that was mapped with
+            /// <c>confirmLeave</c> is asked first; "stay" ends the navigation silently (spec 2026-12-12-router-leave-confirm).
+            /// <paramref name="confirmLeave"/> false asks nobody and voids a question in progress — for navigations that
+            /// must happen (signed out, a match ended). Use <see cref="TryOpen"/> to learn how the request ended.
+            /// </summary>
+            public static Awaitable Open(string name, RouteQuery query = null, bool confirmLeave = true)
             {
                 CheckGuards(name);
-                var request = new NavRequest(name, query, typed: false);
+                var request = new NavRequest(name, query, confirmLeave, typed: false);
                 Submit(request);
                 return request.Plain;
             }
 
-            public static async Awaitable Navigate(string url)
+            /// <summary>Parses <c>scheme://name?query</c> and <see cref="Open"/>s it.</summary>
+            public static async Awaitable Navigate(string url, bool confirmLeave = true)
             {
                 var (name, query) = ParseUrl(url);
-                await Open(name, query);
+                await Open(name, query, confirmLeave);
             }
 
             /// <summary>
@@ -125,22 +138,45 @@ namespace PromptUGUI.Application
             /// leave confirmation, dropped while the router was asking, or superseded. Guard rejections and route errors still
             /// throw, as they do from <see cref="Open"/>.
             /// </summary>
-            public static Awaitable<RouteOutcome> TryOpen(string name, RouteQuery query = null)
+            public static Awaitable<RouteOutcome> TryOpen(string name, RouteQuery query = null, bool confirmLeave = true)
             {
                 CheckGuards(name);
-                var request = new NavRequest(name, query, typed: true);
+                var request = new NavRequest(name, query, confirmLeave, typed: true);
                 Submit(request);
                 return request.Typed;
             }
 
             /// <summary><see cref="Navigate"/>, telling how the request ended — see <see cref="TryOpen"/>.</summary>
-            public static async Awaitable<RouteOutcome> TryNavigate(string url)
+            public static async Awaitable<RouteOutcome> TryNavigate(string url, bool confirmLeave = true)
             {
                 var (name, query) = ParseUrl(url);
-                return await TryOpen(name, query);
+                return await TryOpen(name, query, confirmLeave);
             }
 
             private static void Submit(NavRequest request)
+            {
+                if (_askCts != null)
+                {
+                    // A page is being asked whether it may leave (spec 2026-12-12-router-leave-confirm §6): one question,
+                    // one answer. What comes meanwhile — a back key the dialog does not take, a deep link, the callback
+                    // itself navigating — is dropped at once rather than queued behind a person.
+                    if (request.ConfirmLeave)
+                    {
+                        request.Settle(RouteOutcome.Dropped);
+                        return;
+                    }
+                    // One that must happen voids the question. Queued first: voiding resumes the pump inline.
+                    Queue(request);
+                    VoidAsk();
+                }
+                else
+                {
+                    Queue(request);
+                }
+                if (!_reconciling && _pending != null) _ = Pump();
+            }
+
+            private static void Queue(NavRequest request)
             {
                 if (_pending != null)
                 {
@@ -148,7 +184,6 @@ namespace PromptUGUI.Application
                     _toSettle.Add(_pending);
                 }
                 _pending = request;
-                if (!_reconciling) _ = Pump();
             }
 
             private static async Awaitable Pump()
@@ -269,7 +304,7 @@ namespace PromptUGUI.Application
                     // The registered pages this would take off are asked before anything moves, the one on top first
                     // (spec 2026-12-12-router-leave-confirm §5). The route is resolved first: a navigation that cannot
                     // happen asks nobody.
-                    var pages = PagesToAsk(k, approved);
+                    var pages = request.ConfirmLeave ? PagesToAsk(k, approved) : null;
                     if (pages == null) break;
                     approved ??= new HashSet<ActiveNode>();
                     var answer = await Ask(pages, request.Name, approved);

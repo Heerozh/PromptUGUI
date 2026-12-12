@@ -398,5 +398,190 @@ namespace PromptUGUI.Tests.Router
             Assert.Throws<RouteException>(() => nav.GetAwaiter().GetResult());
             CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(), "nothing was taken down");
         }
+
+        // ───── while it asks (spec §6) ─────
+
+        private static bool Press() => EscapeChain.Dispatch(EscapeKey.Escape, EscapeChain.NextTestPress());
+
+        [Test]
+        public void Navigations_while_it_asks_are_dropped()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+            var asked = UI.Router.TryOpen("shop");
+
+            var open = UI.Router.TryOpen("palette");
+            var url = UI.Router.TryNavigate("settings");
+            var back = UI.Router.Back();
+
+            Assert.AreEqual(RouteOutcome.Dropped, open.GetAwaiter().GetResult(), "settled at once");
+            Assert.AreEqual(RouteOutcome.Dropped, url.GetAwaiter().GetResult());
+            Assert.IsTrue(back.GetAwaiter().IsCompleted);
+            Assert.AreEqual(1, _editor.Calls.Count, "one question");
+
+            _editor.Gate.SetResult(true);
+
+            Assert.AreEqual(RouteOutcome.Arrived, asked.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain(), "the answer was about this navigation");
+        }
+
+        [Test]
+        public void Stay_does_not_ask_again_for_what_came_meanwhile()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+            var asked = UI.Router.Open("shop");
+
+            UI.Router.Back();   // a back key pressed on the dialog: the dialog does not take B
+            _editor.Gate.SetResult(false);
+            asked.GetAwaiter().GetResult();
+
+            Assert.AreEqual(1, _editor.Calls.Count, "asked once");
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain());
+        }
+
+        [Test]
+        public void Escape_while_it_asks_is_spent_and_does_nothing()
+        {
+            Go("settings");
+            _settings.Gate = new AwaitableCompletionSource<bool>();
+            Assume.That(Press(), Is.True, "precondition: the first press asks");
+
+            Assert.IsTrue(Press(), "spent");
+
+            Assert.AreEqual(1, _settings.Calls.Count);
+            _settings.Gate.SetResult(true);
+            CollectionAssert.AreEqual(new[] { "home" }, Chain());
+        }
+
+        [Test]
+        public void A_navigation_that_skips_the_confirmation_asks_nobody(
+            [Values("open", "url", "back", "try open", "try url")] string how)
+        {
+            Go("editor");
+            _editor.Answer = false;   // it would refuse
+
+            switch (how)
+            {
+                case "open": UI.Router.Open("shop", confirmLeave: false).GetAwaiter().GetResult(); break;
+                case "url": UI.Router.Navigate("shop", confirmLeave: false).GetAwaiter().GetResult(); break;
+                case "back": UI.Router.Back(confirmLeave: false).GetAwaiter().GetResult(); break;
+                case "try open":
+                    Assert.AreEqual(RouteOutcome.Arrived,
+                        UI.Router.TryOpen("shop", confirmLeave: false).GetAwaiter().GetResult());
+                    break;
+                default:
+                    Assert.AreEqual(RouteOutcome.Arrived,
+                        UI.Router.TryNavigate("shop", confirmLeave: false).GetAwaiter().GetResult());
+                    break;
+            }
+
+            Assert.AreEqual(0, _editor.Calls.Count);
+            CollectionAssert.AreEqual(how == "back" ? new[] { "home" } : new[] { "home", "shop" }, Chain());
+        }
+
+        [Test]
+        public void Skipping_the_confirmation_voids_the_question_in_progress()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+            var asked = UI.Router.TryOpen("shop");
+            var token = _editor.Calls[0].Ct;
+
+            var forced = UI.Router.TryOpen("settings", confirmLeave: false);
+
+            Assert.IsTrue(token.IsCancellationRequested, "the page's question is voided");
+            Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
+            Assert.AreEqual(RouteOutcome.Arrived, forced.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "settings" }, Chain());
+
+            _editor.Gate.SetResult(false);   // the answer comes too late
+            CollectionAssert.AreEqual(new[] { "home", "settings" }, Chain(), "and changes nothing");
+        }
+
+        [Test]
+        public void A_dialog_left_by_a_voided_question_is_closed_by_the_navigation()
+        {
+            Go("editor");
+            // Does not pass the token on: the dialog outlives the question.
+            _editor.Custom = async (s, to, ct) =>
+                await MessageBox.Open("Discard your changes?", MsgBtn.Yes | MsgBtn.No) == MsgBtn.Yes;
+            var asked = UI.Router.TryOpen("shop");
+            Assume.That(UI.Modal.IsAnyOpen, "precondition: its dialog is up");
+
+            UI.Router.Open("shop", confirmLeave: false).GetAwaiter().GetResult();
+
+            Assert.IsFalse(UI.Modal.IsAnyOpen, "the navigation closes what is in the way (router spec §3.3)");
+            Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+        }
+
+        [Test]
+        public void Reset_while_it_asks_voids_the_question()
+        {
+            Go("editor");
+            _editor.Custom = async (s, to, ct) =>
+                await MessageBox.Open("Discard your changes?", MsgBtn.Yes | MsgBtn.No, ct: ct) == MsgBtn.Yes;
+            var asked = UI.Router.TryOpen("shop");
+            Assume.That(UI.Modal.IsAnyOpen, "precondition: its dialog is up");
+
+            UI.Router.Reset();
+
+            Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
+            Assert.IsTrue(_editor.Calls[0].Ct.IsCancellationRequested);
+            Assert.IsFalse(UI.Modal.IsAnyOpen, "the dialog was given the token");
+            Assert.AreEqual(RouteOutcome.Arrived, UI.Router.TryOpen("shop").GetAwaiter().GetResult(),
+                "nothing is being asked any more: navigations go through");
+        }
+
+        [Test]
+        public void UnloadAll_while_it_asks_cancels_the_request()
+        {
+            Go("editor");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+            var asked = UI.Router.TryOpen("shop");
+
+            UI.UnloadAll();
+
+            Assert.Throws<OperationCanceledException>(() => asked.GetAwaiter().GetResult());
+            Assert.IsTrue(_editor.Calls[0].Ct.IsCancellationRequested);
+        }
+
+        [Test]
+        public void Navigating_from_the_confirmation_returns_at_once()
+        {
+            Go("editor");
+            RouteOutcome inner = default;
+            var innerDone = false;
+            _editor.Custom = async (s, to, ct) =>
+            {
+                inner = await UI.Router.TryOpen("palette");
+                innerDone = true;
+                return true;
+            };
+
+            var asked = UI.Router.TryOpen("shop");
+
+            Assert.IsTrue(innerDone, "no deadlock: it was dropped at once");
+            Assert.AreEqual(RouteOutcome.Dropped, inner);
+            Assert.AreEqual(RouteOutcome.Arrived, asked.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+        }
+
+        [Test]
+        public void A_navigation_from_the_confirmation_that_skips_it_voids_its_own_question()
+        {
+            Go("editor");
+            _editor.Custom = async (s, to, ct) =>
+            {
+                await UI.Router.TryOpen("settings", confirmLeave: false);
+                return false;   // too late: the question is gone
+            };
+
+            var asked = UI.Router.TryOpen("shop");
+
+            Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "settings" }, Chain());
+        }
     }
 }
