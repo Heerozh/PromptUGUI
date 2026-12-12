@@ -57,15 +57,27 @@ namespace PromptUGUI.Tests.Router
         private AwaitableCompletionSource _promptBox;
         private CancellationToken _promptCt;
 
+        private readonly Dictionary<string, string> _files = new();
+        private readonly HashSet<string> _gated = new();
+        private readonly Dictionary<string, AwaitableCompletionSource<string>> _gates = new();
+
         [SetUp]
         public void SetUp()
         {
             UI.ResetForTests();
             MessageBox.XmlSrc = "test/LeaveBox";
-            var files = new Dictionary<string, string> { ["test/LeaveBox"] = BoxXml };
+            _files.Clear();
+            _gated.Clear();
+            _gates.Clear();
+            _files["test/LeaveBox"] = BoxXml;
             foreach (var name in new[] { "home", "editor", "palette", "palette2", "inspector", "shop", "settings" })
-                files[name] = Head + $"<Screen name='{name}'><Frame id='f'/></Screen></PromptUGUI>";
-            UI.SourceResolver = src => AwaitableHelpers.Completed(files.TryGetValue(src, out var v) ? v : null);
+                _files[name] = Head + $"<Screen name='{name}'><Frame id='f'/></Screen></PromptUGUI>";
+            UI.SourceResolver = src =>
+            {
+                if (!_gated.Contains(src)) return AwaitableHelpers.Completed(_files.TryGetValue(src, out var v) ? v : null);
+                var gate = _gates[src] = new AwaitableCompletionSource<string>();
+                return gate.Awaitable;
+            };
 
             _editor = new Asker();
             _inspector = new Asker();
@@ -98,8 +110,22 @@ namespace PromptUGUI.Tests.Router
             _editor.Gate?.TrySetResult(false);
             _inspector.Gate?.TrySetResult(false);
             _settings.Gate?.TrySetResult(false);
+            // A load still gated would stay in flight for the next fixture.
+            foreach (var src in _gates.Keys.ToList()) Release(src);
             UI.ResetForTests();
             MessageBox.XmlSrc = "PromptUGUI/Modals/MessageBox.ui";
+        }
+
+        private void Release(string src)
+        {
+            if (!_gates.Remove(src, out var gate)) return;
+            gate.TrySetResult(_files[src]);
+        }
+
+        private void FailLoad(string src, Exception error)
+        {
+            _gates.Remove(src, out var gate);
+            gate.SetException(error);
         }
 
         private static List<string> Chain() => UI.Router.Chain.ToList();
@@ -582,6 +608,76 @@ namespace PromptUGUI.Tests.Router
 
             Assert.AreEqual(RouteOutcome.Superseded, asked.GetAwaiter().GetResult());
             CollectionAssert.AreEqual(new[] { "home", "settings" }, Chain());
+        }
+
+        // ───── after "leave": the target first (spec §5 step 5, RLC-D6) ─────
+
+        [Test]
+        public void After_leave_a_target_that_fails_to_load_takes_nothing_down()
+        {
+            Go("editor");
+            var editor = UI.Get("editor");
+            _gated.Add("shop");
+            _editor.Gate = new AwaitableCompletionSource<bool>();
+
+            var nav = UI.Router.Open("shop");
+            _editor.Gate.SetResult(true);
+
+            Assume.That(nav.GetAwaiter().IsCompleted, Is.False, "precondition: the target is loading");
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(), "the page stays until the target is in hand");
+            Assert.AreSame(editor, UI.Get("editor"));
+
+            var error = new InvalidOperationException("the document could not be fetched");
+            FailLoad("shop", error);
+
+            Assert.AreSame(error, Assert.Catch(() => nav.GetAwaiter().GetResult()));
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(), "nothing was taken down");
+            Assert.AreSame(editor, UI.Get("editor"), "the player is where they were, work and all");
+        }
+
+        [Test]
+        public void After_leave_the_target_loads_then_the_page_goes()
+        {
+            Go("editor");
+            _gated.Add("shop");
+
+            var nav = UI.Router.TryOpen("shop");   // the page agrees at once
+            Assume.That(nav.GetAwaiter().IsCompleted, Is.False, "precondition: the target is loading");
+            Release("shop");
+
+            Assert.AreEqual(RouteOutcome.Arrived, nav.GetAwaiter().GetResult());
+            CollectionAssert.AreEqual(new[] { "home", "shop" }, Chain());
+            Assert.IsNull(UI.Get("editor"));
+        }
+
+        [Test]
+        public void Reset_while_the_target_loads_after_leave_opens_nothing()
+        {
+            Go("editor");
+            _gated.Add("shop");
+
+            var nav = UI.Router.TryOpen("shop");
+            UI.Router.Reset();
+            Release("shop");
+
+            Assert.AreEqual(RouteOutcome.Superseded, nav.GetAwaiter().GetResult());
+            Assert.IsNull(UI.Get("shop"));
+            CollectionAssert.IsEmpty(Chain());
+        }
+
+        [Test]
+        public void A_navigation_that_asked_nobody_keeps_its_order()
+        {
+            Go("palette");
+            _gated.Add("palette2");
+
+            var nav = UI.Router.Open("palette2");
+
+            CollectionAssert.AreEqual(new[] { "home", "editor" }, Chain(),
+                "nobody was asked: the old page still goes before the load");
+            Release("palette2");
+            nav.GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(new[] { "home", "editor", "palette2" }, Chain());
         }
     }
 }

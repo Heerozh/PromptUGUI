@@ -281,6 +281,7 @@ namespace PromptUGUI.Application
             {
                 var query = request.Query;
                 HashSet<ActiveNode> approved = null;   // pages that agreed to leave, for this request
+                var preloaded = false;
                 List<RouteNode> target;
                 int k;
                 while (true)
@@ -305,14 +306,33 @@ namespace PromptUGUI.Application
                     // (spec 2026-12-12-router-leave-confirm §5). The route is resolved first: a navigation that cannot
                     // happen asks nobody.
                     var pages = request.ConfirmLeave ? PagesToAsk(k, approved) : null;
-                    if (pages == null) break;
-                    approved ??= new HashSet<ActiveNode>();
-                    var answer = await Ask(pages, request.Name, approved);
-                    if (epoch != _epoch) return RouteOutcome.Superseded;
-                    if (answer == Answer.Stay) return RouteOutcome.Declined;
-                    if (answer == Answer.Voided) return RouteOutcome.Superseded;
-                    // All of them agreed. A person took their time: the chain and the route table are read again
-                    // before acting on it — a page not asked yet would only appear if the table changed meanwhile.
+                    if (pages != null)
+                    {
+                        approved ??= new HashSet<ActiveNode>();
+                        var answer = await Ask(pages, request.Name, approved);
+                        if (epoch != _epoch) return RouteOutcome.Superseded;
+                        if (answer == Answer.Stay) return RouteOutcome.Declined;
+                        if (answer == Answer.Voided) return RouteOutcome.Superseded;
+                        // All of them agreed. A person took their time: the chain and the route table are read again
+                        // before acting on it — a page not asked yet would only appear if the table changed meanwhile.
+                        continue;
+                    }
+
+                    // A navigation a page agreed to fetches the target's documents before anything is taken down: a
+                    // target that fails to load leaves the player where they were, work and all (spec §5 step 5, RLC-D6).
+                    // One that asked nobody keeps the order it always had.
+                    if (approved != null && !preloaded)
+                    {
+                        preloaded = true;
+                        for (int i = k; i < target.Count; i++)
+                        {
+                            if (target[i].Kind != RouteKind.Page && target[i].Kind != RouteKind.Modal) continue;
+                            await EnsureLoaded(target[i]);
+                            if (epoch != _epoch) return RouteOutcome.Superseded;
+                        }
+                        continue;   // that took time too: read the chain again
+                    }
+                    break;
                 }
 
                 // 先把尾部从 _chain 快照 + 移除,再 deactivate。这样若 deactivate(或 Task 6 的
