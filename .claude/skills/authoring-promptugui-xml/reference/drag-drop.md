@@ -32,6 +32,8 @@ Any control can be picked up (`drag="kind"`) and put onto another (`drop="kinds"
 | `dragHold` | `auto` \| a duration (`0.4s` / `400ms` / `0.4`) | `auto` | How long the pointer must stay down before the lift. `auto` = **mouse 0**; a **finger 0.4s only inside a scroller** (`<ScrollList>` / `<Carousel>`), 0 elsewhere; 0 on both with a `dragHandle`. A duration applies to both. |
 | `dragHandle` | id of a node inside the source | — | Only a press on that node lifts; the rest of the source behaves as before. Geometric hit (an `<Icon>` works). Missing id: `PUI-DRAG-HANDLE-ID`; at runtime one warning and the whole source lifts. |
 | `dragDuration` | a duration | `0.18s` | The landing / going-home flight, `OutCubic`. `0` = instant. |
+| `dragGhost` | id of an `<Image>` / `<Icon>` / `<RawImage>` inside the source (or of the source itself) \| `none` | — | The source **stays where it is**; a picture of that node follows the pointer instead — see **A picture that follows**. An id that names nothing, or another tag: `PUI-DRAG-GHOST-ID`; at runtime one warning and the source itself is carried. |
+| `dragGhostSize` | `WxH` \| `auto` | `auto` | The box that picture is fitted into, uniformly (canvas units of the source's Screen). `auto` = the node's size on screen. |
 
 - All are variant-switchable. A bad value warns at runtime and keeps the previous one.
 - A **template invocation carries them** onto the instance root: `<EquipSlot id="weapon" drop="item"/>`.
@@ -57,7 +59,7 @@ Any control can be picked up (`drag="kind"`) and put onto another (`drop="kinds"
 - is raised above **every Screen** — pages, modals (1000), toasts (2000), the tutorial overlay (3000) — at `UI.Drag.SortingOrder` (4000), and is **not clipped** by a list's viewport;
 - follows the pointer 1:1.
 
-Its own slot is empty meanwhile; `<Show on="lift@unit">` in the slot draws an outline there. "The original stays dimmed and a second picture follows the finger" is not in v1.
+Its own slot is empty meanwhile; `<Show on="lift@unit">` in the slot draws an outline there. To leave the source where it is and carry a picture of one of its images instead, see **A picture that follows (`dragGhost`)**.
 
 ## Targets
 
@@ -136,6 +138,7 @@ Resolved **upward to the nearest `drop=` control** (`@<id>` to name one):
    - **dropped:** the one active drag source of the same kind inside the target (a slot's card, which the push has just filled) flies in from where the source was let go, growing or shrinking from its size; the target fires `receive`. Zero or several such sources: nothing flies — animate `receive` instead. C# can name what lands or add flights (a swap's displaced card) — see the C# skill.
    - **released over nothing / a refusing target / rejected by C#:** the source flies home.
    - A place **scrolled out of sight** gets no flight: when where something would land is outside its `<ScrollList>`'s viewport (its centre), it is simply put there — see **From a scrolling list**.
+   - With **`dragGhost`** the source never left: the picture lands, or fades — see **A picture that follows**.
 4. `drop` fires on the source, every target goes back to `drop-out` / `drop-disarmed`.
 
 ### Waiting for confirmation
@@ -169,6 +172,33 @@ A source can sit in a row of any `<ScrollList>` — `virtualize="true"` included
 - **Out of sight, no flight.** When the place a source would fly back to is scrolled out of its list's viewport, it goes back without a flight — no card crossing the UI around the list. The same for anything landing in a list.
 - **Touch is unchanged** — hold 0.4s inside the list, a first move across a single-axis list lifts at once, a move along it scrolls (see **The gesture**).
 
+## A picture that follows (`dragGhost`)
+
+For copy semantics — a shop, a library, a palette: the thing stays where it is, and what follows the pointer is a picture of one of its images.
+
+```xml
+<ScrollList id="library" anchor="stretch" itemTemplate="LibCell" virtualize="true"
+            columns="4" cellSize="80x96" spacing="4"/>
+
+<Template name="LibCell">
+  <Btn drag="item" dragGhost="icon" dragGhostSize="64x64">
+    <Show on="lift"><Frame anchor="stretch" radius="8" borderWidth="2" borderColor="@accent"/></Show>
+    <Image id="icon" anchor="top-stretch" height="64" margin="8,8,_,8"/>
+    <Text id="name" anchor="bottom-stretch" height="20"/>
+  </Btn>
+</Template>
+```
+
+- **The source stays put:** it keeps its place in its layout, does not grow (no default ×1.03) and is not raised. It still **is lifted** — its `lift` / `drop` hooks fire, so `<Show on="lift">` draws "being dragged" on it (the outline above). A source in a virtual list keeps its row, as any source does.
+- **The picture** is a copy of the named `<Image>` / `<Icon>` / `<RawImage>` as it looked when lifted: the sprite or texture, its colour or gradient, `type` and fill, `blur` / `glow` / `intensity` / `grayscale` / `tint`, `rotation` / `flip`, its own transparency. Not copied: the node's children, a state modulate (a pressed `<Btn>` darkening it), its ancestors' transparency and clipping, any animation — it is a still picture, and it catches no pointer. **One image:** an icon with a frame and a count around it travels as the icon (name the icon).
+- **Drawn above every Screen** (`UI.Drag.SortingOrder`), not clipped by a list. **Size:** the node's size on screen (its ancestors' `scale` included), or fitted uniformly into `dragGhostSize`.
+- **It slides from the node to the pointer** (0.12s), then follows it: **centred on a mouse**; with a **finger**, half its height plus 5mm **above the finger**, so the finger does not cover it — and **the drop is judged at the picture's centre**, not under the finger: hover states, edge auto-scroll and C#'s `ScreenPosition` all use that point. Near the bottom of the screen it comes down to the finger, so targets along the bottom edge stay reachable. A large picture sits far above the finger: give touch a smaller one (`dragGhostSize.portrait="48x48"`).
+- **Dropped:** the picture flies into what now shows the drop — the target's one source of the same kind (the slot's card the push has just filled), or what C# names with `Land` — fitted to it, and is gone; that card does not fly itself. With nothing like that it flies into the target, shrinking to fit but never growing. `receive` fires as before.
+- **Not dropped** (released over nothing or a refusing target, rejected, cancelled): the picture **fades where it is** over `dragDuration` — nothing flies back.
+- **Waiting for confirmation:** the picture waits over the target; accepted, it lands; rejected or given up, it fades. A push or a ReSolve meanwhile leaves it waiting.
+- Everything else is as without it: the gesture (0.4s hold in a scroller), arming, `DragData` read at the lift, cancellation, sound cues.
+- The node must be an `<Image>`, `<Icon>` or `<RawImage>` inside the source, or the source itself — otherwise `PUI-DRAG-GHOST-ID`. At runtime a node that is missing, of another tag, or hidden at the lift (an empty slot's icon) warns once and the source itself is carried: switch `drag` off for what has nothing to drag.
+
 ## Cancellation
 
 These end a drag at once: the source goes back without a flight, `drop` fires, C# gets no drop (`OnEnd` says `Cancelled`), and the rest of that gesture goes nowhere:
@@ -200,8 +230,9 @@ raise nothing. Not the same moments as the `drop` hook, which fires for any endi
 
 | Code | When |
 |---|---|
-| `PUI-DRAG-VALUE` | `drag` is not a kind (incl. `true` / `false`), `drop` lists a non-kind, `dragHold` is not `auto` / a duration, `dragDuration` is not a duration (base and variants, through `class=` too) |
+| `PUI-DRAG-VALUE` | `drag` is not a kind (incl. `true` / `false`), `drop` lists a non-kind, `dragHold` is not `auto` / a duration, `dragDuration` is not a duration, `dragGhostSize` is not `WxH` / `auto` (base and variants, through `class=` too) |
 | `PUI-DRAG-HANDLE-ID` | `dragHandle="x"` but the source's subtree has no `id="x"` |
+| `PUI-DRAG-GHOST-ID` | `dragGhost="x"` but the source's subtree (the source included) has no `id="x"`, or it is not an `<Image>` / `<Icon>` / `<RawImage>` |
 | `PUI-DRAG-REORDER` | `drag=` on or inside a row of a `<ScrollList reorder="true">` (any variant) — two gestures would fight over one drag |
 | `PUI-DRAG-CAROUSEL-CARD` | `drag=` on a `<Carousel>` card root (it repositions its cards) — put it on a node inside the card |
 | `PUI-DROP-NO-SOURCE` | a bare `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` / `receive` with no `drop=` around it (template bodies and `@id` forms exempt) |
@@ -209,4 +240,4 @@ raise nothing. Not the same moments as the `drop` hook, which fires for any endi
 
 ## Not in v1
 
-Gamepad / keyboard drag and drop; a copy that follows the finger while the original stays (`dragGhost`); dragging a row out of a sortable list; switching tabs / pages by hovering over them; several drags at once.
+Gamepad / keyboard drag and drop; a picture of a whole subtree following the pointer (`dragGhost` copies one image); dragging a row out of a sortable list; switching tabs / pages by hovering over them; several drags at once.

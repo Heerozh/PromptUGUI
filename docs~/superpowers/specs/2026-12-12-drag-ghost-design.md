@@ -60,7 +60,7 @@
 | 属性 | 取值 | 默认 | 说明 |
 |---|---|---|---|
 | `dragGhost` | 源里一个节点的 id \| `none` | — | 拿起时原物留在原处，这个节点的一张拷贝跟手。节点必须是 `<Image>` / `<Icon>` / `<RawImage>`，可以是源自己（源本身就是一张图时）。`none` 关掉（给 Variant 用：`dragGhost.landscape="none"`） |
-| `dragGhostSize` | `WxH` | 节点拿起时在屏幕上的大小 | 图等比放进这个框（源 Screen 的画布单位）。只缩放，不重新排版 |
+| `dragGhostSize` | `WxH` \| `auto` | `auto` = 节点拿起时在屏幕上的大小 | 图等比放进这个框（源 Screen 的画布单位）。只缩放，不重新排版。`auto` 给 Variant 退回默认用 |
 
 - 两个都是 `Control` 基类上的 `[UIAttr]`，按 Variant 切换；进 `TemplateExpander.CommonAttrs`（模板调用能带上）、
   `VariantBaseRules`、XSD 的公共属性组。
@@ -170,7 +170,7 @@
 | 代码 | 条件 | 哪一遍 |
 |---|---|---|
 | `PUI-DRAG-GHOST-ID`（新） | `dragGhost="x"`：拖源子树（含它自己）里没有 `id="x"`；或者有，但不是 `<Image>` / `<Icon>` / `<RawImage>` | 展开遍下结论；原样遍的子树里有模板调用时不判（同 `PUI-DRAG-HANDLE-ID`） |
-| `PUI-DRAG-VALUE`（扩展） | `dragGhostSize` 不是 `WxH`（两个正数） | raw + expanded |
+| `PUI-DRAG-VALUE`（扩展） | `dragGhostSize` 不是 `WxH`（两个正数）或 `auto` | raw + expanded |
 
 运行期：`dragGhostSize` 坏值在 setter 里告警并保留旧值；`dragGhost` 的问题在拿起时告警一次（§5.1）。
 

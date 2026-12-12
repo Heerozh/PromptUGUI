@@ -55,7 +55,10 @@ namespace PromptUGUI.Controls
         /// <summary>Row index of the target in the nearest <c>&lt;ScrollList&gt;</c> / <c>&lt;Carousel&gt;</c>, else -1.</summary>
         public int TargetIndex { get; internal set; } = -1;
 
-        /// <summary>The pointer, in screen pixels — for a drop outside the UI (a unit in the 3D world).</summary>
+        /// <summary>
+        /// Where the drop is judged, in screen pixels — for a drop outside the UI (a unit in the 3D world): the pointer; with
+        /// <c>dragGhost</c> the centre of the picture that follows it, which with a finger is above the finger.
+        /// </summary>
         public Vector2 ScreenPosition { get; internal set; }
 
         /// <summary>How it ended; <see cref="DragResult.None"/> until then.</summary>
@@ -160,7 +163,8 @@ namespace PromptUGUI.Controls
 
         /// <summary>
         /// What flies in from where it was dropped. Default: the one active drag source of the same kind inside the
-        /// target (a slot's card), none if there are zero or several; null = nothing flies.
+        /// target (a slot's card), none if there are zero or several; null = nothing flies. With <c>dragGhost</c>: where the
+        /// picture flies, fitted to it (the control itself stays) — null, into the target; called after the landing, nothing.
         /// </summary>
         public void Land(IControl element)
         {
