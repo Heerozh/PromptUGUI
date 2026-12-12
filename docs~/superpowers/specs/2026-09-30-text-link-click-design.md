@@ -28,7 +28,7 @@ TMP 能渲染 `<link="id">…</link>`，但只有 `<Markdown>` 在它自己渲�
 | TL-D5 | 作者写了 `raycastTarget` 时作者赢：`true` = 整框命中（同今天）；`false` + 订阅 = 保持关闭并 warn 一次（链接永远点不到） | `RaycastIntent` 同一套仲裁；Text 的 raycast 结算改由它负责 |
 | TL-D6 | 不产生链接点击的 click（没点在链接上 / 非左键 / 链接被静音）交给祖先：`ExecuteEvents.ExecuteHierarchy(parent, e, pointerClickHandler)`，如同这段文字没有链接 | 否则 `<Btn>` / 可点的行里的带链接文字会吞掉它们的点击。同 `CarouselView` / `ReorderDriver` 的 `ForwardToParent` |
 | TL-D7 | 只认左键；`interactable="false"`（文字自身或祖先 `CanvasGroup`，按 `Selectable` 的 `ignoreParentGroups` 规则）静音链接。静音的链接照样挡住指针（同 disabled 的 `Selectable`），点击按 TL-D6 交给祖先 | 与 `Btn.OnClick` 一致；右键 / 中键留给祖先（上下文菜单） |
-| TL-D8 | `<Markdown>` 改走 `Text.OnLinkClicked`：对渲染子树里每个 `Text` 订阅，并置 `RaycastTarget = true`（整框命中） | 一套机制。Markdown 的视口没有 Graphic，拖动滚动靠正文被命中 —— 所以它要整框，行为与今天一致 |
+| TL-D8 | `<Markdown>` 改走 `Text.OnLinkClicked`：对渲染子树里每个 `Text` 订阅；正文只在链接上命中，视口挂一个不绘制的 `HitCatcher` 接住其余所有点 | 一套机制。拖动 / 滚轮要到达 ScrollRect，必须先有东西被命中。最初的做法是让正文整框命中，但块间距、项目符号下方、列表缩进、分隔线、引用条、块图片都不是文字，按在那里拖不动、也停不住惯性。改由整个视口兜底 |
 
 ## 3. 行为一览
 
@@ -53,6 +53,7 @@ EditMode `TextLinkTests`（`ExecuteEvents` 走 uGUI 自己的派发，`Graphic.R
 无相机时屏幕点即世界点）：点中链接发 ID；改写文本后点到新链接；两个链接取指针下那个；非链接处不发且交给祖先；
 链接点击不冒泡；右键 / `interactable="false"`（自身、祖先）不发；无订阅时穿透且不挂组件；订阅后只有链接命中；
 `raycastTarget="true"` 整框命中；`raycastTarget="false"` + 订阅保持关闭并 warn；ReSolve 后仍命中；
-ScrollList 复用行换绑后只发新消息的链接一次。Markdown：点渲染出来的链接发 url；正文整框命中（拖动滚动）。
+ScrollList 复用行换绑后只发新消息的链接一次。Markdown：点渲染出来的链接发 url；按在正文、链接、块间缝隙、
+项目符号下方的拖动都交给 ScrollRect，滚轮在空白处同样生效。
 PlayMode `RaycastHitPlayTests.Linked_text_is_hit_on_its_links_only`：真实 `GraphicRaycaster` 下，
 叠在 `<Btn>`（非祖先）上的带链接文字——点正文穿透到后面的 Btn，点链接归文字。
