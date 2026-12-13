@@ -77,6 +77,10 @@ namespace PromptUGUI.Lint
                 foreach (var issue in StateTriggerRules.CheckSortSources(screen.Root))
                     yield return issue;
 
+                // Screen-wide, same shape: a bare hold trigger resolves upward to the nearest <Btn>, an @id names one.
+                foreach (var issue in HoldRules.CheckSources(screen.Root))
+                    yield return issue;
+
                 // sfx= naming an action the element never does, or on an element that never plays it: a walk of its
                 // own, because a static row of a sortable list needs its parent. Stamps its own source.
                 foreach (var issue in SfxRules.CheckTree(screen.Root, styles))
@@ -97,6 +101,9 @@ namespace PromptUGUI.Lint
                             foreach (var issue in SfxRules.CheckTree(addChild, styles))
                                 yield return issue;
                             foreach (var issue in StateTriggerRules.CheckSortSources(addChild))
+                                yield return issue;
+                            // Where the child lands is not known statically: only its @id forms are judged.
+                            foreach (var issue in HoldRules.CheckSources(addChild, aroundUnknown: true))
                                 yield return issue;
                         }
             }
@@ -402,6 +409,9 @@ namespace PromptUGUI.Lint
             foreach (var issue in DragDropRules.CheckHandle(node, styles))
                 yield return issue;
             foreach (var issue in DragDropRules.CheckGhost(node, styles))
+                yield return issue;
+            // Hold buttons: the value grammar, holdFill, holdColor next to it, hold on a drag source, an edge on <Show>.
+            foreach (var issue in HoldRules.Check(node, styles))
                 yield return issue;
             var selfIsSource = DragDropRules.DeclaresSource(node, styles);
             var selfIsTarget = DragDropRules.DeclaresTarget(node, styles);

@@ -33,6 +33,23 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Btn_lists_its_hold_attributes()
+        {
+            // Btn's attribute list is hand-written too (spec 2026-12-13-btn-hold).
+            var xsd = XsdGenerator.Generate(new ControlRegistry());
+            // Btn's block: from its name to the next primitive's (Icon is written right after it).
+            var start = xsd.IndexOf("name=\"Btn\"", System.StringComparison.Ordinal);
+            var end = xsd.IndexOf("name=\"Icon\"", start, System.StringComparison.Ordinal);
+            Assert.That(start, Is.GreaterThanOrEqualTo(0));
+            Assert.That(end, Is.GreaterThan(start));
+            var btn = xsd.Substring(start, end - start);
+            StringAssert.Contains("name=\"hold\"", btn);
+            StringAssert.Contains("name=\"holdColor\"", btn);
+            StringAssert.Contains("name=\"holdFill\"", btn);
+            StringAssert.Contains("name=\"holdShake\"", btn);
+        }
+
+        [Test]
         public void Frame_lists_its_inner_glow_attributes()
         {
             // Frame's attribute list is hand-written rather than reflected, so every attribute
