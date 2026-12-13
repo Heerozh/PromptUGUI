@@ -40,9 +40,14 @@
 - `SpriteAtlasBuildHook`：`SyncAll` 之后 `RegenerateFromProject(out failed)`，`failed` 时抛 `BuildFailedException`。
 - 无自动测试（同上）。
 
-## Task 8 — 文档与收尾
+## Task 8 — 每台机器烘出同样的表（INL-D20, D21）
 
-- `reference/icons.md` 的 "Inline sprites in text"：名单写法；不分大小写唯一、只算真正烘的；套内歧义；没烘的名字显示原样标签；表不可读、无回引用；取消勾选后旧表还在。
+- 测试：未压缩源图（不可读 / 可读）逐像素精确；sprite 被打进已打包的图集后字形仍是它自己的整块矩形与源图像素（编辑态不用打包图集的编辑器里 `Assume` 跳过）；压缩来源打 warning。测试读表一律用 `AsyncGPUReadback` 直接取纹素。
+- 实现：`ReadSpritePixels` 取 `SpriteUtility.GetSpriteTexture(sprite, false)` + `sprite.rect`；可读走 `GetPixels32`，不可读且未压缩走 `AsyncGPUReadback`（先查 `IsCompressedFormat` 与 `GraphicsFormatUsage.ReadPixels`，失败的读回会往 Console 打 error），其余点采样 blit；压缩来源汇成一条 warning。
+
+## Task 9 — 文档与收尾
+
+- `reference/icons.md` 的 "Inline sprites in text"：名单写法；不分大小写唯一、只算真正烘的；套内歧义；没烘的名字显示原样标签；字形取 sprite 自己的整块源图、源图应不压缩；表不可读、无回引用；取消勾选后旧表还在。
 - `reference/controls-markdown.md`：行内图片的真实行为（不含 `/`、`:` 的 url 一律输出 `<sprite name>`，否则输出 alt 文本；没有 warning）。
 - 主 `SKILL.md` 的 "Inline icons inside text" 一行提名单。
 - `dotnet format` 校验；EditorOnly 全套回归；检查宿主 `git status`，把测试带出来的改动还原。
