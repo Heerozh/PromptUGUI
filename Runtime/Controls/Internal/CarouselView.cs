@@ -4,6 +4,7 @@ using LitMotion;
 using PromptUGUI.Application;
 using PromptUGUI.IR;
 using PromptUGUI.Layout;
+using PromptUGUI.Parser;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -39,9 +40,26 @@ namespace PromptUGUI.Controls.Internal
 
         // peek 布局（CAR-D25/D27）
         private bool _fill = true;          // 默认 v1 全幅
-        private float _spacing = 0f;        // fill=false 时相邻卡间距
-        private float _edgeScale = 1f;      // CAR-D32: 边卡缩放；焦点卡 1，邻卡线性插值到此值
-        private float _edgeAlpha = 1f;      // 边卡透明度；焦点卡 1，邻卡线性插值到此值（懒加 CanvasGroup）
+        private float _spacing = 0f;        // fill=false 时相邻卡间距；负 = 重叠（步距下限 0.1 卡宽，TILT-D9）
+        // 边卡曲线（spec 2026-12-13-carousel-tilt §5）：空 = 恒等。单值 = 经典 edgeScale / edgeAlpha（CAR-D32：
+        // 焦点卡恒等、邻卡到此值、更远保持）；列表 = 第 1、2…张邻卡的值，更远沿最后一段外推。
+        private float[] _edgeScale = Array.Empty<float>();
+        private float[] _edgeAlpha = Array.Empty<float>();   // 透明度走懒加的 CanvasGroup
+        private float[] _edgeAngle = Array.Empty<float>();   // 度；正 = 外侧边靠近观众
+        private float[] _edgeDim = Array.Empty<float>();     // 亮度（rgb 乘数）
+        private float _perspective = EdgeCurveSyntax.DefaultPerspective;   // 视距，卡宽的倍数
+        private float _gap;                 // 相邻卡投影轮廓之间的空隙；_hasGap 时按投影宽度累加排位，覆盖 spacing
+        private bool _hasGap;
+        private readonly List<float> _gapPrefix = new();   // gap 排位表：X(k)，懒建
+        private bool _gapPrefixValid;
+        private float _pxPerUnit = 1f;      // Strip 处每单位多少设备像素（细分格数用）
+        private int _gridCols = 1;
+        private int _gridRows = 1;
+        private bool _gridValid;
+        private readonly List<CardTiltState> _tiltStates = new();   // 每卡本帧的转角 / 视距 / 亮度 / 格数
+        private readonly List<float> _distances = new();             // 每卡本帧的 |off|（绘制顺序用）
+        private readonly List<int> _paintOrder = new();
+        private bool _sortedPaint;          // 兄弟次序已按距离改过；不再可能重叠时恢复成卡序号
         private float _cardW = 1f;          // 卡槽宽（fill=true → 视口；false → resolved 卡尺寸）
         private float _cardH = 1f;
         private float _stride = 1f;         // 相邻卡中心距（fill=true → 视口宽；false → _cardW+_spacing）
@@ -128,6 +146,19 @@ namespace PromptUGUI.Controls.Internal
         }
         public int CurrentIndex => _current;
 
+        /// <summary>The card at <paramref name="index"/> (card order, not paint order); null when out of range.</summary>
+        public IControl CardAt(int index) => index >= 0 && index < _cards.Count ? _cards[index] : null;
+
+        internal CardTiltState TiltStateForTests(int index)
+            => index >= 0 && index < _tiltStates.Count ? _tiltStates[index] : CardTiltState.Identity;
+
+        /// <summary>Test seam: place the strip at a fractional page, as a drag or a tween would.</summary>
+        internal void ScrubForTests(float scroll)
+        {
+            _scroll = scroll;
+            Reposition();
+        }
+
         public bool Playing
         {
             get => _playing;
@@ -148,9 +179,45 @@ namespace PromptUGUI.Controls.Internal
         public void SetLoop(bool v) => _loop = v;
         public void SetTransition(float v) => _transition = Mathf.Max(0f, v);
         public void SetFill(bool v) => _fill = v;
-        public void SetSpacing(float v) => _spacing = Mathf.Max(0f, v);
-        public void SetEdgeScale(float v) => _edgeScale = Mathf.Max(0f, v);   // 挡负值（负 localScale 翻转几何）；允许 >1
-        public void SetEdgeAlpha(float v) => _edgeAlpha = Mathf.Clamp01(v);
+        public void SetSpacing(float v) { _spacing = v; InvalidateTilt(); }
+        // 单值 = C# 便捷写法；求值时按通道夹取（缩放挡负值 —— 负 localScale 翻转几何；允许 >1）。
+        public void SetEdgeScale(float v) => SetEdgeScale(new[] { v });
+        public void SetEdgeAlpha(float v) => SetEdgeAlpha(new[] { v });
+        public void SetEdgeScale(float[] curve) { _edgeScale = curve ?? Array.Empty<float>(); InvalidateTilt(); }
+        public void SetEdgeAlpha(float[] curve) => _edgeAlpha = curve ?? Array.Empty<float>();
+        public void SetEdgeAngle(float[] curve) { _edgeAngle = curve ?? Array.Empty<float>(); InvalidateTilt(); }
+        public void SetEdgeDim(float[] curve) => _edgeDim = curve ?? Array.Empty<float>();
+        public void SetPerspective(float p) { _perspective = EdgeCurveSyntax.ClampPerspective(p); InvalidateTilt(); }
+        public void SetGap(float gap) { _gap = gap; _hasGap = true; InvalidateTilt(); }
+
+        /// <summary>
+        /// Start of an attribute pass: every edge curve, the eye distance and the gap back to their defaults, so
+        /// a value only a variant declared goes away with the variant (compute, don't latch; TILT-D20).
+        /// </summary>
+        public void ResetEdges()
+        {
+            _edgeScale = Array.Empty<float>();
+            _edgeAlpha = Array.Empty<float>();
+            _edgeAngle = Array.Empty<float>();
+            _edgeDim = Array.Empty<float>();
+            _perspective = EdgeCurveSyntax.DefaultPerspective;
+            _hasGap = false;
+            _gap = 0f;
+            InvalidateTilt();
+        }
+
+        /// <summary>A setting changed outside an attribute pass (from C#): re-place the cards where they are.</summary>
+        public void Refresh()
+        {
+            if (!_fill) _stride = PeekStride();
+            Reposition();
+        }
+
+        private void InvalidateTilt()
+        {
+            _gapPrefixValid = false;
+            _gridValid = false;
+        }
         // 视口 RectMask2D 的水平边缘羽化(softness.x)：靠近视口左右边缘的卡片像素渐隐——
         // 空间淡出(融进背景)，区别于 edgeAlpha 的整卡变暗。y 保持 0(只左右淡，不切顶底)。
         public void SetSoftness(int v)
@@ -423,13 +490,21 @@ namespace PromptUGUI.Controls.Internal
         public void Next(bool animated) => GoTo(_current + 1, animated);
         public void Previous(bool animated) => GoTo(_current - 1, animated);
         // 按连续位置 _scroll 把每张卡放到正确 x。无限循环用 Mathf.Repeat 把偏移
-        // 折进 [-N/2, N/2)，越界的卡瞬移到另一侧（N>=3 时在屏外发生，不可见）。
+        // 折进 [-N/2, N/2)，越界的卡瞬移到另一侧（N>=3 时通常在屏外；斜卡布局下交界处淡出，TILT-D12）。
         private void Reposition()
         {
             int n = _cards.Count;
             if (n == 0) return;
+            bool peek = !_fill;
+            bool tiltLayout = peek && UsesTiltLayout();
+            if (peek) EnsureTiltCaches(n);
+            while (_tiltStates.Count < n) _tiltStates.Add(CardTiltState.Identity);
+            if (_tiltStates.Count > n) _tiltStates.RemoveRange(n, _tiltStates.Count - n);
+            while (_distances.Count < n) _distances.Add(0f);
             for (int i = 0; i < n; i++)
             {
+                _tiltStates[i] = CardTiltState.Identity;
+                _distances[i] = 0f;
                 var card = _cards[i] as Control;
                 if (card?.GameObject == null) continue;
                 float off = i - _scroll;
@@ -439,16 +514,111 @@ namespace PromptUGUI.Controls.Internal
                 rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(_cardW, _cardH);
-                rt.anchoredPosition = new Vector2(off * _stride, 0f);
+                // CAR-D32 / TILT-D3：按 |off| 求值（单值曲线 = Clamp01 线性插值，与 v1 逐字一样）。
+                float t = Mathf.Abs(off);
+                float side = off < 0f ? -1f : 1f;
+                _distances[i] = t;
+                float x = peek && _hasGap ? side * CarouselTiltMath.GapPosition(t, _gapPrefix) : off * _stride;
+                rt.anchoredPosition = new Vector2(x, 0f);
                 // 总是写 localScale/alpha（每帧自复位）；值按 _fill 门控：fill=true → 强制 1
                 // （edge* 仅 fill=false 生效，CAR-D27/D29），既保 v1 逐字等价、又复位上一轮 peek 残留。
-                float t = Mathf.Clamp01(Mathf.Abs(off));
-                float s = _fill ? 1f : Mathf.Lerp(1f, _edgeScale, t);
+                float s = peek ? EdgeCurveSyntax.Evaluate(_edgeScale, EdgeChannel.Scale, t) : 1f;
                 rt.localScale = new Vector3(s, s, 1f);
-                ApplyAlpha(card, _fill ? 1f : Mathf.Lerp(1f, _edgeAlpha, t));
+                float a = peek ? EdgeCurveSyntax.Evaluate(_edgeAlpha, EdgeChannel.Alpha, t) : 1f;
+                if (tiltLayout && _loop) a *= CarouselTiltMath.WrapFade(t, n);
+                ApplyAlpha(card, a);
+                if (peek)
+                {
+                    var state = CardTiltState.Identity;
+                    state.Angle = side * EdgeCurveSyntax.Evaluate(_edgeAngle, EdgeChannel.Angle, t);
+                    state.Dim = EdgeCurveSyntax.Evaluate(_edgeDim, EdgeChannel.Dim, t);
+                    state.Distance = _perspective * _cardW;
+                    state.Cols = _gridCols;
+                    state.Rows = _gridRows;
+                    _tiltStates[i] = state;
+                }
+                // §7.1: the card's graphics follow — added the first time the card is not flat, flat again otherwise.
+                CardTilt.Apply(card.GameObject, _tiltStates[i]);
             }
+            UpdatePaintOrder(peek, n);
             RefreshDotSelection();
         }
+
+        // TILT-D12 / D10: the features that came with tilted cards. A looping carousel using any of them fades the
+        // card that jumps sides; a classic peek carousel keeps v1's behaviour to the letter.
+        private bool UsesTiltLayout()
+            => _hasGap || AnyNot(_edgeAngle, 0f) || AnyNot(_edgeDim, 1f)
+               || _edgeAngle.Length > 1 || _edgeDim.Length > 1 || _edgeScale.Length > 1 || _edgeAlpha.Length > 1;
+
+        private static bool AnyNot(float[] curve, float identity)
+        {
+            foreach (var v in curve)
+                if (Mathf.Abs(v - identity) > 1e-5f) return true;
+            return false;
+        }
+
+        private static bool AnyAbove(float[] curve, float limit)
+        {
+            foreach (var v in curve)
+                if (v > limit) return true;
+            return false;
+        }
+
+        // The neighbour step without gap: card width + spacing, never below a tenth of a card (TILT-D9).
+        private float PeekStride() => Mathf.Max(_cardW + _spacing, 0.1f * _cardW);
+
+        // The gap layout's table and the subdivision grid — rebuilt only when a setting, the card size or the
+        // canvas scale changed (InvalidateTilt), never per frame.
+        private void EnsureTiltCaches(int n)
+        {
+            if (_hasGap && (!_gapPrefixValid || _gapPrefix.Count < n + 1))
+            {
+                CarouselTiltMath.BuildGapPrefix(_edgeAngle, _edgeScale, _cardW * 0.5f, _perspective * _cardW, _gap,
+                                                Mathf.Max(1, n), _gapPrefix);
+                _gapPrefixValid = true;
+            }
+            if (_gridValid) return;
+            _gridValid = true;
+            // The steepest turn a card that can be on screen reaches (§7.2): the curve is a polyline, so its whole
+            // steps and the far end are enough; cards more than three steps out are too small to matter.
+            var tMax = Mathf.Min(_loop ? n * 0.5f : n - 1f, 3f);
+            var theta = 0f;
+            for (var t = 1f; t < tMax + 1f; t += 1f)
+                theta = Mathf.Max(theta, Mathf.Abs(EdgeCurveSyntax.Evaluate(_edgeAngle, EdgeChannel.Angle, Mathf.Min(t, tMax))));
+            var maxScale = 1f;
+            foreach (var v in _edgeScale) maxScale = Mathf.Max(maxScale, v);
+            CarouselTiltMath.GridSize(_cardW, _cardH, _pxPerUnit * maxScale, theta, _perspective * _cardW,
+                                      out _gridCols, out _gridRows);
+        }
+
+        // TILT-D10: only when cards may overlap does the paint order follow the distance from the focus (nearest
+        // last, so it paints on top); otherwise the siblings keep the card order, and a carousel that can no longer
+        // overlap gets it back. Siblings move only when the order actually changes.
+        private void UpdatePaintOrder(bool peek, int n)
+        {
+            bool sort = peek && (UsesTiltLayout() || (_hasGap ? _gap < 0f : _spacing < 0f) || AnyAbove(_edgeScale, 1f));
+            if (!sort && !_sortedPaint) return;
+            _sortedPaint = sort;
+
+            _paintOrder.Clear();
+            for (var i = 0; i < n; i++)
+            {
+                if (!(_cards[i] is Control c) || c.GameObject == null) continue;
+                // Insertion sort (n is small, no allocation): farther first; equal distance in card order.
+                var at = _paintOrder.Count;
+                if (sort)
+                    while (at > 0 && _distances[_paintOrder[at - 1]] < _distances[i] - 1e-5f) at--;
+                _paintOrder.Insert(at, i);
+            }
+
+            var inOrder = true;
+            for (var k = 1; k < _paintOrder.Count && inOrder; k++)
+                inOrder = Host(_paintOrder[k]).GetSiblingIndex() > Host(_paintOrder[k - 1]).GetSiblingIndex();
+            if (inOrder) return;
+            foreach (var i in _paintOrder) Host(i).SetAsLastSibling();
+        }
+
+        private Transform Host(int index) => ((Control)_cards[index]).LayoutHost;
 
         // a<1 才设 alpha；a==1 时复位回不透明（focus / peek→fill 切换 / fill 模式）。
         // 卡片只有被禁用过才带 CanvasGroup（Control.Interactable 只在写 false 时挂），所以淡出的邻卡通常在这里
@@ -494,7 +664,9 @@ namespace PromptUGUI.Controls.Internal
             _pageWidth = r.width > 0f ? r.width : 1f;
             _pageHeight = r.height > 0f ? r.height : 1f;
             if (_fill) { _cardW = _pageWidth; _cardH = _pageHeight; _stride = _pageWidth; }
-            else { MeasureCard(out _cardW, out _cardH); _stride = _cardW + _spacing; }
+            else { MeasureCard(out _cardW, out _cardH); _stride = PeekStride(); }
+            _pxPerUnit = PixelsPerStripUnit();
+            InvalidateTilt();
             if (_cards.Count > 0)
                 _current = _loop ? ((_current % _cards.Count) + _cards.Count) % _cards.Count
                                  : Mathf.Clamp(_current, 0, _cards.Count - 1);
@@ -502,6 +674,26 @@ namespace PromptUGUI.Controls.Internal
             Reposition();
         }
         public void StartAutoplayIfNeeded() => _elapsed = 0f;
+
+        // Device pixels per Strip unit: the root canvas's scale factor times the Strip's scale under it.
+        private float PixelsPerStripUnit()
+        {
+            var canvas = _strip != null ? _strip.GetComponentInParent<Canvas>() : null;
+            if (canvas == null) return 1f;
+            canvas = canvas.rootCanvas;
+            var canvasScale = canvas.transform.lossyScale.x;
+            if (Mathf.Abs(canvasScale) < 1e-6f) return 1f;
+            return Mathf.Max(1e-3f, canvas.scaleFactor * Mathf.Abs(_strip.lossyScale.x / canvasScale));
+        }
+
+        // The local distance that turns one page (TILT-D11): the gap layout's first step L(0) — the focus card and
+        // its neighbour are exactly that far apart, so the card under the finger follows it — else the stride.
+        private float DragStride()
+        {
+            if (_fill || !_hasGap) return _stride;
+            EnsureTiltCaches(_cards.Count);
+            return _gapPrefix.Count > 1 ? Mathf.Max(1e-3f, _gapPrefix[1]) : _stride;
+        }
 
         // —— Unity 生命周期 ——
         private void Update()
@@ -578,8 +770,9 @@ namespace PromptUGUI.Controls.Internal
             // Clamp the drag to ±1 card stride: you can reveal at most the neighbour, never slide to a far
             // page and then snap back to the adjacent one. dxLocal 是相对按下点的绝对位移（非累加），
             // 反向拖会立即减小 |dxLocal| → 跟手不黏。
-            _dragLocalX = Mathf.Clamp(dxLocal, -_stride, _stride);
-            _scroll = _dragStartScroll - _dragLocalX / _stride;   // 右拖(dx>0)显示上一张 → _scroll 减小
+            var stride = DragStride();
+            _dragLocalX = Mathf.Clamp(dxLocal, -stride, stride);
+            _scroll = _dragStartScroll - _dragLocalX / stride;   // 右拖(dx>0)显示上一张 → _scroll 减小
             Reposition();
         }
 
@@ -593,8 +786,9 @@ namespace PromptUGUI.Controls.Internal
             }
             _dragging = false;
             int target = _current;
-            if (_dragLocalX <= -_stride * SnapThreshold) target = _current + 1;
-            else if (_dragLocalX >= _stride * SnapThreshold) target = _current - 1;
+            var stride = DragStride();
+            if (_dragLocalX <= -stride * SnapThreshold) target = _current + 1;
+            else if (_dragLocalX >= stride * SnapThreshold) target = _current - 1;
             _userGestures++;
             try { GoTo(target, animated: true); }
             finally { _userGestures--; }

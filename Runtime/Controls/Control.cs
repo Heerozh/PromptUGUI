@@ -158,6 +158,14 @@ namespace PromptUGUI.Controls
         internal virtual void OnAfterApply() { }
 
         /// <summary>
+        /// Called once a ReSolve has re-applied the whole Screen, this control's children included. A ReSolve
+        /// applies a parent before its children — the build applies them the other way round — so a control that
+        /// places its own children in <see cref="OnAfterApply"/> sees each of them re-applied, and moved back to
+        /// its declared anchor, after it did; it places them again here. Default: nothing.
+        /// </summary>
+        internal virtual void OnScreenReSolved() { }
+
+        /// <summary>
         /// True while <see cref="ControlAttributeApplier"/> is applying THIS control's attributes — from before
         /// <see cref="OnBeforeApply"/> to after <see cref="OnAfterApply"/>. A setter reads it to tell an XML
         /// replay (the pass will finish the job in <see cref="OnAfterApply"/>) from a write by code.

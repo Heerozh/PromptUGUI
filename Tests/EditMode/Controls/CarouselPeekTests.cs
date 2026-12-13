@@ -119,6 +119,28 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assert.AreEqual(1f, cg.alpha, 0.001f, "fill=true resets card alpha to 1");
         }
 
+        // A ReSolve applies the carousel before its cards; each card's own anchor / margin used to land after the
+        // carousel had placed it, piling every card on the centre until the next page turn or resize.
+        [Test]
+        public void Cards_Keep_Their_Places_After_A_Variant_Change()
+        {
+            var car = Open("<Carousel id='car' size='600x100' fill='false' spacing='10' softness.big='5' loop='false'>" +
+                           "<Frame size='120x80'/><Frame size='120x80'/><Frame size='120x80'/></Carousel>");
+            UI.Variants.Set("big", true);
+            Assert.AreEqual(0f, Card(car, 0).anchoredPosition.x, 0.5f);
+            Assert.AreEqual(130f, Card(car, 1).anchoredPosition.x, 0.5f, "a ReSolve must not pile the cards on the centre");
+            Assert.AreEqual(260f, Card(car, 2).anchoredPosition.x, 0.5f);
+        }
+
+        [Test]
+        public void Fill_Cards_Keep_Their_Places_After_A_Variant_Change()
+        {
+            var car = Open("<Carousel id='car' size='200x100' softness.big='5' loop='false'><Image/><Image/></Carousel>");
+            UI.Variants.Set("big", true);
+            Assert.AreEqual(200f, Card(car, 1).anchoredPosition.x, 0.5f);
+            Assert.AreEqual(200f, Card(car, 1).rect.width, 0.5f, "still one viewport wide");
+        }
+
         [Test]
         public void Resize_Does_Not_Duplicate_CanvasGroup()
         {

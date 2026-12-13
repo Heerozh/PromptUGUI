@@ -123,12 +123,97 @@ screen.Get<Carousel>("sel")
 
 - **卡片必须有尺寸**：卡根写 `size=`（裸 `<Frame>`），或用自带原生尺寸的控件（`<Image>` = sprite 尺寸、`<Text>` = 量出）。无尺寸的容器卡（`Frame`/`VStack`/`HStack`/`Grid`）会兜成视口、不 peek（lint `PUI-CAROUSEL-PEEK-NO-SIZE` 提示）。
 - **peek 露出多少 = `(carousel 宽 − 卡宽)/2 − spacing`**，由卡尺寸 vs carousel 尺寸**隐式**决定，没有单独的 peek 属性。
-- `edgeScale`（默认 `1.0`）/ `edgeAlpha`（默认 `1.0`）：基准是**选中卡**——中心 = 声明尺寸 / 不透明，按距中心距离线性插值到边值。`1.0` = 无效果；`<1` 缩 / 淡；`edgeScale>1` 也允许（放大邻卡）。
+- `edgeScale`（默认 `1.0`）/ `edgeAlpha`（默认 `1.0`）：基准是**选中卡**——中心 = 声明尺寸 / 不透明，按距中心距离线性插值到边值。`1.0` = 无效果；`<1` 缩 / 淡；`edgeScale>1` 也允许（放大邻卡）。Both also take a **comma list** — `edgeScale="0.84,0.78"` is the 1st and 2nd neighbour's value, and cards further out continue the last step (0.72, 0.66, …), clamped. A single value keeps its old meaning: the 1st neighbour reaches it and every card beyond keeps it.
 - `softness`（默认 `0`，设计单位 int）：视口**左右边缘的羽化淡出宽度**，直接写视口 `RectMask2D.softness.x`——靠近视口边缘的卡片**像素**渐隐（空间淡出、溶进背景），区别于 `edgeAlpha` 的「整卡按第几张统一变暗」。典型配 `fill="false"` 全屏选择器做边缘 fade（`CenteredSlideBox` 默认皮肤即用它）。注意它**不被 `fill` 门控**（直接作用于视口遮罩），但只有卡片溢出到视口边缘时才看得到。卡片里的程序化面板、blur / glow 图、玻璃也一样渐隐（库内 shader 都读 `RectMask2D.softness`）。
-- `spacing`（默认 `0`，px）：相邻卡间距，步距 = 卡宽 + spacing。
-- 这三个属性**仅 `fill="false"` 生效**；`fill="true"` 下被忽略，行为与 v1 全幅逐字等价（变体把 fill 切回 true 也会复位缩放/透明）。
+- `spacing`（默认 `0`，px）：相邻卡间距，步距 = 卡宽 + spacing。Negative overlaps the cards, down to a step of a tenth of a card; overlapping cards paint the one nearest the focus on top.
+- These attributes — and the tilted-card ones below — **only apply with `fill="false"`**; `fill="true"` ignores them and behaves exactly as v1 (a variant switching fill back to true also resets scale / opacity / tilt).
 - `fill="false"` 下 Carousel 占用卡根的 `localScale`（做 `edgeScale`）；卡根别再写 density `scale=`，要缩放写卡的里层节点。
 - autoplay 与 fill 正交：选择器自己写 `interval="0"`。左右箭头 = `<Btn>` 绑 C# `car.Previous()` / `car.Next()`。
+
+## Tilted cards (coverflow) — `edgeAngle`
+
+With `fill="false"`, the side cards can turn about their own vertical centre line and recede in perspective —
+the outer edge nearer, the inner edge farther — getting smaller, darker and steeper the further they are from
+the focus card. It works on a **Screen Space Overlay** canvas: no camera, no render texture; every vertex of
+the card is moved where the turned card puts it.
+
+```xml
+<Carousel id="modes" anchor="top-stretch" height="700" margin="80,0,_,0"
+          fill="false" interval="0" loop="false" itemTemplate="ModeCard" dots="bottom-center"
+          edgeAngle="45,60" edgePerspective="4"
+          edgeScale="0.84,0.78" edgeDim="0.92,0.7"
+          gap="24"/>
+```
+
+```xml
+<Template name="ModeCard">
+  <Param name="title" default=""/>
+  <Frame size="560x520" color="#0B1A33" radius="18" borderWidth="2" borderColor="#9FD3FFAA" glow="10">
+    <Frame anchor="stretch" margin="4,4,4,4" color="#FFFFFF" radius="15" mask="self" showMask="false">
+      <RawImage id="cover" anchor="stretch"/>
+    </Frame>
+    <Text id="title" anchor="top-left" size="420x52" margin="112,_,_,36" fontSize="40">{{title}}</Text>
+  </Frame>
+</Template>
+```
+
+| Attribute | Value | Default | |
+|---|---|---|---|
+| `edgeAngle` | degrees; number or comma list | `0` | How far the side cards turn. Positive = a card's **outer** edge comes toward the viewer (the usual coverflow); negative = its inner edge does. `\|value\| < 90` |
+| `edgePerspective` | card widths | `4` | Eye distance. Smaller = stronger perspective (the near edge grows more). Must be above `0.5` |
+| `edgeDim` | 0–1; number or comma list | `1` | Brightness: multiplies the rgb of every vertex colour on the card. Unlike `edgeAlpha`, overlapping cards do not show through |
+| `gap` | px | — | The visible gap between neighbouring cards' outlines as drawn. Declared, the cards are laid out by their projected widths (so far, small, steep cards close up instead of drifting apart) and `spacing` no longer applies. Negative overlaps |
+
+**Curves.** `edgeAngle` / `edgeScale` / `edgeAlpha` / `edgeDim` share one rule: the focus card is the identity
+(0° / 1), the value moves linearly with the card's distance from the focus — dragging and the page-turn tween
+update it every frame — and reaches the 1st value at the 1st neighbour. One value holds from there on; a list
+gives the 2nd, 3rd … neighbour's value and continues its last step past the end (clamped: ±89°, scale ≥ 0,
+opacity / brightness 0–1). `edgeAngle="45,60"` → 45°, 60°, 75°, 89°…
+
+**What turns.** Everything drawn on the card, as one hard card: images, raw images, procedural panels (glass,
+haze, glows and borders included), text (fallback-font and inline-sprite glyphs included), controls nested in
+templates, and anything that appears later — a `<Show>`, a variant's `<Add>` block, a `BindItems` rebuild, a
+picture that loads late, a text changed from code. The card's flat rect stays where it is for layout.
+
+**Layout and gesture.** Without `gap` the cards sit `card width + spacing` apart, as before. With `gap` the
+step between neighbours is their projected half-widths plus the gap; a drag moves the strip by exactly that
+first step per page, so the card under the finger follows it.
+
+**Clicks** count only where the card is drawn: a point inside the card's flat rect but off its turned outline
+misses it (and reaches the card underneath). Children that reach outside the card rect take no clicks while
+the card is turned.
+
+**Paint order.** When cards may overlap — any tilted-card attribute, a negative `spacing` / `gap`, an
+`edgeScale` above 1 — the card nearest the focus paints on top: the strip's children are reordered every frame.
+From C#, reach a card with `car.CardAt(i)`, not the strip's child order.
+
+**Looping.** With any tilted-card attribute, a looping carousel fades out the card about to jump to the other
+side over its last half step (3 cards or more), so it never pops across the screen. With few cards and a wide
+viewport, `loop="false"` is often the better look.
+
+**Leave room.** The near edge of a turned card is taller than the card — `d / (d − W/2·sin θ)` with
+`d = edgePerspective × W` (about 1.10 at 45° and the default 4). Give the carousel that much height beyond the
+card (plus any reflection you draw), or the viewport's clip flattens the near edge; an `edgeScale` below 1
+pays for part of it.
+
+**Limits.**
+
+- A **rectangular clip inside a turning card stays upright**: `mask="rect"`, the viewport of a `<ScrollList>` /
+  `<Markdown>` / `<InputField>` / nested `<Carousel>`, a `<Collapsible>` body, an `<Animation reveal>` — the
+  content is cut along straight, untilted lines (`PUI-CAROUSEL-TILT-CLIP`). Clip with a shaped frame instead:
+  `mask="self"` turns with the card.
+- **Hard edges**: a stencil mask (`mask="self"`) and an image's own edge are not anti-aliased, so slanted they
+  show stairs. Cover such edges with a procedural border drawn on top (a panel with `borderWidth` / `glow`) —
+  procedural panels anti-alias their slanted edges.
+- Pixel scale mode (`scale-mode="pixel"`) is not supported: it snaps vertices to whole pixels, and turned cards
+  shimmer.
+- `<Animation char-color>` on a text of a turned card freezes that text's turn while it plays.
+- What works from the flat rect does not follow the turn: the gamepad focus cursor, tutorial spotlights,
+  popover / dropdown anchoring, a text's link hit areas. Glass weld groups and `<Decor>` do not get the extra
+  anti-aliasing margin of procedural panels.
+- **Cost**: while cards move, every graphic of a turned card is cut on a grid and re-projected each frame (the
+  grid is finer for bigger cards, higher resolutions and steeper angles); at rest nothing is recomputed. Flat
+  carousels — `edgeAngle` unset or `0`, no `edgeDim` — add no component at all.
 
 ## `current` 是运行期独占状态
 
@@ -154,5 +239,8 @@ springs back raise nothing. Arrow buttons you wire to `Next()` in C# raise their
 | `PUI-CAROUSEL-CARD-SIZE`    | `<Carousel>`（`fill` 非 `"false"`，即默认全幅）的直接子卡写了 `size`/`width`/`height` | error   |
 | `PUI-CAROUSEL-PEEK-NO-SIZE` | `fill="false"` 的卡根是无原生尺寸容器（`Frame`/`VStack`/`HStack`/`Grid`）且没写 `size`（会兜成视口、不 peek） | warning |
 | `PUI-CAROUSEL-DOTS-ANCHOR`  | `dots=` 值不是合法的 anchor 关键字（如 `dots="center-center-wrong"`）        | warning（runtime 回退 `bottom-center`） |
+| `PUI-CAROUSEL-EDGE-VALUE`   | `edgeAngle` / `edgeScale` / `edgeAlpha` / `edgeDim` is not a number or a comma list, or out of range (angle `\|v\| ≥ 90`, scale `< 0`, opacity / brightness outside 0–1); `edgePerspective ≤ 0.5`. Base and every variant | warning (runtime: an unreadable curve → the default, out of range → clamped) |
+| `PUI-CAROUSEL-GAP-SPACING`  | `gap` and `spacing` both declared | warning (`gap` wins) |
+| `PUI-CAROUSEL-TILT-CLIP`    | a rect clip (`mask="rect"`, `<ScrollList>` / `<Markdown>` / `<InputField>` / `<Carousel>` viewport, `<Collapsible>` body, `<Animation reveal>`) on a card of a carousel that may turn (`fill="false"` and a non-zero `edgeAngle`, base or any variant); the `itemTemplate` body is checked when the document declares it | warning |
 
 （`anchor`/`margin` 违规已由通用规则 `PUI-LAYOUT-ANCHOR` / `PUI-LAYOUT-MARGIN` 覆盖，Carousel 不额外重复）
