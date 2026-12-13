@@ -147,6 +147,16 @@ namespace PromptUGUI.Tests.EditMode.Lint
         }
 
         [Test]
+        public void The_hold_actions_belong_to_Btn()
+        {
+            // spec 2026-12-13-btn-hold §10: a Btn may become a hold button from C#, so they are allowed with or without hold=.
+            Assert.AreEqual(0, Count(Raw(Screen("<Btn sfx='hold:a hold-done:b hold-cancel:c'/>")), SfxRules.ActionCode));
+            Assert.AreEqual(0, Count(Raw(Screen("<Btn hold='0.6' sfx='hold:a hold-done:b hold-cancel:c'/>")), SfxRules.ActionCode));
+            Assert.AreEqual(1, Count(Raw(Screen("<Toggle sfx='hold:a'/>")), SfxRules.ActionCode));
+            Assert.IsTrue(SfxRules.IsBuiltinAction("hold-cancel"));
+        }
+
+        [Test]
         public void A_misspelt_action_is_reported()
         {
             var issue = Raw(Screen("<Btn sfx='clik:x'/>")).Single(i => i.Code == SfxRules.ActionCode);

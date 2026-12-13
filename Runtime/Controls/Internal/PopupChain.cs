@@ -203,8 +203,10 @@ namespace PromptUGUI.Controls.Internal
         /// </summary>
         internal static void DismissBelow(int sortingOrder)
         {
-            // The same signal ends a drag from below the new layer (spec 2026-11-16-drag-drop, 7.7).
+            // The same signal ends a drag from below the new layer (spec 2026-11-16-drag-drop, 7.7), and a hold there
+            // (spec 2026-12-13-btn-hold §6): it must not complete under the dialog.
             DragSession.OnLayerAbove(sortingOrder);
+            HoldRegistry.CancelBelow(sortingOrder);
             PuiDropdown.HideBelow(sortingOrder);
             Prune();
             // Nested entries share their ancestor's root canvas, so the lowest covered one decides.
@@ -227,6 +229,8 @@ namespace PromptUGUI.Controls.Internal
             // A Screen closing, a row handed to another item: no drag goes on carrying something from there
             // (spec 2026-11-16-drag-drop, 7.7).
             DragSession.BeforeStructureChange(root);
+            // Nor a hold (spec 2026-12-13-btn-hold §6). A dialog moved up the stack (Covered) is still on top: its holds go on.
+            if (reason != PopupCloseReason.Covered) HoldRegistry.CancelUnder(root);
             Prune();
             for (var i = 0; i < s_stack.Count; i++)
             {

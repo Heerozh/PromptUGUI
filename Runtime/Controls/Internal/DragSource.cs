@@ -64,6 +64,8 @@ namespace PromptUGUI.Controls.Internal
         {
             hold = 0f;
             if (Owner == null || Owner.DragKind == null) return false;
+            // A hold button keeps its gesture: its own hold must not be cut short by a lift (spec 2026-12-13-btn-hold HOLD-D22).
+            if (HoldRegistry.PressIsOnHoldButton(e)) return false;
             // One at a time, and nothing while a drop waits for its answer (DND-D13 / D19).
             if (!DragSession.IsIdle) return false;
             if (!isActiveAndEnabled || !DragSession.IsInteractable(Owner)) return false;

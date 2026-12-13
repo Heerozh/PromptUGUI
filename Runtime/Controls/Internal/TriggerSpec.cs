@@ -20,6 +20,9 @@ namespace PromptUGUI.Controls.Internal
         DropArmed, DropDisarmed, DropOver, DropDeny, DropOut, DropPending, Receive,
         // A table <Column>'s sort direction (spec 2026-12-09-scrolllist-table §5.10): three exclusive persistent states.
         SortAsc, SortDesc, SortNone,
+        // A <Btn hold> (spec 2026-12-13-btn-hold §9): the persistent pair holding / hold-idle, then three edges — full,
+        // ended before full for any reason, and the subset of those that would have been a click on a plain button.
+        Holding, HoldIdle, HoldDone, HoldCancel, HoldShort,
     }
 
     [NoAutoStaticsCleanup]
@@ -65,6 +68,12 @@ namespace PromptUGUI.Controls.Internal
             ("sort-asc@",       TriggerKind.SortAsc),
             ("sort-desc@",      TriggerKind.SortDesc),
             ("sort-none@",      TriggerKind.SortNone),
+            // A <Btn hold> (spec 2026-12-13-btn-hold §9).
+            ("holding@",        TriggerKind.Holding),
+            ("hold-idle@",      TriggerKind.HoldIdle),
+            ("hold-done@",      TriggerKind.HoldDone),
+            ("hold-cancel@",    TriggerKind.HoldCancel),
+            ("hold-short@",     TriggerKind.HoldShort),
         };
 
         /// <summary>
@@ -119,6 +128,11 @@ namespace PromptUGUI.Controls.Internal
                 case "sort-asc": return new TriggerSpec { Kind = TriggerKind.SortAsc, Raw = value };
                 case "sort-desc": return new TriggerSpec { Kind = TriggerKind.SortDesc, Raw = value };
                 case "sort-none": return new TriggerSpec { Kind = TriggerKind.SortNone, Raw = value };
+                case "holding": return new TriggerSpec { Kind = TriggerKind.Holding, Raw = value };
+                case "hold-idle": return new TriggerSpec { Kind = TriggerKind.HoldIdle, Raw = value };
+                case "hold-done": return new TriggerSpec { Kind = TriggerKind.HoldDone, Raw = value };
+                case "hold-cancel": return new TriggerSpec { Kind = TriggerKind.HoldCancel, Raw = value };
+                case "hold-short": return new TriggerSpec { Kind = TriggerKind.HoldShort, Raw = value };
             }
             foreach (var (prefix, kind) in s_prefixedKinds)
             {
@@ -139,7 +153,8 @@ namespace PromptUGUI.Controls.Internal
                 "checked / checked@<id> / unchecked / unchecked@<id> / " +
                 "lift / lift@<id> / drop / drop@<id> / ready / ready@<id> / cooling / cooling@<id> / " +
                 "drop-armed / drop-disarmed / drop-over / drop-deny / drop-out / drop-pending / receive (each also with @<id>) / " +
-                "sort-asc / sort-desc / sort-none (each also with @<id>) / manual");
+                "sort-asc / sort-desc / sort-none (each also with @<id>) / " +
+                "holding / hold-idle / hold-done / hold-cancel / hold-short (each also with @<id>) / manual");
         }
     }
 }

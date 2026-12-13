@@ -96,6 +96,22 @@ namespace PromptUGUI.Controls
                 source.RegisterExpandShow(wantExpanded, () => GameObject.SetActive(source.IsExpanded == wantExpanded));
                 return;
             }
+            // A <Btn hold>'s round (spec 2026-12-13-btn-hold §9): registration style like ready / cooling, no Normal
+            // fallback, independent of the button's state-* blocks. hold-idle shows from the first frame.
+            if (_spec.Kind is TriggerKind.Holding or TriggerKind.HoldIdle)
+            {
+                var wantHolding = _spec.Kind == TriggerKind.Holding;
+                var btn = TriggerSourceResolver.FindHoldSource(this, _spec.SourceId);
+                void Reevaluate() => GameObject.SetActive(btn.IsHolding == wantHolding);
+                Reevaluate();
+                _sourceSub = btn.OnHoldingChanged.Subscribe(_ => Reevaluate());
+                return;
+            }
+            if (_spec.Kind is TriggerKind.HoldDone or TriggerKind.HoldCancel or TriggerKind.HoldShort)
+                throw new InvalidOperationException(
+                    $"<Show on=\"{OnRaw()}\">: {_spec.Raw?.Split('@')[0]} is a moment in a hold, not a state a <Show> can " +
+                    "track. Use <Show on=\"holding\"> / <Show on=\"hold-idle\"> for what is visible while it charges or " +
+                    "rests, and <Animation> or <Trigger> for the moment.");
             if (_spec.Kind == TriggerKind.Close)
                 throw new InvalidOperationException(
                     $"<Show on=\"{OnRaw()}\">: close is the moment a Screen begins closing, not a state a <Show> " +
@@ -117,8 +133,8 @@ namespace PromptUGUI.Controls
                     "<Show> only accepts state-* events (state-normal / state-hover / " +
                     "state-pressed / state-selected / state-disabled), the persistent " +
                     "checked / unchecked, expand / collapse or ready / cooling, lift, a drop target's drop-armed / " +
-                    "drop-disarmed / drop-over / drop-deny / drop-out / drop-pending, or a <Column>'s sort-asc / " +
-                    $"sort-desc / sort-none, got 'on=\"{OnRaw()}\"'."),
+                    "drop-disarmed / drop-over / drop-deny / drop-out / drop-pending, a <Column>'s sort-asc / " +
+                    $"sort-desc / sort-none, or a <Btn>'s holding / hold-idle, got 'on=\"{OnRaw()}\"'."),
             };
 
             _src = TriggerSourceResolver.FindStateSource(this, _spec.SourceId);

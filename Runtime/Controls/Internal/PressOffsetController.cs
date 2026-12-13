@@ -42,10 +42,30 @@ namespace PromptUGUI.Controls.Internal
                 _sub = _source.OnState.Subscribe(OnState);   // replays Current synchronously
         }
 
+        private InteractState _state;
+        private Vector2 _extra;
+
+        /// <summary>
+        /// An offset added to the state's — a <c>&lt;Btn holdShake&gt;</c>'s tremble (spec 2026-12-13-btn-hold §8.3): the
+        /// holder sits at <c>offsets.For(state) + extra</c>.
+        /// </summary>
+        internal void SetExtraOffset(Vector2 extra)
+        {
+            if (_extra == extra) return;
+            _extra = extra;
+            Apply();
+        }
+
         private void OnState(InteractState state)
         {
+            _state = state;
+            Apply();
+        }
+
+        private void Apply()
+        {
             if (_holder != null)
-                _holder.anchoredPosition = _offsets.For(state);
+                _holder.anchoredPosition = _offsets.For(_state) + _extra;
         }
 
         private void OnDestroy()

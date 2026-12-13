@@ -21,7 +21,7 @@ namespace PromptUGUI.Controls.Internal
 
             var result = new List<Graphic>();
             foreach (var g in root.GetComponentsInChildren<Graphic>(includeInactive: true))
-                if (!blocked.Contains(g.gameObject) && !IsTmpOwned(g))
+                if (!blocked.Contains(g.gameObject) && !IsTmpOwned(g) && !HoldFillLayer.IsMaskGraphic(g))
                     result.Add(g);
             return result;
         }

@@ -55,6 +55,10 @@ namespace PromptUGUI.Application
                  "variant active on that screen.")]
         public List<FontFloorTarget> fontFloorTargets = new();
 
+        [Tooltip("How long a <Btn hold=\"true\"> has to be held before it clicks, in seconds. A duration written in the XML " +
+                 "(hold=\"0.8\") overrides it. Values below 0.05 count as 0.05.")]
+        public float holdDuration = 0.6f;
+
         /// <summary>Resolved font + optional material preset for a (locale, type) pair.</summary>
         internal readonly struct FontResolution
         {

@@ -118,7 +118,16 @@ namespace PromptUGUI.Controls
         {
             base.OnAfterApply();
             _btn.interactable = Interactable;
-            _offsetHolder = StateOffsetInstaller.Install(GameObject, _offsetHolder, new StateOffsetSet(_pressedOffset, null));
+            _offsetHolder = StateOffsetInstaller.Install(GameObject, _offsetHolder, new StateOffsetSet(_pressedOffset, null),
+                                                         needHolder: _holdShake > 0f);
+            // Before the state visuals: a hold fill built here is part of the background they fan out to.
+            ReconcileHoldFill();
+            ReconcileHoldShake();
+            InstallStateVisuals();
+        }
+
+        private void InstallStateVisuals()
+        {
             var abs = StateColorSet.ResolveAbsolutes(_hoverColor, _pressedColor, null, _disabledColor);
             var mod = StateColorSet.ResolveModulates(_hoverModulate, _pressedModulate, null, StateColorSet.NoneToNull(_disabledModulate));
             _bgReactor = StateTintInstaller.Install(GameObject, _btn, Children, abs, mod,
@@ -315,6 +324,8 @@ namespace PromptUGUI.Controls
             _bg.type = authored != null
                 ? PromptUGUI.Controls.Internal.ProceduralBuilders.DeriveType(authored)
                 : _baseType;
+            // A sprite button's hold fill is masked by the sprite it shows now — the pressed one while held.
+            if (_fillLayer != null && !SurfaceIsDrawing) _fillLayer.SyncShape(null, _bg);
         }
 
         private Sprite DefaultPressedSprite()
@@ -345,6 +356,307 @@ namespace PromptUGUI.Controls
 
         public Observable<Unit> OnClick => _click;
 
+        // ───── hold to confirm (spec 2026-12-13-btn-hold) ─────
+
+        private const float BuiltInDefaultHold = 0.6f;
+        private const float MinDefaultHold = 0.05f;
+
+        private BtnHold _hold;
+        private float _holdSeconds;
+
+        private BtnHold EnsureHold()
+        {
+            if (_hold != null) return _hold;
+            _hold = new BtnHold(this, _btn) { Hold = _holdSeconds };
+            _btn.HoldSink = _hold;
+            return _hold;
+        }
+
+        /// <summary>
+        /// <c>hold</c>: <c>true</c> (the settings' default), a duration (<c>0.6</c> / <c>0.6s</c> / <c>600ms</c>), or
+        /// <c>false</c> / <c>none</c> / <c>0</c> for a plain button (HOLD-D1). Runtime-owned: once code writes <see cref="Hold"/>,
+        /// a ReSolve no longer replays it (HOLD-D2).
+        /// </summary>
+        [UIAttr("hold"), Preserve]
+        public string HoldAttr
+        {
+            set
+            {
+                if (!PromptUGUI.Lint.HoldSyntax.TryParse(value, out var kind, out var seconds))
+                {
+                    UILog.Warn(this,
+                        $"[{PromptUGUI.Lint.HoldSyntax.ValueCode}] hold='{value}' is not true / false / none / a duration " +
+                        "(0.6 / 0.6s / 600ms); keeping the previous value.");
+                    return;
+                }
+                Hold = kind == PromptUGUI.Lint.HoldValueKind.Default ? DefaultHold : seconds;
+            }
+        }
+
+        /// <summary>
+        /// Seconds the button must be held before it clicks; 0 = a plain button. Negative and NaN count as 0. A write affects the
+        /// next press — one made while a hold is charging ends that hold — and, like <see cref="Control.Interactable"/>, is
+        /// kept through a ReSolve.
+        /// </summary>
+        public float Hold
+        {
+            get => _holdSeconds;
+            set
+            {
+                var v = float.IsNaN(value) || value < 0f ? 0f : value;
+                _holdSeconds = v;
+                if (v > 0f) EnsureHold().Hold = v;
+                else if (_hold != null) _hold.Hold = 0f;
+                // Inside a pass OnAfterApply does this, before the state visuals; from code, the layer a hold needs is
+                // built on the spot and joins the background's modulate and disabled look at once.
+                if (!InApplyPass && ReconcileHoldFill()) InstallStateVisuals();
+            }
+        }
+
+        /// <summary>
+        /// <c>holdColor</c>: the default fill's colour — token / hex / gradient / <c>/alpha</c>; <c>white/0.3</c> when blank. A
+        /// gradient is laid along the whole button and then cut (spec §8.1). Not used with <c>holdFill</c>.
+        /// </summary>
+        [UIAttr(IsColor = true), Preserve]
+        public string HoldColor
+        {
+            set
+            {
+                _holdColor = value;
+                _fillLayer?.SetColor(HoldColorSpec());
+            }
+        }
+
+        /// <summary>
+        /// <c>holdFill</c>: the id of a <c>&lt;Progress&gt;</c> inside this button that shows the hold instead of the default
+        /// fill (spec §8.2). Looked up in the button's subtree, not inside a nested <c>&lt;Btn&gt;</c>.
+        /// </summary>
+        [UIAttr, Preserve]
+        public string HoldFill
+        {
+            set
+            {
+                _holdFillId = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (!InApplyPass && ReconcileHoldFill()) InstallStateVisuals();
+            }
+        }
+
+        private string _holdColor;
+        private string _holdFillId;
+        private string _warnedHoldFill;
+        private HoldFillLayer _fillLayer;
+        private Progress _fillTarget;
+
+        private ColorSpec HoldColorSpec() =>
+            string.IsNullOrWhiteSpace(_holdColor) ? HoldFillLayer.DefaultColor : UI.Theme.ResolveSpec(_holdColor);
+
+        /// <summary>
+        /// Settles what shows the hold: the <c>holdFill</c> Progress when it names one, else the default layer, built the first
+        /// time a hold needs it and never destroyed. True when it built the layer just now.
+        /// </summary>
+        private bool ReconcileHoldFill()
+        {
+            _fillTarget = ResolveHoldFill();
+            var wantLayer = _holdSeconds > 0f && _fillTarget == null;
+            var built = false;
+            if (wantLayer && _fillLayer == null)
+            {
+                _fillLayer = HoldFillLayer.Create(GameObject.transform);
+                _fillLayer.SetColor(HoldColorSpec());
+                built = true;
+            }
+            if (_fillLayer == null) return false;
+            _fillLayer.Place();
+            _fillLayer.SyncShape(SurfaceIsDrawing ? SurfacePanelOrNull : null, _bg);
+            _fillLayer.Show(wantLayer ? HoldProgress : 0f);
+            return built;
+        }
+
+        private Progress ResolveHoldFill()
+        {
+            if (_holdFillId == null)
+            {
+                _warnedHoldFill = null;
+                return null;
+            }
+            var found = FindInButton(this, _holdFillId);
+            if (found is Progress progress)
+            {
+                _warnedHoldFill = null;
+                return progress;
+            }
+            // Once per value: a ReSolve looks again, quietly.
+            if (_warnedHoldFill != _holdFillId)
+            {
+                _warnedHoldFill = _holdFillId;
+                UILog.Warn(this, found == null
+                    ? $"[PUI-HOLD-FILL] holdFill='{_holdFillId}' names no <Progress> inside this <Btn>; showing the " +
+                      "default fill instead."
+                    : $"[PUI-HOLD-FILL] holdFill='{_holdFillId}' is a <{found.GetType().Name}>, not a <Progress>; " +
+                      "showing the default fill instead.");
+            }
+            return null;
+        }
+
+        // The button's own subtree, not a nested <Btn>'s (spec §8.2).
+        private static IControl FindInButton(Control node, string id)
+        {
+            foreach (var child in node.Children)
+            {
+                if (child.Id == id) return child;
+                if (child is Btn || child is not Control c) continue;
+                var deeper = FindInButton(c, id);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
+        /// <summary>A round starts: the fill follows the button as it is now (a theme may have changed its shape).</summary>
+        internal void OnHoldRoundStarted()
+        {
+            var built = ReconcileHoldFill();
+            ReconcileHoldShake();
+            if (built) InstallStateVisuals();
+            var screen = UI.OwnerScreenOf(this);
+            _shakeWholePixels = screen != null && screen.IsPixelMode;
+        }
+
+        /// <summary>
+        /// The hold's progress changed (0..1): shown on the <c>holdFill</c> Progress or the default layer, and — while it
+        /// charges — as the shake (spec §8.3).
+        /// </summary>
+        internal void ShowHoldProgress(float progress)
+        {
+            if (_fillTarget != null && _fillTarget.GameObject != null) _fillTarget.Value = progress;
+            else _fillLayer?.Show(progress);
+
+            if (!(_holdShake > 0f) && _shakeOffset == Vector2.zero) return;
+            var s = _hold != null && _hold.IsHolding
+                ? HoldShakeEffect.OffsetAt(_holdShake, progress, _hold.Elapsed)
+                : Vector2.zero;
+            if (_shakeWholePixels) s = new Vector2(Mathf.Round(s.x), Mathf.Round(s.y));
+            ApplyShake(s);
+        }
+
+        // ───── hold shake (spec 2026-12-13-btn-hold §8.3, HOLD-D19) ─────
+
+        private float _holdShake;
+        private bool _shakeWholePixels;
+        private Vector2 _shakeOffset;
+        private System.Collections.Generic.List<HoldShakeEffect> _shakeEffects;
+
+        /// <summary>
+        /// <c>holdShake</c>: how far, at most, the button trembles while it charges — design pixels, like
+        /// <c>pressedOffset</c>; 0 (the default) = still. The content moves in its holder and the background's mesh by the
+        /// same amount; the button and its hit area never move.
+        /// </summary>
+        [UIAttr, Preserve]
+        public string HoldShake
+        {
+            set
+            {
+                if (!PromptUGUI.Lint.HoldSyntax.TryParseShake(value, out var amplitude))
+                {
+                    UILog.Warn(this,
+                        $"[{PromptUGUI.Lint.HoldSyntax.ValueCode}] holdShake='{value}' is not a non-negative number of " +
+                        "design pixels; keeping the previous value.");
+                    return;
+                }
+                _holdShake = amplitude;
+                if (InApplyPass) return;
+                _offsetHolder = StateOffsetInstaller.Install(GameObject, _offsetHolder,
+                                                             new StateOffsetSet(_pressedOffset, null),
+                                                             needHolder: _holdShake > 0f);
+                ReconcileHoldShake();
+            }
+        }
+
+        // The background half: the bg Image, the procedural surface and the hold fill get a HoldShakeEffect, behind the
+        // flip and gradient slots (TILT-D14). Never removed — idle, it costs a call.
+        private void ReconcileHoldShake()
+        {
+            if (!(_holdShake > 0f))
+            {
+                if (_shakeOffset != Vector2.zero) ApplyShake(Vector2.zero);
+                return;
+            }
+            AttachShake(_bg);
+            AttachShake(SurfacePanelOrNull);
+            if (_fillLayer != null)
+            {
+                AttachShake(_fillLayer.MaskImage);
+                AttachShake(_fillLayer.Panel);
+            }
+        }
+
+        private void AttachShake(UnityEngine.UI.Graphic g)
+        {
+            if (g == null || g.GetComponent<HoldShakeEffect>() != null) return;
+            RotateFlipApplier.ReserveSlot(g);
+            if (g.GetComponent<GradientTint>() == null) g.gameObject.AddComponent<GradientTint>().enabled = false;
+            var effect = g.gameObject.AddComponent<HoldShakeEffect>();
+            effect.SetOffset(RectTransform, _shakeOffset);
+            (_shakeEffects ??= new System.Collections.Generic.List<HoldShakeEffect>()).Add(effect);
+        }
+
+        private void ApplyShake(Vector2 s)
+        {
+            _shakeOffset = s;
+            if (_offsetHolder != null && _offsetHolder.TryGetComponent<PressOffsetController>(out var holder))
+                holder.SetExtraOffset(s);
+            if (_shakeEffects == null) return;
+            for (var i = _shakeEffects.Count - 1; i >= 0; i--)
+            {
+                var effect = _shakeEffects[i];
+                if (effect == null) _shakeEffects.RemoveAt(i);
+                else effect.SetOffset(RectTransform, s);
+            }
+        }
+
+        /// <summary><c>hold="true"</c>'s duration: <c>PromptUGUISettings.holdDuration</c> (at least 0.05 s), 0.6 s without a settings asset.</summary>
+        public static float DefaultHold
+        {
+            get
+            {
+                var settings = PromptUGUISettings.Instance;
+                var v = settings != null ? settings.holdDuration : BuiltInDefaultHold;
+                return float.IsNaN(v) || v < MinDefaultHold ? MinDefaultHold : v;
+            }
+        }
+
+        /// <summary>
+        /// The hold's progress, 0..1: replays the current value, then every change — each frame while charging, 1 when full (held
+        /// until the release), 0 on a release or a cancel (HOLD-D15).
+        /// </summary>
+        public Observable<float> OnHold => EnsureHold().OnProgress;
+
+        /// <summary>The hold's progress now, 0..1.</summary>
+        public float HoldProgress => _hold?.Progress ?? 0f;
+
+        /// <summary>The <c>holding</c> state (a round is charging) — the XML triggers' source.</summary>
+        internal bool IsHolding => _hold != null && _hold.IsHolding;
+
+        internal Observable<bool> OnHoldingChanged => EnsureHold().OnHoldingChanged;
+
+        internal Observable<Unit> OnHoldDone => EnsureHold().OnDone;
+
+        internal Observable<Unit> OnHoldCancel => EnsureHold().OnCancel;
+
+        internal Observable<Unit> OnHoldShort => EnsureHold().OnShort;
+
+        internal BtnHold HoldDriver => _hold;
+
+        internal override string PeekRuntimeState() =>
+            _holdSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>A full hold is the user's click: <c>OnClick</c>, the click triggers and a click popover see a real activation.</summary>
+        internal void ClickAsUser()
+        {
+            InSfxActivation = true;
+            try { _btn.onClick.Invoke(); }
+            finally { InSfxActivation = false; }
+        }
+
         // A user activation always does what it says: it clicks, or it is refused (spec 2026-11-23-ui-sfx-cues §7.2).
         // Raised before base handles it, so the cue comes before onClick → OnClick.
         void ISfxActivationSink.BeginSfxActivation(bool interactable)
@@ -367,6 +679,7 @@ namespace PromptUGUI.Controls
         {
             PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             _stateSpriteSub?.Dispose();
+            _hold?.TearDown();
             _click.Dispose();
             base.Dispose();
         }

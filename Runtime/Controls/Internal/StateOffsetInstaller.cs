@@ -11,9 +11,11 @@ namespace PromptUGUI.Controls.Internal
     /// </summary>
     internal static class StateOffsetInstaller
     {
-        internal static RectTransform Install(GameObject go, RectTransform existing, StateOffsetSet offsets)
+        /// <param name="needHolder">A holder even with no offset — a <c>&lt;Btn holdShake&gt;</c> moves its content too.</param>
+        internal static RectTransform Install(GameObject go, RectTransform existing, StateOffsetSet offsets,
+                                              bool needHolder = false)
         {
-            if (!offsets.HasAny && existing == null) return null;   // never authored → no holder
+            if (!offsets.HasAny && !needHolder && existing == null) return null;   // never authored → no holder
 
             var holder = EnsureHolder(go, existing);
             var ctrl = holder.GetComponent<PressOffsetController>()
@@ -74,6 +76,8 @@ namespace PromptUGUI.Controls.Internal
                 var child = parent.GetChild(i);
                 if (child == holder) continue;
                 if (child.name == ProceduralSurface.NodeName) continue;
+                // A hold fill is part of the background for the same reasons (spec 2026-12-13-btn-hold §8.1).
+                if (child.name == HoldFillLayer.NodeName) continue;
                 moved.Add(child);
             }
             foreach (var child in moved)

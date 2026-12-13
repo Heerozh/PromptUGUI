@@ -86,6 +86,8 @@ namespace PromptUGUI.Controls.Internal
         {
             hold = 0f;
             if (!_list.ReorderEnabled) return false;
+            // A hold button in the row keeps its gesture (spec 2026-12-13-btn-hold HOLD-D22).
+            if (HoldRegistry.PressIsOnHoldButton(e)) return false;
 
             var row = HitRow(e.pressPosition, e.pressEventCamera);
             if (row == null) return false;

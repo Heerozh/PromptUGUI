@@ -147,6 +147,11 @@ namespace PromptUGUI.Editor
                     ("hoverModulate", "xs:string", (string)null),
                     ("pressedModulate", "xs:string", (string)null),
                     ("disabledModulate", "xs:string", (string)null),
+                    // Hold to confirm (spec 2026-12-13-btn-hold): Btn.HoldAttr / HoldColor / HoldFill / HoldShake.
+                    ("hold", "xs:string", (string)null),
+                    ("holdColor", "xs:string", (string)null),
+                    ("holdFill", "xs:string", (string)null),
+                    ("holdShake", "xs:string", (string)null),
                 }, mixedContent: true);
                 // XSD patterns are implicitly anchored to the entire value — no ^/$.
                 // Match runtime parser's check (UIDocumentParser.IsValidIconName):

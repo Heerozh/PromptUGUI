@@ -55,6 +55,12 @@ namespace PromptUGUI.Controls.Internal
 
         public Type SlotType => typeof(TSlot);
 
+        /// <summary>
+        /// Whether a push says which row shows which item (by key). Without keys a re-bound row may show another item, so a hold
+        /// on it cannot go on (spec 2026-12-13-btn-hold HOLD-D9).
+        /// </summary>
+        internal virtual bool Keyed => false;
+
         // The host's own order of the last push, kept once the list sorts (spec 2026-12-09-scrolllist-table §5.7): the
         // default order, every column's tie breaker, and what a sort change re-pushes; the sorted order is written into
         // SortBuffer. Both stay null for a list that never sorts.
@@ -154,6 +160,8 @@ namespace PromptUGUI.Controls.Internal
 
         public KeyedBinding(Action<TSlot, T> bind, Func<T, TKey> key) : base(bind) =>
             _key = key ?? throw new ArgumentNullException(nameof(key));
+
+        internal override bool Keyed => true;
 
         public bool TryGetIndex(TKey key, out int index) => _current.TryGetValue(key, out index);
 

@@ -114,6 +114,9 @@ namespace PromptUGUI.Application
         private bool _leftOpen;
         private bool _isReapplyingScaler;
         private bool _isPixelMode;
+
+        /// <summary>Whether this Screen is <c>scale-mode="pixel"</c>: motion it drives lands on whole design pixels.</summary>
+        internal bool IsPixelMode => _isPixelMode;
         // The pixel/auto factor that ApplyCanvasScaler last applied; 'Nx' scale divides by it.
         private float _canvasFactor = 1f;
         // True if any node declares a factor-dependent scale — scale="Nx" or scale="<r>r"

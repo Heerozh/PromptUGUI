@@ -107,7 +107,7 @@ Pre-registered on `UI.Registry`. Use as XML tags by name. 速查目录如下；�
 | `<VStack>` | 纵向布局组 |
 | `<HStack>` | 横向布局组 |
 | `<Grid>` | 固定列网格布局组 |
-| `<Btn>` | Image+Button，`OnClick` / `OnState`，自适应尺寸 |
+| `<Btn>` | Image+Button，`OnClick` / `OnState`，自适应尺寸；`hold` = hold to confirm (→ `reference/hold.md`) |
 | `<Icon>` | 项目 SpriteSet 按名取图（见本节末 **`<Icon>`** 小节） |
 | `<Toggle>` | Image+Toggle，`OnValueChanged:bool`，可互斥 |
 | `<Slider>` | Image+Slider，`OnValueChanged:float` |
@@ -416,7 +416,9 @@ TMP_Text。文本简写：`<Text>Hello</Text>` ≡ `<Text text="Hello"/>`。
 
 Image + Button + R3 `OnClick` / `OnState`。`<Btn>开始</Btn>` 简写生成内部 TMP label 子节点；可作 template root 或注册 prefab tag。不写 size 时按文字宽 + 左右 16 padding、上下 max(44, 文字高+12) 自适应；icon-only（无 text）回退 80×44。`interactable="false"` 同时驱动 `Button.interactable` → 进入 Disabled 态（`disabledColor` / `disabledModulate` 生效、`state-disabled` fire），叠加 CanvasGroup raycast block；无任何 `disabled*` 时整控件默认灰度（see reference/states.md）。状态化视觉见 [`reference/states.md`](reference/states.md)。
 
-**Sound:** a click / Submit raises the `btn.click` cue, a click while disabled (itself or an ancestor) `btn.deny`; `sfx="confirm"` re-keys, `sfx="none"` mutes (deny stays), `sfx="deny:locked"` → [`reference/sfx.md`](reference/sfx.md).
+**Sound:** a click / Submit raises the `btn.click` cue, a click while disabled (itself or an ancestor) `btn.deny`; `sfx="confirm"` re-keys, `sfx="none"` mutes (deny stays), `sfx="deny:locked"` → [`reference/sfx.md`](reference/sfx.md). A hold button raises `btn.hold` / `btn.hold-done` / `btn.hold-cancel` instead of `btn.click`.
+
+**Hold to confirm:** `hold="0.6"` (or `true` = the project default) makes the button act only once it has been held that long — it fills from the left while held and clicks when full; an early release never clicks. Voided by a grey-out, a layer opening above, a closing Screen, a list push without keys…; works with Submit (held key). Recipes, phases, the triggers `holding` / `hold-idle` / `hold-done` / `hold-cancel` / `hold-short`, cues and lint: [`reference/hold.md`](reference/hold.md).
 
 | 属性 | 类型 / 取值 | 默认 | 说明 |
 |---|---|---|---|
@@ -424,6 +426,10 @@ Image + Button + R3 `OnClick` / `OnState`。`<Btn>开始</Btn>` 简写生成内�
 | `sprite` | sprite key | — | 背景图 |
 | `pressedSprite` | sprite key | — | 按下换 bg `overrideSprite`、松开还原（不动 `sprite`）；自动切 Btn off uGUI ColorTint 避免双重变暗；`""` / `none`=不换；与 `pressedModulate` 叠加；见 states.md |
 | `disabledSprite` | sprite key | — | Disabled 态换 bg `overrideSprite`（`interactable="false"` 或运行时 `Btn.Interactable=false`）；同 `pressedSprite` 契约；与 `pressedSprite` 共存（Disabled 优先）；仅 `<Btn>`；见 states.md |
+| `hold` | `true` / duration (`0.6` / `0.6s` / `600ms`) / `false` · `none` · `0` | off | **Hold to confirm**: clicks only after being held this long; `true` = `PromptUGUISettings.holdDuration` (0.6 s). Runtime-owned once C# writes `Hold`. Bad value: `PUI-HOLD-VALUE` → [`reference/hold.md`](reference/hold.md) |
+| `holdColor` | colour / gradient / `/alpha` | `white/0.3` | The default hold fill's colour (covers the whole shape, border included; left to right) |
+| `holdFill` | id of a `<Progress>` inside | — | Shows the hold on that `<Progress>` (its `Value` 0..1) instead of the default fill (`PUI-HOLD-FILL`) |
+| `holdShake` | number ≥ 0 (design px) | `0` | Max tremble while charging (`holdShake × p²`); content and background mesh move, the hit area never does |
 | `pressedOffset` | `x,y` px | — | 按下时子内容整体位移（content-holder 平移；**Unity 符号 负 y=下**）；瞬移不补间；与 `<Animation>`/`*Color`/`*Sprite` 叠加；`""`/`none`=不动；见 states.md |
 | `hoverColor` · `pressedColor` · `disabledColor` | hex / CSS / token | — | **绝对**单态 bg 色（仅 targetGraphic，不扩散） |
 | `hoverModulate` · `pressedModulate` · `disabledModulate` | hex / CSS / token | white | **相对**乘子，扩散到 bg + 所有子 Graphic |
@@ -946,7 +952,7 @@ With `fill="false"` the side cards can also **turn into a coverflow** — each c
 
 ### `<Show>`
 
-无视觉 wrapper（Trigger 派生）。其子树**仅在**最近祖先 `<Btn>` / `<Tab>` / `<Toggle>` 处于 `on="state-*"` 态时可见，否则隐藏（`SetActive`，不销毁——隐藏子树 + R3 订阅存活）。同一 source 下的兄弟 `<Show>` 互斥；无显式 `<Show>` 的状态回退到 `state-normal` 块。裸 `state-*` 需 `<Btn>` / `<Tab>` / `<Toggle>` 祖先（`PUI-STATE-NO-SOURCE`）。Besides `state-*` it takes the persistent pairs `checked` / `unchecked`, `ready` / `cooling` and `expand` / `collapse` (visible while a `<TabMenu>` / `<Collapsible>` / `<Popover>` is open / closed — e.g. `<Show on="expand@emojiPop">` lights the button that opens a popover; a bare one inside that source's own panel is `PUI-SHOW-EXPAND-SELF`), `lift` (a drag source or list row while lifted), and a `drop=` target's `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` ([`reference/drag-drop.md`](reference/drag-drop.md)); anything else (`on="click"`, `on="receive"`) is an error.按状态换美术，见 [`reference/states.md`](reference/states.md)。
+无视觉 wrapper（Trigger 派生）。其子树**仅在**最近祖先 `<Btn>` / `<Tab>` / `<Toggle>` 处于 `on="state-*"` 态时可见，否则隐藏（`SetActive`，不销毁——隐藏子树 + R3 订阅存活）。同一 source 下的兄弟 `<Show>` 互斥；无显式 `<Show>` 的状态回退到 `state-normal` 块。裸 `state-*` 需 `<Btn>` / `<Tab>` / `<Toggle>` 祖先（`PUI-STATE-NO-SOURCE`）。Besides `state-*` it takes the persistent pairs `checked` / `unchecked`, `ready` / `cooling` and `expand` / `collapse` (visible while a `<TabMenu>` / `<Collapsible>` / `<Popover>` is open / closed — e.g. `<Show on="expand@emojiPop">` lights the button that opens a popover; a bare one inside that source's own panel is `PUI-SHOW-EXPAND-SELF`), `lift` (a drag source or list row while lifted), a `drop=` target's `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` ([`reference/drag-drop.md`](reference/drag-drop.md)), and a `<Btn hold>`'s `holding` / `hold-idle` ([`reference/hold.md`](reference/hold.md)); anything else (`on="click"`, `on="receive"`, `on="hold-done"`) is an error.按状态换美术，见 [`reference/states.md`](reference/states.md)。
 
 | 属性 | 类型 / 取值 | 默认 | 说明 |
 |---|---|---|---|
@@ -2108,6 +2114,9 @@ EXIT          <Animation on="open" reverse-on="close" …>  entrance played back
               the Screen waits for what close fired, then destroys; no close-bound <Animation> → destroyed on the same frame; PUI-CLOSE-LOOP for on="close" + endless loop
               state-selected is meaningful only on <Tab>/<Toggle> source; <Btn> never emits it
               详见 reference/states.md（状态化视觉）· reference/animations.md（Trigger/Animation）
+HOLD          <Btn hold="0.6|true" holdColor="accent/0.4" holdFill="<Progress id>" holdShake="2">  clicks once when held full;
+              early release never clicks; on="holding|hold-idle" (Show ok) / "hold-done|hold-cancel|hold-short" (edges),
+              UPWARD to nearest <Btn> or @id; cues btn.hold / hold-done / hold-cancel → reference/hold.md
 
 COMMON ATTRS  id  anchor  size|width|height  margin  pivot  hidden  interactable  stateReact  class  drag  drop  sfx
 SOUND         sfx="confirm" | "none" | "checked:a unchecked:b" | "deny:locked"  → UI.Sfx.OnCue; default key kind.action;
@@ -2259,6 +2268,13 @@ STYLE LINT    PUI-CLASS-EMPTY                  class="" / whitespace-only — na
                                                 — that surface toggles wholesale and reverts itself)
               PUI-THEME-STYLE-ON-INVOCATION    themed class= on a Template invocation won't re-skin
 
+HOLD          PUI-HOLD-VALUE                   hold= not true/false/none/duration; holdShake= not ≥ 0 (base, variants, class=)
+              PUI-HOLD-FILL                    holdFill= names no <Progress> inside the button (not a nested <Btn>)
+              PUI-HOLD-INERT                   holdColor= next to holdFill=, both inline
+              PUI-HOLD-DRAG                    hold and drag= on the same button — the hold wins, it never lifts
+              PUI-HOLD-NO-SOURCE               bare holding/hold-* with no <Btn> around; @id naming a non-Btn
+              PUI-HOLD-SHOW-EDGE               <Show on="hold-done|hold-cancel|hold-short">
+
 SOUND         PUI-SFX-VALUE                    malformed sfx= (click: / :x / two bare keys / an action twice) — inline, styles, <Screen>
               PUI-SFX-ACTION                   an inline action the built-in tag never does (Btn checked:) or misspelt
               PUI-SFX-INERT                    sfx= on <Pages>, on an element that raises / is looked up for no cue,
@@ -2274,7 +2290,7 @@ HIT-TESTING   PUI-RAYCAST-TAG                  raycastTarget= outside Frame / Im
 
 ## Triggers and Animations
 
-`<Trigger>` 声明式事件钩子（`open` / `close` / `click` / `hover-*` / `press` / `state-*` / `manual` → C# `OnFire`）；`<Animation>` 在其上叠加 LitMotion 动效（preset 预设 / 低层 transform / 文字效果，三族互斥）。**用 `<Trigger>` / `<Animation>` 前，先读 [`reference/animations.md`](reference/animations.md)**（含完整 `on=` 表、easing、parse errors、patterns）。
+`<Trigger>` 声明式事件钩子（`open` / `close` / `click` / `hover-*` / `press` / `state-*` / `holding` / `hold-*` / `manual` → C# `OnFire`）；`<Animation>` 在其上叠加 LitMotion 动效（preset 预设 / 低层 transform / 文字效果，三族互斥）。**用 `<Trigger>` / `<Animation>` 前，先读 [`reference/animations.md`](reference/animations.md)**（含完整 `on=` 表、easing、parse errors、patterns）。
 
 退场：`<Animation on="open" reverse-on="close" …>` 让入场在 Screen 关闭时倒放，或 `on="close" type="slideout-down"` 独立退场；Screen 会等这些动画播完再销毁（没写退场的 Screen 仍当帧销毁）。见 `reference/animations.md` 的 **Exit animations**。
 

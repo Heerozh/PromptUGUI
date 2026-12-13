@@ -105,6 +105,15 @@ namespace PromptUGUI.Lint
         public const string Land = "land";
         public const string Return = "return";
 
+        /// <summary>A <c>&lt;Btn hold&gt;</c> starts charging (spec 2026-12-13-btn-hold §10).</summary>
+        public const string Hold = "hold";
+
+        /// <summary>It is full — in place of that press's <c>click</c>.</summary>
+        public const string HoldDone = "hold-done";
+
+        /// <summary>It ended before it was full, for any reason: the signal to stop a charge sound.</summary>
+        public const string HoldCancel = "hold-cancel";
+
         /// <summary>The refusal feedback — never covered by a bare key or <c>none</c>, only by <c>deny:</c>.</summary>
         public const string Deny = "deny";
 
@@ -113,6 +122,7 @@ namespace PromptUGUI.Lint
         private static readonly HashSet<string> s_vocabulary = new HashSet<string>(StringComparer.Ordinal)
         {
             Click, Checked, Unchecked, Select, Deselect, Expand, Collapse, Flip, Open, Close, Lift, Land, Return, Deny,
+            Hold, HoldDone, HoldCancel,
         };
 
         /// <summary>Every action a built-in element performs or is looked up for.</summary>
@@ -124,7 +134,8 @@ namespace PromptUGUI.Lint
         // What each built-in tag does itself (spec §5.2).
         private static readonly Dictionary<string, string[]> s_own = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Btn"] = new[] { Click, Deny },
+            // The hold actions whether or not hold= is written: C# may turn the hold on (spec 2026-12-13-btn-hold §10).
+            ["Btn"] = new[] { Click, Deny, Hold, HoldDone, HoldCancel },
             ["Toggle"] = new[] { Checked, Unchecked, Deny },
             ["Tab"] = new[] { Select, Deselect, Deny },
             ["Column"] = new[] { Click, Deny },

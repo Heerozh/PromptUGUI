@@ -25,7 +25,7 @@
 | `hover-enter@<id>` | Pointer enters the `<Btn>` or `<Image>` with `<id>` inside the subtree                                                                                                                                            |
 | `hover-exit`       | Pointer leaves the unique `<Btn>` or `<Image>` (`IPointerExitHandler`)                                                                                                                                            |
 | `hover-exit@<id>`  | Pointer leaves the `<Btn>` or `<Image>` with `<id>`                                                                                                                                                               |
-| `press`            | Pointer pressed down on the unique `<Btn>` or `<Image>` (`IPointerDownHandler`). Instantaneous — release / long-press are v2                                                                                      |
+| `press`            | Pointer pressed down on the unique `<Btn>` or `<Image>` (`IPointerDownHandler`). Instantaneous — no release event; for a long press use `<Btn hold>` and its `holding` / `hold-*` values (below, [`hold.md`](hold.md)) |
 | `press@<id>`       | Pointer pressed down on the `<Btn>` or `<Image>` with `<id>`                                                                                                                                                      |
 | `state-normal`     | The nearest **ancestor** `<Btn>` / `<Tab>` / `<Toggle>` enters its Normal state (also fires once at open, since the control starts Normal)                                                                        |
 | `state-hover`      | The nearest ancestor `<Btn>` / `<Tab>` / `<Toggle>` enters Hover                                                                                                                                                  |
@@ -52,6 +52,9 @@
 | `ready@<id>` · `cooling@<id>` | Same, but the source is the `<Cooldown>` with `<id>` (lexical scope)                                                                                                                  |
 | `sort-asc` · `sort-desc` · `sort-none` | The nearest **`<Column>`** around the trigger (a table's header cell) starts sorting the list ascending / descending, or stops sorting it. Three exclusive persistent states, like `checked` / `unchecked`; established, not fired, for the direction a Screen opens with. → [`controls-table.md`](controls-table.md) |
 | `sort-asc@<id>` · `sort-desc@<id>` · `sort-none@<id>` | Same, but the source is the `<Column>` with `<id>` (lexical scope) |
+| `holding` · `hold-idle` | The nearest **ancestor `<Btn>`** starts / stops charging a hold (`<Btn hold>`). A persistent pair; `hold-idle` is established, not fired, at open (a plain `<Trigger on="hold-idle">` stays silent then, like `ready`). Any `<Btn>` is a source, with or without `hold`. → [`hold.md`](hold.md) |
+| `hold-done` · `hold-cancel` · `hold-short` | Edges of the same: full (right after `OnClick`); ended before full for any reason; the subset of those releases that would have been a click on a plain button (right after `hold-cancel`). `<Show>` refuses them |
+| `holding@<id>` · `hold-…@<id>` | Same, but the source is the `<Btn>` with `<id>` (lexical scope, a path allowed) — for an `<Animation>` wrapping the whole button |
 | `manual`           | Does not auto-fire; C# must call `Fire()`                                                                                                                                                                         |
 
 **`expand` / `collapse` are not called `open` / `close`** — `on="open"` / `on="close"` already mean "the Screen opened / is closing". They exist because the panel that opens is an internal node you cannot wrap in an `<Animation>`: a `<TabMenu>`'s popup, a `<Collapsible>`'s body, a `<Popover>`'s panel (the node itself, placed by the popover).
@@ -99,7 +102,7 @@ On a **`<Show>`** the pair is a persistent state, like `checked`: `<Show on="exp
 
 **`hover-enter` vs `state-hover`**: `hover-enter` / `press` are **raw pointer events** (`PointerEventRelay`, `IPointer*Handler`, downward source) — they fire on any pointer enter / down regardless of interactable state. `state-hover` / `state-pressed` come from the control's **Selectable state machine** (disabled-aware, drag-cancel-aware, upward source); a disabled `<Btn>` / `<Tab>` / `<Toggle>` never emits `state-hover` / `state-pressed`, only `state-disabled`.
 
-**`@id` resolution is LEXICAL, nearest scope first** (every `@id` form: `click` / `hover-*` / `press` / `state-*` / `expand` / `collapse` / `checked` / `unchecked` / `ready` / `cooling` / `sort-*`). The id is looked for in the trigger's own subtree, then in each enclosing scope walking outward — which is where a Template instance's shared id table lives, so two invocations of one template never see each other's ids — and finally among the Screen's top-level ids. That is what lets a trigger point at a **sibling**:
+**`@id` resolution is LEXICAL, nearest scope first** (every `@id` form: `click` / `hover-*` / `press` / `state-*` / `expand` / `collapse` / `checked` / `unchecked` / `ready` / `cooling` / `sort-*` / `holding` / `hold-*`). The id is looked for in the trigger's own subtree, then in each enclosing scope walking outward — which is where a Template instance's shared id table lives, so two invocations of one template never see each other's ids — and finally among the Screen's top-level ids. That is what lets a trigger point at a **sibling**:
 
 ```xml
 <VStack width="150">
@@ -289,6 +292,7 @@ What happens on `UI.Close` (and on `Router.Back()` / a modal button): the Screen
 - a bare `on="ready"` / `on="cooling"` (or `reverse-on=`) needs exactly one `<Cooldown>` at the nearest level that has any — two is `PUI-CD-AMBIGUOUS`, none anywhere is `PUI-CD-NO-SOURCE` (both also errors at `UI.Open`)
 - a bare `on="lift"` / `on="drop"` needs a `drag=` source or a `<ScrollList>` row around it (`PUI-LIFT-NO-SOURCE`); a bare `drop-armed` … `receive` (on `on=` or `reverse-on=`) needs a `drop=` control around it (`PUI-DROP-NO-SOURCE`) — both also errors at `UI.Open`
 - a bare `on="sort-asc|sort-desc|sort-none"` (or `reverse-on=`) needs a `<Column>` around it (`PUI-SORT-NO-SOURCE`; also an error at `UI.Open`)
+- a bare `on="holding|hold-idle|hold-done|hold-cancel|hold-short"` (or `reverse-on=`) needs a `<Btn>` around it, and its `@id` form must name a `<Btn>` (`PUI-HOLD-NO-SOURCE`); `<Show>` takes only `holding` / `hold-idle` (`PUI-HOLD-SHOW-EDGE`) — both also errors at `UI.Open`
 
 ## Patterns
 
