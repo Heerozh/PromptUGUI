@@ -35,8 +35,6 @@ namespace PromptUGUI.Parser
 
         public const float DefaultPerspective = 4f;
 
-        private static readonly float[] None = new float[0];
-
         /// <summary>The value of a channel at the focus card (and of an empty curve).</summary>
         public static float Identity(EdgeChannel channel) => channel == EdgeChannel.Angle ? 0f : 1f;
 
@@ -48,7 +46,7 @@ namespace PromptUGUI.Parser
         /// </summary>
         public static bool TryParse(string attr, string value, EdgeChannel channel, out float[] values, out string error)
         {
-            values = None;
+            values = Array.Empty<float>();
             error = null;
             if (string.IsNullOrWhiteSpace(value)) return true;
 

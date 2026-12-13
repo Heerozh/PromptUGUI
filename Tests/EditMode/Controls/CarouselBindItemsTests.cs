@@ -20,6 +20,25 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
+        public void Bound_Cards_Keep_Their_Places_After_A_Variant_Change()
+        {
+            const string xml = @"<?xml version='1.0' encoding='utf-8'?>
+<PromptUGUI version='1'>
+  <Template name='Card'><Frame size='120x80'><Text id='title'/></Frame></Template>
+  <Screen name='S'><Carousel id='car' size='600x100' fill='false' spacing='10' loop='false' softness.big='5'
+                             itemTemplate='Card'/></Screen>
+</PromptUGUI>";
+            UI.LoadDocument("t", xml);
+            var car = UI.Open("S").Get<Carousel>("car");
+            using var sub = car.BindItems(
+                Observable.Return<IReadOnlyList<string>>(new[] { "a", "b", "c" }),
+                (IControl card, string s) => { });
+            UI.Variants.Set("big", true);
+            Assert.AreEqual(130f, car.CardAt(1).RectTransform.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(260f, car.CardAt(2).RectTransform.anchoredPosition.x, 0.5f);
+        }
+
+        [Test]
         public void BindItems_Default_Frame_Template_Instantiates_Cards()
         {
             var car = Open("<Carousel id='car' size='200x100'/>");

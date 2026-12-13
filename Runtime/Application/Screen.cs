@@ -1356,6 +1356,7 @@ namespace PromptUGUI.Application
             RecomputeFactorScale();
             ApplyCanvasScaler(RootGameObject.GetComponent<UnityEngine.UI.CanvasScaler>());
             ApplyScales();
+            NotifyReSolved(inactiveNodes, replayDynamicSubtrees);
             AttachPixelSnaps(RootGameObject);
             Navigation.ExplicitNavigationResolver.Resolve(this, _nodeMap, Variants, inactiveNodes, NavConfineRoot);
         }
@@ -1375,6 +1376,21 @@ namespace PromptUGUI.Application
         /// Control. The runtime-takeover locks are per-Control, which is what keeps a replay from
         /// snapping bound content back to the declared value.</para>
         /// </summary>
+        // The pass above applied every parent before its children (_nodeMap's order); a control that places its
+        // own children — a <Carousel>'s cards — places them again now that they are all re-applied.
+        private void NotifyReSolved(HashSet<ElementNode> inactiveNodes, bool dynamicSubtreesReplayed)
+        {
+            foreach (var kv in _nodeMap)
+            {
+                if (inactiveNodes.Contains(kv.Key) || kv.Value.GameObject == null) continue;
+                kv.Value.OnScreenReSolved();
+            }
+            if (!dynamicSubtreesReplayed) return;
+            foreach (var subtree in _dynamicSubtrees)
+                foreach (var control in subtree.Nodes.Values)
+                    if (control.GameObject != null) control.OnScreenReSolved();
+        }
+
         private void ReSolveDynamicSubtrees()
         {
             PruneDeadDynamicSubtrees();

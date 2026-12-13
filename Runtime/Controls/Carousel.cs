@@ -81,11 +81,94 @@ namespace PromptUGUI.Controls
         [UIAttr, Preserve]
         public float Spacing { set => _view.SetSpacing(value); }
 
-        [UIAttr, Preserve]
-        public float EdgeScale { set => _view.SetEdgeScale(value); }
+        // ── Edge curves and tilted cards (spec 2026-12-13-carousel-tilt §4) ─────────────────────────
+        // Reset at the start of every attribute pass (OnBeforeApply), so a value only a variant declared goes
+        // away with the variant; a write from C# outside a pass re-places the cards at once.
 
+        /// <summary><c>edgeScale</c>: a number, or a comma list of the 1st, 2nd, … neighbour's scale.</summary>
+        [UIAttr("edgeScale"), Preserve]
+        public string EdgeScaleCurve
+        {
+            set { _view.SetEdgeScale(Curve("edgeScale", value, EdgeChannel.Scale)); EdgesChanged(); }
+        }
+
+        /// <summary><c>edgeAlpha</c>: a number, or a comma list of the 1st, 2nd, … neighbour's opacity.</summary>
+        [UIAttr("edgeAlpha"), Preserve]
+        public string EdgeAlphaCurve
+        {
+            set { _view.SetEdgeAlpha(Curve("edgeAlpha", value, EdgeChannel.Alpha)); EdgesChanged(); }
+        }
+
+        /// <summary>C# shorthand for a single <c>edgeScale</c> value.</summary>
+        public float EdgeScale { set { _view.SetEdgeScale(value); EdgesChanged(); } }
+
+        /// <summary>C# shorthand for a single <c>edgeAlpha</c> value.</summary>
+        public float EdgeAlpha { set { _view.SetEdgeAlpha(value); EdgesChanged(); } }
+
+        /// <summary>
+        /// <c>edgeAngle</c>: how far the side cards turn, in degrees — a number or a comma list per neighbour.
+        /// Positive brings a card's outer edge toward the viewer.
+        /// </summary>
         [UIAttr, Preserve]
-        public float EdgeAlpha { set => _view.SetEdgeAlpha(value); }
+        public string EdgeAngle
+        {
+            set { _view.SetEdgeAngle(Curve("edgeAngle", value, EdgeChannel.Angle)); EdgesChanged(); }
+        }
+
+        /// <summary><c>edgeDim</c>: the side cards' brightness (0–1) — a number or a comma list per neighbour.</summary>
+        [UIAttr, Preserve]
+        public string EdgeDim
+        {
+            set { _view.SetEdgeDim(Curve("edgeDim", value, EdgeChannel.Dim)); EdgesChanged(); }
+        }
+
+        /// <summary><c>edgePerspective</c>: the eye distance in card widths (default 4); smaller = stronger perspective.</summary>
+        [UIAttr, Preserve]
+        public float EdgePerspective
+        {
+            set
+            {
+                if (!(value > EdgeCurveSyntax.MinPerspective))
+                    UILog.Warn(this, $"<Carousel edgePerspective='{value.ToString(System.Globalization.CultureInfo.InvariantCulture)}'>: " +
+                                     "must be above 0.5 card widths — at or below that the near edge of a turned card " +
+                                     "reaches the eye; using 0.55.");
+                _view.SetPerspective(value);
+                EdgesChanged();
+            }
+        }
+
+        /// <summary>
+        /// <c>gap</c>: the visible gap between neighbouring cards' (projected) outlines. Declared, it lays the cards
+        /// out by their projected widths and <c>spacing</c> no longer applies; negative overlaps them.
+        /// </summary>
+        [UIAttr, Preserve]
+        public float Gap
+        {
+            set
+            {
+                if (float.IsNaN(value) || float.IsInfinity(value))
+                {
+                    UILog.Warn(this, "<Carousel gap>: must be a finite number; ignored.");
+                    return;
+                }
+                _view.SetGap(value);
+                EdgesChanged();
+            }
+        }
+
+        private bool _inApplyPass;
+
+        private void EdgesChanged()
+        {
+            if (!_inApplyPass) _view.Refresh();
+        }
+
+        private float[] Curve(string attr, string value, EdgeChannel channel)
+        {
+            if (!EdgeCurveSyntax.TryParse(attr, value, channel, out var values, out var error))
+                UILog.Warn(this, "<Carousel>: " + error + ".");
+            return values;
+        }
 
         // 视口左右边缘的羽化淡出宽度(softness.x,设计单位)：卡片靠近屏幕边缘的像素渐隐。
         [UIAttr, Preserve]
@@ -126,8 +209,16 @@ namespace PromptUGUI.Controls
         [UIAttr, Preserve] public float Interval { set => _view.SetInterval(value); }
         public bool Playing { get => _view.Playing; set => _view.Playing = value; }
 
+        internal override void OnBeforeApply()
+        {
+            base.OnBeforeApply();
+            _inApplyPass = true;
+            _view.ResetEdges();
+        }
+
         internal override void OnAfterApply()
         {
+            _inApplyPass = false;
             base.OnAfterApply();
             _view.SetStaticCards(Children);
             _view.ConfigureDots(
@@ -143,7 +234,16 @@ namespace PromptUGUI.Controls
             _view.RelayoutNow();
         }
 
+        // A ReSolve re-applies the cards after this carousel placed them (Control.OnScreenReSolved): place them again.
+        internal override void OnScreenReSolved() => _view.RelayoutNow();
+
         public int Count => _view.CardCount;
+
+        /// <summary>
+        /// The card at <paramref name="index"/> in card order — the order the cards were declared or bound, which
+        /// overlapping cards' paint order does not change; null when out of range.
+        /// </summary>
+        public IControl CardAt(int index) => _view.CardAt(index);
 
         [UIAttr, Preserve]
         public int Current
