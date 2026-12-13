@@ -165,6 +165,32 @@ namespace PromptUGUI.Controls
                             else onFire();
                         });
                     }
+                case TriggerKind.Holding:
+                case TriggerKind.HoldIdle:
+                    {
+                        // A <Btn hold>'s round (spec 2026-12-13-btn-hold §9): persistent like ready / cooling. Idle as the
+                        // Screen opens is established, never fired — no "idle" sound each time it opens.
+                        var want = spec.Kind == TriggerKind.Holding;
+                        var btn = Internal.TriggerSourceResolver.FindHoldSource(this, spec.SourceId);
+                        if (btn.IsHolding == want) onEstablish?.Invoke();
+                        return btn.OnHoldingChanged.Subscribe(holding =>
+                        {
+                            if (holding == want) onFire();
+                        });
+                    }
+                case TriggerKind.HoldDone:
+                case TriggerKind.HoldCancel:
+                case TriggerKind.HoldShort:
+                    {
+                        var btn = Internal.TriggerSourceResolver.FindHoldSource(this, spec.SourceId);
+                        var stream = spec.Kind switch
+                        {
+                            TriggerKind.HoldDone => btn.OnHoldDone,
+                            TriggerKind.HoldCancel => btn.OnHoldCancel,
+                            _ => btn.OnHoldShort,
+                        };
+                        return stream.Subscribe(_ => onFire());
+                    }
                 case TriggerKind.Open:
                 case TriggerKind.Loop:
                     onFire();

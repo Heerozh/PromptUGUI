@@ -298,6 +298,31 @@ namespace PromptUGUI.Controls.Internal
         }
 
         /// <summary>
+        /// Finds the <see cref="Btn"/> a <c>holding</c> / <c>hold-idle</c> / <c>hold-done</c> / <c>hold-cancel</c> /
+        /// <c>hold-short</c> trigger listens to (spec 2026-12-13-btn-hold §9). Resolves <b>upward</b> along the control tree, like
+        /// <see cref="FindToggleSource"/>: the natural place for one is inside the button being held. Any <c>&lt;Btn&gt;</c> is a
+        /// source, with or without a hold — code may turn one on later.
+        /// </summary>
+        public static Btn FindHoldSource(Trigger trigger, string sourceId)
+        {
+            if (string.IsNullOrEmpty(sourceId))
+            {
+                for (var scope = trigger.Parent; scope != null; scope = scope.Parent)
+                    if (scope is Btn btn) return btn;
+
+                throw new InvalidOperationException(
+                    $"<{trigger.GetType().Name} on=\"holding\"/\"hold-…\"> in '{trigger.Id ?? trigger.GameObject.name}': " +
+                    "no <Btn> ancestor found. holding / hold-idle / hold-done / hold-cancel / hold-short follow the button " +
+                    "being held — place it inside that <Btn>, or use holding@<id> (and so on).");
+            }
+
+            var ctrl = ResolveId(trigger, sourceId, "holding/hold-…");
+            return ctrl as Btn ?? throw new InvalidOperationException(
+                $"<{trigger.GetType().Name} on=\"…@{sourceId}\">: id '{sourceId}' is a {ctrl.GetType().Name}, not a " +
+                "<Btn>. holding / hold-idle / hold-done / hold-cancel / hold-short follow a <Btn>.");
+        }
+
+        /// <summary>
         /// Finds the <see cref="IExpandable"/> an <c>expand</c> / <c>collapse</c> trigger listens to
         /// — a <see cref="TabMenu"/>'s popup or a <see cref="Collapsible"/>'s fold. Resolves
         /// <b>upward</b>, like <see cref="FindStateSource"/> and for the same reason: the natural
