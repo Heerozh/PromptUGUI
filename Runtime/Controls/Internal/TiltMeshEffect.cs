@@ -51,7 +51,7 @@ namespace PromptUGUI.Controls.Internal
             if (!_built || !state.Same(_builtState)) return true;
             // An identity mesh is the graphic's own: where it sits in the card does not matter.
             if (state.IsIdentity) return false;
-            return !TryToCard(out var m) || !SameMatrix(m, _builtMatrix);
+            return !TiltSpace.TryToCard(transform, _card, out var m) || !TiltSpace.Same(m, _builtMatrix);
         }
 
         protected override void OnEnable()
@@ -64,7 +64,7 @@ namespace PromptUGUI.Controls.Internal
         {
             if (!IsActive()) return;
             var state = _state;
-            var inCard = TryToCard(out var toCard);
+            var inCard = TiltSpace.TryToCard(transform, _card, out var toCard);
             _builtState = state;
             _builtMatrix = toCard;
             _built = true;
@@ -75,7 +75,7 @@ namespace PromptUGUI.Controls.Internal
                 DimInPlace(vh, state.Dim);
                 return;
             }
-            if (!TryInvert(toCard, out var toLocal)) return;
+            if (!TiltSpace.TryInvert(toCard, out var toLocal)) return;
 
             var rect = _card.rect;
             var rad = state.Angle * Mathf.Deg2Rad;
@@ -123,11 +123,10 @@ namespace PromptUGUI.Controls.Internal
 
             public readonly void Apply(ref UIVertex v)
             {
-                var c = Transform2D(ToCard, v.position);
-                var q = CarouselTiltMath.Project(c - Centre, Sin, Cos, Distance) + Centre;
-                var local = Transform2D(ToLocal, q);
+                var q = TiltSpace.Project(TiltSpace.Apply(ToCard, v.position), Centre, Sin, Cos, Distance);
+                var local = TiltSpace.Apply(ToLocal, q);
                 v.position = new Vector3(local.x, local.y, v.position.z);
-                if (Dim < 0.9999f) v.color = DimColor(v.color, Dim);
+                if (Dim < 0.9999f) v.color = TiltSpace.Dim(v.color, Dim);
             }
         }
 
@@ -170,8 +169,8 @@ namespace PromptUGUI.Controls.Internal
                 var tl = s_quads[q + 1];
                 var tr = s_quads[q + 2];
                 var br = s_quads[q + 3];
-                var cbl = Transform2D(m, bl.position);
-                var ctr = Transform2D(m, tr.position);
+                var cbl = TiltSpace.Apply(m, bl.position);
+                var ctr = TiltSpace.Apply(m, tr.position);
                 Splits(cbl.x, ctr.x, rect.xMin, stepX, cutX, s_us);
                 Splits(cbl.y, ctr.y, rect.yMin, stepY, cutY, s_vs);
                 var first = vh.currentVertCount;
@@ -265,56 +264,9 @@ namespace PromptUGUI.Controls.Internal
             for (var i = 0; i < vh.currentVertCount; i++)
             {
                 vh.PopulateUIVertex(ref v, i);
-                v.color = DimColor(v.color, dim);
+                v.color = TiltSpace.Dim(v.color, dim);
                 vh.SetUIVertex(v, i);
             }
-        }
-
-        internal static Color32 DimColor(Color32 c, float k)
-            => new Color32((byte)(c.r * k + 0.5f), (byte)(c.g * k + 0.5f), (byte)(c.b * k + 0.5f), c.a);
-
-        // Graphic space → card space, as the product of the local transforms between them. The card's own transform
-        // (the carousel moves and scales it every frame) is not part of it, so the matrix only changes when the
-        // graphic moves inside the card.
-        private bool TryToCard(out Matrix4x4 m)
-        {
-            m = Matrix4x4.identity;
-            if (_card == null) return false;
-            for (var t = transform; t != _card; t = t.parent)
-            {
-                if (t == null) return false;
-                m = Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale) * m;
-            }
-            return true;
-        }
-
-        private static Vector2 Transform2D(in Matrix4x4 m, Vector3 p)
-            => new Vector2(m.m00 * p.x + m.m01 * p.y + m.m03, m.m10 * p.x + m.m11 * p.y + m.m13);
-
-        private static Vector2 Transform2D(in Matrix4x4 m, Vector2 p)
-            => new Vector2(m.m00 * p.x + m.m01 * p.y + m.m03, m.m10 * p.x + m.m11 * p.y + m.m13);
-
-        // The inverse of the xy part (uGUI meshes are flat): a node scaled to 0 on one axis has no inverse, and
-        // nothing of it is visible anyway.
-        private static bool TryInvert(in Matrix4x4 m, out Matrix4x4 inv)
-        {
-            inv = Matrix4x4.identity;
-            var det = m.m00 * m.m11 - m.m01 * m.m10;
-            if (Mathf.Abs(det) < 1e-10f) return false;
-            inv.m00 = m.m11 / det;
-            inv.m01 = -m.m01 / det;
-            inv.m10 = -m.m10 / det;
-            inv.m11 = m.m00 / det;
-            inv.m03 = -(inv.m00 * m.m03 + inv.m01 * m.m13);
-            inv.m13 = -(inv.m10 * m.m03 + inv.m11 * m.m13);
-            return true;
-        }
-
-        private static bool SameMatrix(in Matrix4x4 a, in Matrix4x4 b)
-        {
-            for (var i = 0; i < 16; i++)
-                if (Mathf.Abs(a[i] - b[i]) > 1e-5f) return false;
-            return true;
         }
     }
 }
