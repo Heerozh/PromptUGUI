@@ -210,5 +210,24 @@ namespace PromptUGUI.Tests.EditMode.Controls
             _kit.Advance(1f);
             Assert.AreEqual(0, clicks, "the press went away with the button");
         }
+
+        [Test]
+        public void A_click_handler_that_ends_holds_elsewhere_holds_back_no_other_hold_that_frame()
+        {
+            var s = OpenScreen("<Btn id='a' hold='0.2'>A</Btn><Btn id='c' hold='1'>C</Btn><Frame id='elsewhere' size='10x10'/>");
+            var a = s.Get<Btn>("a");
+            var c = s.Get<Btn>("c");
+            var elsewhere = s.Get<Frame>("elsewhere").RectTransform;
+            // What a list push or a dialog does from inside a click: end the holds under some node, mid-walk.
+            a.OnClick.Subscribe(_ => HoldRegistry.CancelUnder(elsewhere));
+            var ea = Down(a, -1);
+            var ec = Down(c, 2);
+
+            _kit.Advance(0.2f);
+            Assert.AreEqual(0.2f, c.HoldProgress, 1e-3f, "c advanced in the very frame a completed");
+            Assert.AreEqual(0, Cancels);
+            Release(a, ea);
+            Release(c, ec);
+        }
     }
 }

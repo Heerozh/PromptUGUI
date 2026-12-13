@@ -88,10 +88,17 @@ namespace PromptUGUI.Controls.Internal
             if (surface != null)
             {
                 SetMasked(false);
+                // Rare (an apply pass, the start of a round): a shape is a material key, so it is only written there.
                 _panel.SetRadius(surface.Radius);
+                _shapedLikeSurface = true;
                 return;
             }
-            _panel.SetRadius(RadiusSpec.Zero);
+            // Called on every state change of a sprite button: write only what changed, so a hover dirties nothing.
+            if (_shapedLikeSurface)
+            {
+                _panel.SetRadius(RadiusSpec.Zero);
+                _shapedLikeSurface = false;
+            }
             var sprite = bg != null && bg.enabled ? bg.overrideSprite : null;
             if (sprite == null)
             {
@@ -99,12 +106,16 @@ namespace PromptUGUI.Controls.Internal
                 return;
             }
             if (_maskImage.sprite != sprite) _maskImage.sprite = sprite;
-            _maskImage.type = bg.type;
-            _maskImage.pixelsPerUnitMultiplier = bg.pixelsPerUnitMultiplier;
+            _maskImage.type = bg.type;   // the Image setters below only dirty on a change…
             _maskImage.fillCenter = bg.fillCenter;
             _maskImage.preserveAspect = bg.preserveAspect;
+            // …this one always does.
+            if (!Mathf.Approximately(_maskImage.pixelsPerUnitMultiplier, bg.pixelsPerUnitMultiplier))
+                _maskImage.pixelsPerUnitMultiplier = bg.pixelsPerUnitMultiplier;
             SetMasked(true);
         }
+
+        private bool _shapedLikeSurface;
 
         /// <summary>Right above the procedural surface when there is one, else first: under all the content.</summary>
         internal void Place()

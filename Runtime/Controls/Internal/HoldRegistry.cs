@@ -17,8 +17,25 @@ namespace PromptUGUI.Controls.Internal
     internal static class HoldRegistry
     {
         private static readonly List<BtnHold> s_active = new();
-        // Ticking walks a copy: a click handler may start, end or destroy holds.
+        // Walks go over a snapshot: a click handler may start, end or destroy holds — or open a dialog / push a list, which
+        // ends holds from inside the walk. The outermost walk reuses this list; a nested one takes its own.
         private static readonly List<BtnHold> s_scratch = new();
+        private static int s_walkDepth;
+
+        private static List<BtnHold> BeginWalk()
+        {
+            var walk = s_walkDepth == 0 ? s_scratch : new List<BtnHold>(s_active.Count);
+            s_walkDepth++;
+            walk.Clear();
+            walk.AddRange(s_active);
+            return walk;
+        }
+
+        private static void EndWalk(List<BtnHold> walk)
+        {
+            walk.Clear();
+            s_walkDepth--;
+        }
 
         /// <summary>The clock holds are timed on: unaffected by <c>Time.timeScale</c>.</summary>
         internal static float Now => CooldownClock.Now(scaled: false);
@@ -72,11 +89,16 @@ namespace PromptUGUI.Controls.Internal
 
         private static void ForEach(System.Func<BtnHold, bool> match, bool pointerGone)
         {
-            s_scratch.Clear();
-            s_scratch.AddRange(s_active);
-            for (var i = 0; i < s_scratch.Count; i++)
-                if (match(s_scratch[i])) s_scratch[i].Void(pointerGone);
-            s_scratch.Clear();
+            var walk = BeginWalk();
+            try
+            {
+                for (var i = 0; i < walk.Count; i++)
+                    if (match(walk[i])) walk[i].Void(pointerGone);
+            }
+            finally
+            {
+                EndWalk(walk);
+            }
         }
 
         private static bool s_focusHooked;
@@ -101,10 +123,15 @@ namespace PromptUGUI.Controls.Internal
         {
             if (s_active.Count == 0) return;
             var now = Now;
-            s_scratch.Clear();
-            s_scratch.AddRange(s_active);
-            for (var i = 0; i < s_scratch.Count; i++) s_scratch[i].Tick(now);
-            s_scratch.Clear();
+            var walk = BeginWalk();
+            try
+            {
+                for (var i = 0; i < walk.Count; i++) walk[i].Tick(now);
+            }
+            finally
+            {
+                EndWalk(walk);
+            }
         }
 
         /// <summary>One frame's worth of advancing, on demand — EditMode has no frames.</summary>
@@ -175,11 +202,11 @@ namespace PromptUGUI.Controls.Internal
         /// </summary>
         internal static void ResetForTests()
         {
-            s_scratch.Clear();
-            s_scratch.AddRange(s_active);
-            for (var i = 0; i < s_scratch.Count; i++) s_scratch[i].ClearSilently();
-            s_scratch.Clear();
+            var walk = BeginWalk();
+            for (var i = 0; i < walk.Count; i++) walk[i].ClearSilently();
+            EndWalk(walk);
             s_active.Clear();
+            s_walkDepth = 0;
             s_warnedSubmit = false;
         }
 
@@ -188,6 +215,7 @@ namespace PromptUGUI.Controls.Internal
         {
             s_active.Clear();
             s_scratch.Clear();
+            s_walkDepth = 0;
             s_warnedSubmit = false;
             // With domain reload off the static event keeps last session's handler.
             if (s_focusHooked) UnityEngine.Application.focusChanged -= OnFocusChanged;
