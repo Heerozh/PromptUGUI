@@ -345,6 +345,104 @@ namespace PromptUGUI.Controls
 
         public Observable<Unit> OnClick => _click;
 
+        // ───── hold to confirm (spec 2026-12-13-btn-hold) ─────
+
+        private const float BuiltInDefaultHold = 0.6f;
+        private const float MinDefaultHold = 0.05f;
+
+        private BtnHold _hold;
+        private float _holdSeconds;
+
+        private BtnHold EnsureHold()
+        {
+            if (_hold != null) return _hold;
+            _hold = new BtnHold(this, _btn) { Hold = _holdSeconds };
+            _btn.HoldSink = _hold;
+            return _hold;
+        }
+
+        /// <summary>
+        /// <c>hold</c>: <c>true</c> (the settings' default), a duration (<c>0.6</c> / <c>0.6s</c> / <c>600ms</c>), or
+        /// <c>false</c> / <c>none</c> / <c>0</c> for a plain button (HOLD-D1). Runtime-owned: once code writes <see cref="Hold"/>,
+        /// a ReSolve no longer replays it (HOLD-D2).
+        /// </summary>
+        [UIAttr("hold"), Preserve]
+        public string HoldAttr
+        {
+            set
+            {
+                if (!PromptUGUI.Lint.HoldSyntax.TryParse(value, out var kind, out var seconds))
+                {
+                    UILog.Warn(this,
+                        $"[{PromptUGUI.Lint.HoldSyntax.ValueCode}] hold='{value}' is not true / false / none / a duration " +
+                        "(0.6 / 0.6s / 600ms); keeping the previous value.");
+                    return;
+                }
+                Hold = kind == PromptUGUI.Lint.HoldValueKind.Default ? DefaultHold : seconds;
+            }
+        }
+
+        /// <summary>
+        /// Seconds the button must be held before it clicks; 0 = a plain button. Negative and NaN count as 0. A write affects the
+        /// next press — one made while a hold is charging ends that hold — and, like <see cref="Control.Interactable"/>, is
+        /// kept through a ReSolve.
+        /// </summary>
+        public float Hold
+        {
+            get => _holdSeconds;
+            set
+            {
+                var v = float.IsNaN(value) || value < 0f ? 0f : value;
+                _holdSeconds = v;
+                if (v > 0f) EnsureHold().Hold = v;
+                else if (_hold != null) _hold.Hold = 0f;
+            }
+        }
+
+        /// <summary><c>hold="true"</c>'s duration: <c>PromptUGUISettings.holdDuration</c> (at least 0.05 s), 0.6 s without a settings asset.</summary>
+        public static float DefaultHold
+        {
+            get
+            {
+                var settings = PromptUGUISettings.Instance;
+                var v = settings != null ? settings.holdDuration : BuiltInDefaultHold;
+                return float.IsNaN(v) || v < MinDefaultHold ? MinDefaultHold : v;
+            }
+        }
+
+        /// <summary>
+        /// The hold's progress, 0..1: replays the current value, then every change — each frame while charging, 1 when full (held
+        /// until the release), 0 on a release or a cancel (HOLD-D15).
+        /// </summary>
+        public Observable<float> OnHold => EnsureHold().OnProgress;
+
+        /// <summary>The hold's progress now, 0..1.</summary>
+        public float HoldProgress => _hold?.Progress ?? 0f;
+
+        /// <summary>The <c>holding</c> state (a round is charging) — the XML triggers' source.</summary>
+        internal bool IsHolding => _hold != null && _hold.IsHolding;
+
+        internal Observable<bool> OnHoldingChanged => EnsureHold().OnHoldingChanged;
+
+        internal Observable<Unit> OnHoldDone => EnsureHold().OnDone;
+
+        internal Observable<Unit> OnHoldCancel => EnsureHold().OnCancel;
+
+        internal Observable<Unit> OnHoldShort => EnsureHold().OnShort;
+
+        internal BtnHold HoldDriver => _hold;
+
+        internal override string PeekRuntimeState() =>
+            _holdSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>A full hold is the user's click: <c>OnClick</c>, the click triggers and a click popover see a real activation.</summary>
+        internal void ClickAsUser()
+        {
+            InSfxActivation = true;
+            try { _btn.onClick.Invoke(); }
+            finally { InSfxActivation = false; }
+        }
+
         // A user activation always does what it says: it clicks, or it is refused (spec 2026-11-23-ui-sfx-cues §7.2).
         // Raised before base handles it, so the cue comes before onClick → OnClick.
         void ISfxActivationSink.BeginSfxActivation(bool interactable)
@@ -367,6 +465,7 @@ namespace PromptUGUI.Controls
         {
             PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             _stateSpriteSub?.Dispose();
+            _hold?.TearDown();
             _click.Dispose();
             base.Dispose();
         }

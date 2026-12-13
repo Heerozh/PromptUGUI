@@ -1382,6 +1382,8 @@ namespace PromptUGUI.Application
             Navigation.ResetForTestsInternal();
             // Before any Screen is torn down: a live drag puts its source back first.
             Controls.Internal.DragSession.ResetForTests();
+            // Likewise silent: a hold in progress must not report its end from the teardown below.
+            Controls.Internal.HoldRegistry.ResetForTests();
             Controls.Internal.PopupChain.ResetForTests();
             Controls.Internal.PopupCore.ResetDepthWarningForTests();
             Controls.Internal.OutsidePressProbe.ResetForTests();

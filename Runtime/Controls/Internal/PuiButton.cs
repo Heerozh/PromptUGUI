@@ -30,11 +30,44 @@ namespace PromptUGUI.Controls.Internal
 
         protected override void DoStateTransition(SelectionState state, bool instant)
         {
+            // A Submit hold keeps the button pressed for as long as the key is down (spec 2026-12-13-btn-hold §7); uGUI
+            // alone would show Pressed for one fade and fall back to Selected. Disabled still wins.
+            if (state != SelectionState.Disabled && HoldSink != null && HoldSink.HoldsPressed)
+                state = SelectionState.Pressed;
             // A state change in the born frame (e.g. a modal Configure hook flipping interactable
             // right after Open) must be instant, not faded in from the freshly-painted enabled look.
             instant |= BornFrame.IsCurrent(_bornFrame);
             base.DoStateTransition(state, instant);
             _broadcaster.SetTransient(StateBroadcaster.MapTransient((int)state));
+        }
+
+        /// <summary>Repaints the state uGUI would show now — after a Submit hold starts or ends.</summary>
+        internal void RepaintState() => DoStateTransition(currentSelectionState, false);
+
+        /// <summary>
+        /// The hold driver of the owning <c>&lt;Btn&gt;</c>, once it has one (spec 2026-12-13-btn-hold). Null on a plain button,
+        /// which then takes exactly the uGUI path below.
+        /// </summary>
+        internal IHoldSink HoldSink { get; set; }
+
+        public override void OnPointerDown(PointerEventData eventData)
+        {
+            base.OnPointerDown(eventData);
+            if (HoldSink != null && eventData.button == PointerEventData.InputButton.Left)
+                HoldSink.OnHoldPointerDown(eventData, IsInteractable(), IsActive());
+        }
+
+        public override void OnPointerUp(PointerEventData eventData)
+        {
+            base.OnPointerUp(eventData);
+            if (HoldSink != null && eventData.button == PointerEventData.InputButton.Left)
+                HoldSink.OnHoldPointerUp(eventData);
+        }
+
+        public override void OnDeselect(BaseEventData eventData)
+        {
+            base.OnDeselect(eventData);
+            HoldSink?.OnHoldDeselect();
         }
 
 
@@ -54,6 +87,7 @@ namespace PromptUGUI.Controls.Internal
         {
             _broadcaster.SetPointerInside(false);
             base.OnPointerExit(eventData);
+            HoldSink?.OnHoldPointerExit(eventData);
         }
 
         /// <summary>uGUI wipes isPointerInside here (disable / interactable flip) without routing
@@ -77,6 +111,10 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>A left click on an active button is a user activation — refused, too, when it is not interactable.</summary>
         public override void OnPointerClick(PointerEventData eventData)
         {
+            // A hold button never clicks on release: the hold clicked when it was full (spec 2026-12-13-btn-hold HOLD-D14).
+            if (HoldSink != null && eventData.button == PointerEventData.InputButton.Left
+                && HoldSink.TryHoldClick(eventData, IsInteractable()))
+                return;
             var sink = eventData.button == PointerEventData.InputButton.Left && IsActive() ? SfxSink : null;
             sink?.BeginSfxActivation(IsInteractable());
             try { base.OnPointerClick(eventData); }
@@ -90,6 +128,8 @@ namespace PromptUGUI.Controls.Internal
         public override void OnSubmit(BaseEventData eventData)
         {
             if (UI.Navigation.TryWakeOnSubmit()) return;
+            // A hold button charges while the key is down instead of clicking now (spec 2026-12-13-btn-hold §7).
+            if (HoldSink != null && HoldSink.TryHoldSubmit(IsInteractable(), IsActive())) return;
             var sink = IsActive() ? SfxSink : null;
             sink?.BeginSfxActivation(IsInteractable());
             try { base.OnSubmit(eventData); }
@@ -103,6 +143,7 @@ namespace PromptUGUI.Controls.Internal
 
         protected override void OnDestroy()
         {
+            HoldSink?.OnHoldDestroyed();
             _broadcaster.Dispose();
             base.OnDestroy();
         }

@@ -92,6 +92,14 @@ namespace PromptUGUI.Application
             /// <summary>自定义全局光标 src 键（null = 内置）。非 null 时由调用方 SourceResolver 懒加载（v1 占位）。</summary>
             public static string DefaultCursorSrc { get; set; }
 
+            /// <summary>
+            /// Whether the Submit key is down right now — for a custom input module. A <c>&lt;Btn hold&gt;</c> started by Submit
+            /// has to see the key's release, and uGUI only reports the press; the library reads the Input System UI module's
+            /// <c>submit</c> action or the legacy module's submit button by itself. With any other module, set this, or a Submit
+            /// on a hold button is ignored (spec 2026-12-13-btn-hold §7). Cleared on entering Play mode.
+            /// </summary>
+            public static System.Func<bool> SubmitHeldProbe { get; set; }
+
             /// <summary>全局默认光标节点：懒加载内置 FocusCursor.ui.xml，缓存后返回。</summary>
             internal static IR.ElementNode DefaultCursorNode
             {
@@ -186,6 +194,8 @@ namespace PromptUGUI.Application
                 IsEnabled = false;
                 ContainmentRoot = null;
                 _lastFocused = null;
+                // May point at the previous Play's input objects.
+                SubmitHeldProbe = null;
             }
 
             internal static void ResetForTestsInternal()
@@ -199,6 +209,7 @@ namespace PromptUGUI.Application
                 _defaultCursorNode = null;
                 _defaultCursorLoaded = false;
                 DefaultCursorSrc = null;
+                SubmitHeldProbe = null;
 #if !ENABLE_INPUT_SYSTEM
                 _warnedNoInputSystem = false;
 #endif

@@ -1,0 +1,148 @@
+using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
+using UnityEngine;
+
+namespace PromptUGUI.Controls.Internal
+{
+    /// <summary>
+    /// The holds in progress — charging, or done / spent and waiting for the release (spec 2026-12-13-btn-hold §5.4, §6) — and
+    /// the one per-frame driver that advances them. A button without a hold in progress is not here and costs nothing per
+    /// frame; nothing is added to every <see cref="PuiButton"/>.
+    ///
+    /// <para>Ticked from a hidden runner's <c>Update</c> in Play mode, so a full hold clicks at the same point of the frame a
+    /// plain click does (the input module also runs in <c>Update</c>). EditMode has no frames: tests call
+    /// <see cref="TickForTests"/>. Time is the UI's unscaled clock (<see cref="CooldownClock.Now"/>, with its test seam).</para>
+    /// </summary>
+    [NoAutoStaticsCleanup]
+    internal static class HoldRegistry
+    {
+        private static readonly List<BtnHold> s_active = new();
+        // Ticking walks a copy: a click handler may start, end or destroy holds.
+        private static readonly List<BtnHold> s_scratch = new();
+
+        /// <summary>The clock holds are timed on: unaffected by <c>Time.timeScale</c>.</summary>
+        internal static float Now => CooldownClock.Now(scaled: false);
+
+        /// <summary>Number of holds in progress. Test observability.</summary>
+        internal static int ActiveCount => s_active.Count;
+
+        internal static void Add(BtnHold hold)
+        {
+            if (!s_active.Contains(hold)) s_active.Add(hold);
+            Runner.Ensure();
+        }
+
+        internal static void Remove(BtnHold hold) => s_active.Remove(hold);
+
+        private static void Tick()
+        {
+            if (s_active.Count == 0) return;
+            var now = Now;
+            s_scratch.Clear();
+            s_scratch.AddRange(s_active);
+            for (var i = 0; i < s_scratch.Count; i++) s_scratch[i].Tick(now);
+            s_scratch.Clear();
+        }
+
+        /// <summary>One frame's worth of advancing, on demand — EditMode has no frames.</summary>
+        internal static void TickForTests() => Tick();
+
+        // ───── the Submit key (spec §7, HOLD-D21) ─────
+
+        private static bool s_warnedSubmit;
+
+        /// <summary>
+        /// Whether the Submit key is down, for a hold started by Submit: uGUI only reports the press, never the release. The
+        /// host's <c>UI.Navigation.SubmitHeldProbe</c> first, then the current input module — the Input System module's
+        /// <c>submit</c> action (the host's bindings included), or the legacy module's submit button. False when none can
+        /// tell.
+        /// </summary>
+        internal static bool TryReadSubmit(out bool held)
+        {
+            var probe = PromptUGUI.Application.UI.Navigation.SubmitHeldProbe;
+            if (probe != null)
+            {
+                held = probe();
+                return true;
+            }
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            var module = es != null ? es.currentInputModule : null;
+#if ENABLE_INPUT_SYSTEM
+            if (module is UnityEngine.InputSystem.UI.InputSystemUIInputModule inputSystem)
+            {
+                var action = inputSystem.submit != null ? inputSystem.submit.action : null;
+                if (action != null)
+                {
+                    held = action.IsPressed();
+                    return true;
+                }
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (module is UnityEngine.EventSystems.StandaloneInputModule standalone)
+            {
+                try
+                {
+                    held = Input.GetButton(standalone.submitButton);
+                    return true;
+                }
+                catch (System.ArgumentException)
+                {
+                    // The submit button is not set up in the Input Manager: nothing to read.
+                }
+            }
+#endif
+            held = false;
+            return false;
+        }
+
+        /// <summary>Once per session: a Submit on a hold button that cannot see the key's release is ignored.</summary>
+        internal static void WarnUnreadableSubmit(Control control)
+        {
+            if (s_warnedSubmit) return;
+            s_warnedSubmit = true;
+            PromptUGUI.Application.UILog.Warn(control,
+                "A Submit on a hold button was ignored: the current input module's Submit key cannot be read, so the hold " +
+                "could not tell when it is released. Set UI.Navigation.SubmitHeldProbe for a custom input module.");
+        }
+
+        /// <summary>
+        /// Drops every hold without a word — no cue, no event (test isolation). <c>UI.ResetForTests</c> calls it before it tears
+        /// the Screens down, so their buttons find nothing to report.
+        /// </summary>
+        internal static void ResetForTests()
+        {
+            s_scratch.Clear();
+            s_scratch.AddRange(s_active);
+            for (var i = 0; i < s_scratch.Count; i++) s_scratch[i].ClearSilently();
+            s_scratch.Clear();
+            s_active.Clear();
+            s_warnedSubmit = false;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            s_active.Clear();
+            s_scratch.Clear();
+            s_warnedSubmit = false;
+        }
+
+        /// <summary>The hidden per-frame driver; Play mode only.</summary>
+        [NoAutoStaticsCleanup]
+        private sealed class Runner : MonoBehaviour
+        {
+            private static Runner s_instance;
+
+            internal static void Ensure()
+            {
+                if (!UnityEngine.Application.isPlaying || s_instance != null) return;
+                var go = new GameObject("[PromptUGUI] Hold") { hideFlags = HideFlags.HideAndDontSave };
+                DontDestroyOnLoad(go);
+                s_instance = go.AddComponent<Runner>();
+            }
+
+            private void Update() => Tick();
+        }
+    }
+}

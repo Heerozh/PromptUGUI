@@ -26,7 +26,8 @@ namespace PromptUGUI.Application
         public string Kind { get; }
 
         /// <summary><c>click</c>, <c>checked</c>, <c>unchecked</c>, <c>select</c>, <c>deselect</c>, <c>expand</c>, <c>collapse</c>,
-        /// <c>flip</c>, <c>open</c>, <c>close</c>, <c>lift</c>, <c>land</c>, <c>return</c>, <c>deny</c> — or a custom one.</summary>
+        /// <c>flip</c>, <c>open</c>, <c>close</c>, <c>lift</c>, <c>land</c>, <c>return</c>, <c>hold</c>, <c>hold-done</c>,
+        /// <c>hold-cancel</c>, <c>deny</c> — or a custom one.</summary>
         public string Action { get; }
 
         /// <summary>The key to play: the one <c>sfx=</c> decided, else <see cref="DefaultKey"/>. Never <c>none</c> — a muted

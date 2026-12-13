@@ -20,7 +20,7 @@ namespace PromptUGUI.Application
             reg.Register<VStack>("VStack", null);
             reg.Register<HStack>("HStack", null);
             reg.Register<Grid>("Grid", null);
-            reg.Register<Btn>("Btn", null, defaultTextAttr: "text");
+            reg.Register<Btn>("Btn", null, defaultTextAttr: "text", runtimeStateAttr: "hold");
             reg.Register<Toggle>("Toggle", null, defaultTextAttr: "text", runtimeStateAttr: "isOn");
             reg.Register<Tab>("Tab", null, defaultTextAttr: "text", runtimeStateAttr: "isOn");
             reg.Register<TabBar>("TabBar", null);

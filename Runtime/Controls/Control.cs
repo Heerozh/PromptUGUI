@@ -988,6 +988,16 @@ namespace PromptUGUI.Controls
         }
 
         /// <summary>
+        /// A cue that closes a pair a user action opened — a hold's <c>hold-cancel</c> after its <c>hold</c> (spec 2026-12-13-btn-hold
+        /// HOLD-D17): raised also while the Screen closes and from teardown, so a charge sound is always told to stop.
+        /// </summary>
+        internal bool RaiseSfxEvenWhileClosing(string action)
+        {
+            var screen = PromptUGUI.Application.UI.OwnerScreenOf(this);
+            return PromptUGUI.Application.UI.Sfx.Raise(SfxKind, action, this, null, screen, Sfx, null);
+        }
+
+        /// <summary>
         /// For a custom control: raise a sound cue for a user action of its own, resolved against its <c>sfx=</c> like a
         /// built-in control's (spec §6.1). The kind is the registered tag in lower case. Call it for real user input only —
         /// never from code paths, attribute passes or initial state.
