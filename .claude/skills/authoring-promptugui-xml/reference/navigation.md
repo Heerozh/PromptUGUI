@@ -229,6 +229,17 @@ immediately. (Active only when `UI.UseGamepadNavigation()` is enabled.)
 
 ---
 
+## Hold buttons (`<Btn hold>`)
+
+Submit on a focused hold button **charges while the key is down** instead of clicking at once, and the button shows
+Pressed the whole time. Full → it clicks (once); released early → a short press (`hold-short`), nothing clicks; the
+focus moved away → voided. The wake rule above still applies: the Submit that only wakes the cursor starts nothing.
+uGUI reports only the key's press, so the library reads its release from the current input module — the Input System
+UI module's `submit` action (with the host's bindings) or the legacy module's submit button. With a custom input module,
+set `UI.Navigation.SubmitHeldProbe` (C#) — without it a Submit on a hold button is ignored, with one warning. → [`hold.md`](hold.md)
+
+---
+
 ## Modal focus trap
 
 While a modal is open (MessageBox, InputBox, MarkdownBox, CenteredSlideBox, or any custom modal), directional navigation is **confined to the modal**. Arrow keys and gamepad stick move freely among the modal's own controls but can never reach a control on the page behind the modal — even when a background control is physically closer on screen than the modal's own neighbour (uGUI's automatic navigation searches the whole scene and does not respect the modal boundary on its own).

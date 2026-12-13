@@ -38,7 +38,10 @@ Theme / locale ReSolve, the state a Screen opens with, autoplay, a list re-bind,
 
 | Element | kind | Action | When (the user's own act) | Looked up on |
 |---|---|---|---|---|
-| `<Btn>` | `btn` | `click` | left click / gamepad·keyboard Submit | the Btn |
+| `<Btn>` | `btn` | `click` | left click / gamepad·keyboard Submit — never on a hold button | the Btn |
+| | | `hold` | a `<Btn hold>` starts charging ([`hold.md`](hold.md)) | the Btn |
+| | | `hold-done` | it is full — in place of that press's `click` | the Btn |
+| | | `hold-cancel` | it ended before full, for any reason (short, released, slid off, voided, teardown) | the Btn |
 | | | `deny` | a click / Submit on a disabled Btn (itself or through a disabled ancestor) | the Btn |
 | `<Toggle>` | `toggle` | `checked` · `unchecked` | the click turned it on · off | the Toggle |
 | | | `deny` | | the Toggle |
@@ -91,6 +94,13 @@ it (the target is looked up before the source). Write `sfx="click:select"` / `sf
   `btn.click` plus `popover.expand`, a pass-through outside press closing a popover (on the press) plus the click on the
   button below (on the release). The game picks per frame (C# skill).
 - A Screen that has started closing raises no control cues (a captured reorder that finishes on the ghost included).
+- **Except `hold-cancel`, which closes a pair.** Every `hold` is followed by exactly one `hold-done` or `hold-cancel`, so a
+  host can start a charge sound on `hold` and stop it on either: `hold-cancel` is raised when code ended the hold (a
+  grey-out, a list push), while the Screen closes, and from a teardown (`UI.Close`'s destroy, `UnloadAll`, hot reload) —
+  only `ResetForTests` is silent. Muting it alone (`hold-cancel:none`) leaves a charge sound running. A bare key covers
+  all three hold actions (`sfx="charge"`, told apart by `cue.Action`); key them apart with
+  `sfx="hold:charge hold-done:confirm"`. Starting a scroll on a hold button raises `hold` then `hold-cancel` a drag
+  threshold later — delay the charge sound a few tens of milliseconds and skip it if `hold-cancel` came first.
 
 ## Pages: no cue — put the key on the button
 

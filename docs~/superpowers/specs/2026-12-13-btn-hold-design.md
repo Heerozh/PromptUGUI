@@ -459,4 +459,12 @@ PlayMode（`PromptUGUI.Tests.PlayMode`）：
 
 ## 20. 实施记录
 
-（实施时填写。）
+- **结构**：纯状态机 `HoldGesture`（`Controls/Internal`，不碰 Unity，时钟外部传入）；每颗钮一个 `BtnHold`（第一次需要时建：写了 `Hold`、读了 `OnHold`、绑了触发），实现 `IHoldSink`，由 `PuiButton.HoldSink` 转进指针 / Submit / 取消选中事件；普通钮没有 sink，走原来的 uGUI 路径。`HoldRegistry`（`[NoAutoStaticsCleanup]` 静态）记着进行中的长按，Play 时由隐藏的 Runner 的 `Update` 逐帧推进，EditMode 测试用 `TickForTests`；`UI.ResetForTests` 在拆 Screen 之前静默清空它。
+- **逐帧检查代替 `OnDisable`**：钮失活 / 隐藏 / 所在页切走在下一帧作废（`isActiveAndEnabled`），不在 uGUI 的启停回调里改状态（那里改会撞上「激活过程中 `SetActive`」）。
+- **作废信号的接入点**：`PopupChain.DismissBelow`（上方开层，按根画布 `sortingOrder`）、`PopupChain.DismissUnder`（Screen 关闭、行失去锚点；`Covered` 原因除外——对话框只是被移到更高层）、`ScrollList.LoseAnchors`（放在没有弹层时的提前返回之前）、`ScrollList.OnPush`（不带 key 的推送：`ItemBinding.Keyed`）、`Application.focusChanged`（第一次登记时挂上，`SubsystemRegistration` 摘下）。拖放与重排的让位在 `DragSource.TryPress` / `ReorderDriver.TryPress`：按下对象是开着长按的钮就不拿起。
+- **cue 的配对**：`hold-cancel` 走 `Control.RaiseSfxEvenWhileClosing`（不看 `IsClosing`）；teardown（`Btn.Dispose` / `PuiButton.OnDestroy`）对计时中的长按只报这一个 cue，不发 XML 边与 `OnHold`。
+- **Submit 探针**：`HoldRegistry.TryReadSubmit` 依次问 `UI.Navigation.SubmitHeldProbe`、`InputSystemUIInputModule.submit.action.IsPressed()`（`ENABLE_INPUT_SYSTEM`）、`StandaloneInputModule` 的 `Input.GetButton(submitButton)`（`ENABLE_LEGACY_INPUT_MANAGER`）；都答不了就不开始，并告警一次。Submit 长按期间 `PuiButton.DoStateTransition` 把非 Disabled 的状态换成 Pressed。
+- **缺省填充层**（`HoldFillLayer`）：两种钮同一个结构——`__HoldFill` 上一直挂着 `Image` + `Mask`（`showMaskGraphic = false`），子节点 `Fill` 是 `ProceduralPanel`。程序化钮关掉遮罩、面板取 surface 的 `RadiusSpec`；贴图钮开遮罩、复制背景当前显示的图（`overrideSprite`、`type`、`pixelsPerUnitMultiplier`、`fillCenter`、`preserveAspect`），面板是矩形。主题在两种钮之间切换只是开关组件。遮罩图被 `StateSubtree.CollectGraphics` / `StateTintInstaller` 排除（灰度材质换到模板图上会破坏模板写入），面板照常进 `*Modulate` 扇出与默认禁用灰。运行时才打开 `Hold` 时当场建层并重跑状态视觉的安装器。
+- **抖动**：`s(t) = N·p²·(sin 2π·23t, sin(2π·29t + 1.1))`（`HoldShakeEffect.OffsetAt`），`t` 为本轮已计时秒数。内容走 `PressOffsetController.SetExtraOffset`（holder = 按下偏移 + 抖动）；底层图形挂 `HoldShakeEffect`，挂之前给 `RotateFlipEffect` / `GradientTint` 占位。`holdShake` 在 `ScreenInstantiator` 的 holder 预建条件里；像素模式按开始时 Screen 的 `IsPixelMode` 取整。
+- **Lint**：`Core/Lint/HoldRules.cs`。`PUI-HOLD-NO-SOURCE` 是一遍独立的树遍历（同 `sort-*`），模板调用的子树留给展开遍；`@id` 只判这棵树里恰好出现一次、且不在模板实例自己作用域里的 id（其余交给运行期）；`<Add>` 子节点只判 `@id` 形式（落点静态未知）。`<Btn>` 的 XSD 属性表是手写的，补了四个属性。
+- **验证**：EditMode / EditorOnly / PlayMode 回归通过；UIXmlLint CLI 编进新规则，包内 `Runtime/Resources/` 无新增问题。

@@ -482,6 +482,37 @@ card's keep firing into a dead control until the screen closes).
 
 `screen.RectTransformDimensionsChanged` is the same as the Canvas's `screen.RootGameObject.RectTransformDimensionsChanged` — useful for re-layout reactions that span multiple controls.
 
+## Hold to confirm (`Btn.Hold` / `OnHold`)
+
+A `<Btn hold="0.6">` clicks only once it has been held that long (XML side, phases, triggers, lint:
+authoring-promptugui-xml `reference/hold.md`). From C#:
+
+```csharp
+var confirm = screen.Get<Btn>("confirm");
+confirm.OnClick.Subscribe(_ => Apply()).AddTo(screen);          // once, when the hold is full; an early release never clicks
+confirm.OnHold.Subscribe(p => meter.Value = p).AddTo(screen);   // 0..1
+confirm.Hold = needsConfirm ? Btn.DefaultHold : 0f;             // switch at run time
+```
+
+| API | |
+|---|---|
+| `float Hold { get; set; }` | Seconds the button must be held; `0` = a plain button (negative / NaN count as 0). **Runtime-owned** like `Interactable`: once written, a ReSolve no longer replays `hold=`. A write affects the next press; one made while a hold is charging ends that hold. Turning a hold on builds the default fill on the spot |
+| `static float DefaultHold` | What `hold="true"` means: `PromptUGUISettings.holdDuration` (at least 0.05 s), 0.6 s without a settings asset |
+| `Observable<float> OnHold` | The progress: replays the current value, then every change — each frame while charging, `1` when full (held until the real release), `0` on a release or a cancel. Ordered after the cue and before `OnClick` |
+| `float HoldProgress` | The progress now, 0..1 |
+| `UI.Navigation.SubmitHeldProbe` | `Func<bool>`: is the Submit key down? Only for a custom input module — the Input System UI module and the legacy module are read by the library. Without one, a Submit on a hold button is ignored (warned once). Cleared on entering Play mode |
+| `PromptUGUISettings.holdDuration` | The project default (`0.6`) |
+
+- **`OnClick` is the confirmation.** It fires exactly once per completed hold — with the same "user action" standing as a
+  click (a `<Popover on="click@…">` opens as a user open, cues report it) — and never on release. `OnState` stays the
+  uGUI state (Pressed while held); read the hold from `OnHold` / `HoldProgress`.
+- **Things that end a hold** (no click): the button greyed out (checked once per frame — a refresh that greys everything
+  and restores it in one frame does not interrupt), hidden or destroyed, `Hold` changed, the Screen closing, a dialog /
+  routed page opening above, its list row handed to another item, a `BindItems` push **without a key** to its list
+  (push with a key: a row that keeps its item keeps its hold), the app losing focus. A ReSolve does not.
+- **Greying the button in `OnClick`** (a "started" state) is fine: the hold is already done and waits for the release
+  without a deny.
+
 ## UI sound cues (`UI.Sfx.OnCue`)
 
 The library plays nothing. When the user really acts — a click, a flip, a pick, an expand, a drag landing, a click on a
@@ -504,7 +535,7 @@ void Play(SfxCue c)
 | `SfxCue` | |
 |---|---|
 | `Kind` | `btn` `toggle` `tab` `tabmenu` `dropdown` `popover` `collapsible` `carousel` `screen` `modal` `drag` `reorder` — or a custom control's tag in lower case |
-| `Action` | `click` `checked` `unchecked` `select` `deselect` `expand` `collapse` `flip` `open` `close` `lift` `land` `return` `deny` |
+| `Action` | `click` `checked` `unchecked` `select` `deselect` `expand` `collapse` `flip` `open` `close` `lift` `land` `return` `hold` `hold-done` `hold-cancel` `deny` |
 | `Key` | what to play: the key `sfx=` decided, else `DefaultKey`. Never `none` — a muted action raises no cue |
 | `DefaultKey` | `Kind + "." + Action` (`btn.click`) |
 | `Source` | the control acted on (the Btn, the Tab picked, the dragged control, the list row); null for `screen` / `modal` |
@@ -539,6 +570,19 @@ Contract:
   a next dialog opened straight after `await MessageBox.Open(…)` can raise its `modal.open` **before** this one's
   `modal.close`. Do not assume "close before open" within a frame.
 - At most one cue per control per activation: a handler that flips a Toggle back inside the same click raises nothing more.
+- **Hold buttons pair their cues**: `btn.hold` when charging starts, then exactly one of `btn.hold-done` (full — instead of
+  `btn.click`) or `btn.hold-cancel`. `hold-cancel` is raised even when code ended the hold, while the Screen closes and
+  from a teardown, so a looping charge sound can be stopped on it:
+
+  ```csharp
+  void Play(SfxCue c)
+  {
+      if (c.Kind == "btn" && c.Action == "hold") { StartCharge(c.Source); return; }
+      if (c.Kind == "btn" && (c.Action == "hold-cancel" || c.Action == "hold-done")) StopCharge(c.Source);
+      if (c.Action == "hold-cancel") return;   // a stop signal, nothing to play
+      …
+  }
+  ```
 - A broken handler is logged (`Debug.LogException`) and never stops the click.
 - With Domain Reload off the stream is rebuilt at every Play (`SubsystemRegistration`), so a startup subscription does not
   play twice next session — do not subscribe in that phase yourself.
@@ -1321,6 +1365,7 @@ status.Color = "danger";           // stays — and as a token it is still resol
 - **What counts as a write**: anything that changes the live value — `Hidden` / `Interactable` /
   `Name` / `Sprite` / `Color` setters, a `BindItems` callback, `Tab.bind`, `<Pages>`. The lock is a
   comparison of the live value against what the last replay wrote, not a flag on the setter.
+- **`Btn.Hold`** (`hold=`) is runtime-owned the same way: write it from code and a ReSolve leaves it alone.
 - **An untouched node still follows** `hidden.<variant>=` / `interactable.<variant>=` /
   `name.<locale>=` / `sprite.<variant>=` / `color.<variant>=` and a theme `<Style hidden=… sprite=… color=…>`
   (the sample's skin layers). A touched node stops following the theme until its Screen is reopened —
@@ -1644,6 +1689,11 @@ INSTANTIATE    var root = screen.Instantiate("Tpl", parent)   parent: IControl (
                root.Get<Text>("id")                           ids scoped to the instance, never in screen.Get
                root.Hidden = true                             survives ReSolve → pool primitive
                root.Dispose()                                 the way to destroy it (releases .AddTo(root) subs)
+
+HOLD           btn.Hold = 0.6f / Btn.DefaultHold / 0f            <Btn hold>: clicks once when held full; runtime-owned
+               btn.OnHold:float (0..1, replays) / btn.HoldProgress
+               UI.Navigation.SubmitHeldProbe = () => …         custom input module only: is Submit down?
+               cues btn.hold → btn.hold-done | btn.hold-cancel  (always paired; hold-cancel = stop the charge sound)
 
 EVENTS (R3)    .OnClick                Btn
                .OnState                Btn/Tab/Toggle:InteractState (Normal/Hover/Pressed/Selected/Disabled/Focused; replays current)
@@ -2851,6 +2901,8 @@ UI.Navigation.Enable();
 ```
 
 `UI.Navigation` is a nested static class (like `UI.Modal` / `UI.Toast`). It also exposes `UI.Navigation.IsEnabled` (`bool`, `true` after `Enable()`). With Domain Reload off every Play session starts with navigation disabled — the previous session's controller went with its scene — so the startup call enables it again.
+
+**Hold buttons and Submit**: a Submit on a `<Btn hold>` charges while the key is down. The library reads the key from the Input System UI module's `submit` action or the legacy module's submit button; a game with its own input module sets `UI.Navigation.SubmitHeldProbe = () => myInput.SubmitHeld;` at startup (cleared on entering Play mode), or a Submit on a hold button is ignored (warned once).
 
 **New Input System only** (`com.unity.inputsystem`). Without it `UseGamepadNavigation()` logs one `Debug.LogWarning` and returns — navigation is fully disabled, no exception. If an `EventSystem` already exists in the scene, the method adds `InputSystemUIInputModule` to it; otherwise it creates a new `EventSystem` GameObject with both components.
 

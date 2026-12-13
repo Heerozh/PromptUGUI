@@ -50,6 +50,7 @@ Any control can be picked up (`drag="kind"`) and put onto another (`drop="kinds"
   This is about drag and drop sessions: a `<ScrollList reorder>` row can be reordered with one finger while another
   finger drags a `drag=` source — the two do not exclude each other.
 - Not lifted by: a right / middle button, `interactable="false"` (on it or an ancestor), `drag="none"`.
+- **A hold button keeps its gesture.** A press on a `<Btn hold>` inside a source never lifts the source — the button charges as it would anywhere (a press elsewhere on the source lifts as before). `hold` and `drag=` on the **same** button: the hold wins and the button never lifts (`PUI-HOLD-DRAG`). → [`hold.md`](hold.md)
 
 ## What moves
 
@@ -237,6 +238,7 @@ raise nothing. Not the same moments as the `drop` hook, which fires for any endi
 | `PUI-DRAG-CAROUSEL-CARD` | `drag=` on a `<Carousel>` card root (it repositions its cards) — put it on a node inside the card |
 | `PUI-DROP-NO-SOURCE` | a bare `drop-armed` / `drop-disarmed` / `drop-over` / `drop-deny` / `drop-out` / `drop-pending` / `receive` with no `drop=` around it (template bodies and `@id` forms exempt) |
 | `PUI-LIFT-NO-SOURCE` | a bare `lift` / `drop` with neither a `drag=` source nor a `<ScrollList>` row around it |
+| `PUI-HOLD-DRAG` | `hold` (on in some configuration) and `drag=` (not `none`) on the same `<Btn>` — the hold wins, it never lifts ([`hold.md`](hold.md)) |
 
 ## Not in v1
 
