@@ -4,6 +4,7 @@ using PromptUGUI.Application;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.TextCore;
 
@@ -20,6 +21,9 @@ namespace PromptUGUI.Editor
     /// <para>The table owns a copy of the pixels and nothing else: no reference back to the
     /// source sprites (those would load, and ship, with TMP Settings) and a non-readable sheet
     /// (a readable one keeps a second, CPU-side copy in a player).</para>
+    /// <para>Each glyph is the sprite's own rectangle, copied from the texture it was imported
+    /// from — never from a packed atlas page — so from uncompressed sources the bake comes out
+    /// byte for byte the same on every machine, whatever state the atlases are in.</para>
     /// The pure <see cref="SelectInlineCandidates"/> / <see cref="BuildInlineGlyphTable"/> are
     /// unit-tested; the asset I/O lives in <see cref="CollectSources"/>, <see cref="Generate"/>
     /// and <see cref="RegenerateFromProject"/>.
@@ -365,7 +369,7 @@ namespace PromptUGUI.Editor
             }
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
-                // ReadableCopy reads the sources through a blit: without a device it would read
+                // The sources are read back from the GPU: without a device that would read
                 // nothing and overwrite the sheet with blank pixels.
                 Debug.LogWarning(
                     $"[InlineSprite] no graphics device (batch mode with -nographics?): '{outputPath}' " +
@@ -373,10 +377,21 @@ namespace PromptUGUI.Editor
                 return null;
             }
 
-            // 1) Pack the source sprites into one point-filtered RGBA32 sheet. Read via a
-            //    RenderTexture blit so non-readable source textures still work.
+            // 1) Copy each sprite's own pixels (never a packed atlas page) and pack them into
+            //    one point-filtered RGBA32 sheet.
             var copies = new Texture2D[glyphs.Count];
-            for (var i = 0; i < glyphs.Count; i++) copies[i] = ReadableCopy(glyphs[i].sprite);
+            var lossy = new List<string>();
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                copies[i] = ReadSpritePixels(glyphs[i].sprite, out var compressedAs);
+                if (compressedAs != null) lossy.Add($"'{glyphs[i].name}' ({compressedAs})");
+            }
+            if (lossy.Count > 0)
+                Debug.LogWarning(
+                    "[InlineSprite] inline sprites read from compressed textures: " + string.Join(", ", lossy) +
+                    ". The sheet keeps their compression artifacts and can come out differently on another " +
+                    "machine or build target; set Compression to None on those textures for an exact bake " +
+                    "that is the same everywhere.");
             var sheet = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
             var uv = sheet.PackTextures(copies, 2, 4096, false);
             sheet.Apply(false, false);
@@ -494,21 +509,87 @@ namespace PromptUGUI.Editor
                     : "."));
         }
 
-        private static Texture2D ReadableCopy(Sprite sprite)
+        /// <summary>
+        /// A readable RGBA32 copy of the sprite's own pixels: <see cref="Sprite.rect"/> in the
+        /// texture it was imported from. Never the packed atlas page that
+        /// <see cref="Sprite.texture"/> / <see cref="Sprite.textureRect"/> lead to once a
+        /// SpriteAtlas holding the sprite is packed: that page is compressed for the build target
+        /// and keeps only what the sprite's mesh covers, so a glyph read from it would change size
+        /// and pixels with the atlas's state on each machine. Uncompressed sources are copied
+        /// exactly — on the CPU when the texture is readable, otherwise straight from its GPU copy,
+        /// with no sampling. A compressed source can only be sampled: <paramref name="compressedAs"/>
+        /// then names its format.
+        /// </summary>
+        private static Texture2D ReadSpritePixels(Sprite sprite, out string compressedAs)
         {
-            var tex = sprite.texture;
-            var rect = sprite.textureRect;
+            var tex = UnityEditor.Sprites.SpriteUtility.GetSpriteTexture(sprite, false);
+            if (tex == null) tex = sprite.texture;
+            var rect = sprite.rect;
+            int x = Mathf.RoundToInt(rect.x), y = Mathf.RoundToInt(rect.y);
             int w = Mathf.RoundToInt(rect.width), h = Mathf.RoundToInt(rect.height);
-            var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
-            Graphics.Blit(tex, rt);
-            var prev = RenderTexture.active;
-            RenderTexture.active = rt;
+            var format = tex.graphicsFormat;
+            var compressed = GraphicsFormatUtility.IsCompressedFormat(format);
+            compressedAs = compressed ? format.ToString() : null;
+
+            Color32[] px = null;
+            if (tex.isReadable)
+                px = Crop(tex.GetPixels32(), tex.width, x, y, w, h);
+            else if (!compressed && SystemInfo.supportsAsyncGPUReadback &&
+                     SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.ReadPixels))
+                px = ReadBack(tex, x, y, w, h);
+
             var copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-            copy.ReadPixels(new Rect(rect.x, rect.y, w, h), 0, 0);
-            copy.Apply();
-            RenderTexture.active = prev;
-            RenderTexture.ReleaseTemporary(rt);
+            if (px != null)
+            {
+                copy.SetPixels32(px);
+                copy.Apply();
+            }
+            else
+            {
+                BlitInto(copy, tex, x, y);
+            }
             return copy;
+        }
+
+        private static Color32[] Crop(Color32[] all, int width, int x, int y, int w, int h)
+        {
+            var px = new Color32[w * h];
+            for (var row = 0; row < h; row++)
+                System.Array.Copy(all, (y + row) * width + x, px, row * w, w);
+            return px;
+        }
+
+        /// <summary>The texels themselves, from the GPU copy of a non-readable texture: no shader,
+        /// no filtering, no colour-space conversion. <c>null</c> when the readback fails.</summary>
+        private static Color32[] ReadBack(Texture2D tex, int x, int y, int w, int h)
+        {
+            var req = AsyncGPUReadback.Request(tex, 0, x, w, y, h, 0, 1, TextureFormat.RGBA32);
+            req.WaitForCompletion();
+            return req.hasError ? null : req.GetData<Color32>().ToArray();
+        }
+
+        /// <summary>Last resort, for a compressed or otherwise unreadable source: draw it into a
+        /// render texture and read that back. Point-sampled, so each texel is taken whole and never
+        /// mixed with a neighbour.</summary>
+        private static void BlitInto(Texture2D copy, Texture2D tex, int x, int y)
+        {
+            var filter = tex.filterMode;
+            var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
+            var prev = RenderTexture.active;
+            try
+            {
+                tex.filterMode = FilterMode.Point;
+                Graphics.Blit(tex, rt);
+                RenderTexture.active = rt;
+                copy.ReadPixels(new Rect(x, y, copy.width, copy.height), 0, 0);
+                copy.Apply();
+            }
+            finally
+            {
+                tex.filterMode = filter;
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+            }
         }
 
         /// <summary>Flip a texture's serialized Read/Write flag, as TMP does for its static font

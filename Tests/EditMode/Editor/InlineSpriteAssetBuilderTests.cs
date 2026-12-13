@@ -5,8 +5,12 @@ using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Editor;
 using UnityEditor;
+using UnityEditor.U2D;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
+using UnityEngine.TextCore;
 
 namespace PromptUGUI.Tests.Editor
 {
@@ -87,20 +91,46 @@ namespace PromptUGUI.Tests.Editor
 
         private static string WriteSpritePng(string folder, string name, Color32 color)
         {
-            EnsureFolder(folder);
-            var tex = new Texture2D(8, 8, TextureFormat.RGBA32, false);
             var px = new Color32[64];
             for (var i = 0; i < px.Length; i++) px[i] = color;
-            tex.SetPixels32(px); tex.Apply();
+            return WritePng(folder, name, px, 8, 8);
+        }
+
+        /// <summary>A sprite imported the way inline icons should be — uncompressed, with no
+        /// colour bled into transparent pixels — so the imported texture holds exactly
+        /// <paramref name="pixels"/>.</summary>
+        private static string WritePng(string folder, string name, Color32[] pixels, int width, int height,
+            bool compressed = false, bool readable = false)
+        {
+            EnsureFolder(folder);
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.SetPixels32(pixels);
+            tex.Apply();
             var path = $"{folder}/{name}.png";
             System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
             AssetDatabase.ImportAsset(path);
             var ti = (TextureImporter)AssetImporter.GetAtPath(path);
             ti.textureType = TextureImporterType.Sprite;
             ti.spriteImportMode = SpriteImportMode.Single;
+            ti.alphaIsTransparency = false;
+            ti.textureCompression = compressed
+                ? TextureImporterCompression.Compressed
+                : TextureImporterCompression.Uncompressed;
+            ti.isReadable = readable;
             ti.SaveAndReimport();
-            Object.DestroyImmediate(tex);
             return path;
+        }
+
+        /// <summary>Distinct colours and alphas, so any filtering, colour-space round trip or
+        /// compression shows.</summary>
+        private static Color32[] Pattern(int width, int height, bool opaque = false)
+        {
+            var px = new Color32[width * height];
+            for (var i = 0; i < px.Length; i++)
+                px[i] = new Color32((byte)(i * 37), (byte)(255 - i * 11), (byte)(i * 73),
+                    opaque ? (byte)255 : (byte)(255 - i % 61));
+            return px;
         }
 
         /// <summary>The fixture's sets are left UNFLAGGED and saved outside their source folders.
@@ -131,29 +161,37 @@ namespace PromptUGUI.Tests.Editor
         private static List<string> CharacterNames(TMPro.TMP_SpriteAsset asset) =>
             asset.spriteCharacterTable.Select(c => c.name).ToList();
 
-        /// <summary>The sheet is stored non-readable, so read it back through the GPU — the way
-        /// the builder reads its sources.</summary>
-        private static Color32 PixelAt(Texture tex, int x, int y)
+        /// <summary>The sheet's pixels, read straight from its GPU copy (it is stored
+        /// non-readable) — exact, with no sampling in between.</summary>
+        private static Color32[] SheetPixels(Texture2D sheet)
         {
-            var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
-            Graphics.Blit(tex, rt);
-            var prev = RenderTexture.active;
-            RenderTexture.active = rt;
-            var one = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-            one.ReadPixels(new Rect(x, y, 1, 1), 0, 0);
-            one.Apply();
-            RenderTexture.active = prev;
-            RenderTexture.ReleaseTemporary(rt);
-            Color32 c = one.GetPixel(0, 0);
-            Object.DestroyImmediate(one);
-            return c;
+            var req = AsyncGPUReadback.Request(sheet, 0, TextureFormat.RGBA32);
+            req.WaitForCompletion();
+            Assert.IsFalse(req.hasError, "fixture: the sheet could not be read back");
+            return req.GetData<Color32>().ToArray();
         }
 
-        private static Color32 GlyphCenter(TMPro.TMP_SpriteAsset asset, Texture sheet, string name)
+        private static GlyphRect GlyphRectOf(TMPro.TMP_SpriteAsset asset, string name)
         {
             var ch = asset.spriteCharacterTable.First(c => c.name == name);
-            var r = asset.spriteGlyphTable.First(g => g.index == ch.glyphIndex).glyphRect;
-            return PixelAt(sheet, r.x + r.width / 2, r.y + r.height / 2);
+            return asset.spriteGlyphTable.First(g => g.index == ch.glyphIndex).glyphRect;
+        }
+
+        /// <summary>The glyph's pixels, rows bottom-up like the texture's.</summary>
+        private static Color32[] GlyphPixels(TMPro.TMP_SpriteAsset asset, Texture2D sheet, string name)
+        {
+            var all = SheetPixels(sheet);
+            var r = GlyphRectOf(asset, name);
+            var px = new Color32[r.width * r.height];
+            for (var row = 0; row < r.height; row++)
+                System.Array.Copy(all, (r.y + row) * sheet.width + r.x, px, row * r.width, r.width);
+            return px;
+        }
+
+        private static Color32 GlyphCenter(TMPro.TMP_SpriteAsset asset, Texture2D sheet, string name)
+        {
+            var r = GlyphRectOf(asset, name);
+            return GlyphPixels(asset, sheet, name)[r.height / 2 * r.width + r.width / 2];
         }
 
         /// <summary>Drop the sheet held in memory, so the next load comes from the saved file.</summary>
@@ -723,6 +761,84 @@ namespace PromptUGUI.Tests.Editor
             Assert.IsFalse(sheet.isReadable);
             Assert.AreEqual(Red, GlyphCenter(asset, sheet, "coin"));
             Assert.AreEqual(Green, GlyphCenter(asset, sheet, "smile"));
+        }
+
+        // ── Reading the sources (the same bake on every machine) ────────────────
+
+        [Test]
+        public void Generate_copies_an_uncompressed_source_exactly()
+        {
+            var folder = SourceFolder("ui");
+            var px = Pattern(8, 8);
+            WritePng(folder, "coin", px, 8, 8);
+            var set = MakeSet("ui", folder);
+
+            var asset = InlineSpriteAssetBuilder.Generate(new[] { set }, OutPath);
+
+            CollectionAssert.AreEqual(px, GlyphPixels(asset, ReloadSheet(OutPath), "coin"),
+                "every pixel as imported: no filtering, no colour-space round trip");
+        }
+
+        [Test]
+        public void Generate_copies_a_readable_source_exactly()
+        {
+            var folder = SourceFolder("ui");
+            var px = Pattern(8, 8);
+            WritePng(folder, "coin", px, 8, 8, readable: true);
+            var set = MakeSet("ui", folder);
+
+            var asset = InlineSpriteAssetBuilder.Generate(new[] { set }, OutPath);
+
+            CollectionAssert.AreEqual(px, GlyphPixels(asset, ReloadSheet(OutPath), "coin"));
+        }
+
+        [Test]
+        public void Generate_reads_a_packed_sprite_from_its_own_texture_not_the_atlas_page()
+        {
+            // Transparent margins round an opaque centre: a packed atlas keeps only what the
+            // sprite's mesh covers, in a page compressed for the build target — so a glyph read
+            // from it changes with whether, and how, the atlas is packed on that machine.
+            const int size = 64;
+            var centre = Pattern(32, 32, opaque: true);
+            var px = new Color32[size * size];
+            for (var y = 0; y < 32; y++)
+                System.Array.Copy(centre, y * 32, px, (y + 16) * size + 16, 32);
+            var folder = SourceFolder("ui");
+            var path = WritePng(folder, "coin", px, size, size);
+            var set = MakeSet("ui", folder);
+            var atlas = SpriteAtlasSyncer.EnsureAtlasAsset(set, SpriteAtlasSyncer.ProjectUsesAtlasV2);
+            Assume.That(atlas, Is.Not.Null, "fixture: no atlas could be created in this editor");
+            SpriteAtlasSyncer.UpdateAtlas(atlas, new[] { AssetDatabase.LoadAssetAtPath<Sprite>(path) });
+            SpriteAtlasUtility.PackAtlases(new[] { atlas }, EditorUserBuildSettings.activeBuildTarget);
+            var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            Assume.That(sprite.packed, "this editor does not draw sprites from packed atlases in edit mode");
+            Assume.That(sprite.textureRect.width, Is.LessThan(size), "fixture: the atlas must hold a trimmed copy");
+
+            var asset = InlineSpriteAssetBuilder.Generate(new[] { set }, OutPath);
+
+            var rect = GlyphRectOf(asset, "coin");
+            Assert.AreEqual(new Vector2Int(size, size), new Vector2Int(rect.width, rect.height),
+                "the glyph is the sprite's own rectangle, whether or not an atlas holds a trimmed copy");
+            CollectionAssert.AreEqual(px, GlyphPixels(asset, ReloadSheet(OutPath), "coin"),
+                "and its pixels come from the sprite's own texture, not the atlas page");
+        }
+
+        [Test]
+        public void Generate_warns_when_a_sprite_comes_from_a_compressed_texture()
+        {
+            var folder = SourceFolder("ui");
+            var px = new Color32[64];
+            for (var i = 0; i < px.Length; i++) px[i] = Red;
+            var path = WritePng(folder, "coin", px, 8, 8, compressed: true);
+            Assume.That(
+                GraphicsFormatUtility.IsCompressedFormat(AssetDatabase.LoadAssetAtPath<Texture2D>(path).graphicsFormat),
+                "fixture: the build target left this texture uncompressed");
+            var set = MakeSet("ui", folder);
+
+            LogAssert.Expect(LogType.Warning, new Regex(@"compressed[\s\S]*'coin'"));
+            var asset = InlineSpriteAssetBuilder.Generate(new[] { set }, OutPath);
+
+            Assert.IsNotNull(asset, "a compressed source is still baked");
         }
 
         // ── In-place reuse (no churn in git) ───────────────────────────────────
