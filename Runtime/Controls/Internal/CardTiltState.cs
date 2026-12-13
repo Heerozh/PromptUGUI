@@ -30,6 +30,16 @@ namespace PromptUGUI.Controls.Internal
 
         public bool IsTilted => Mathf.Abs(Angle) >= 1e-3f;
 
+        /// <summary>
+        /// Whether a mesh built for <paramref name="o"/> is also right for this state: a flat card's mesh depends on its
+        /// brightness alone — not on the eye distance or the grid it would be cut on.
+        /// </summary>
+        public bool DrawsSame(in CardTiltState o)
+        {
+            if (IsTilted != o.IsTilted) return false;
+            return IsTilted ? Same(o) : Mathf.Abs(Dim - o.Dim) < 1e-4f;
+        }
+
         public bool Same(in CardTiltState o)
             => Mathf.Abs(Angle - o.Angle) < 1e-4f
                && Mathf.Abs(Distance - o.Distance) < 1e-3f

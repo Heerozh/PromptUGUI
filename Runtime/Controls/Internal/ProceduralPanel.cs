@@ -396,6 +396,21 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>Runs the geometry pass on demand — EditMode has no canvas rebuild loop.</summary>
         internal void BuildMeshForTests(VertexHelper vh) => OnPopulateMesh(vh);
 
+        private float _tiltPad;
+
+        /// <summary>
+        /// Room past the rect for a panel on a turned carousel card (spec 2026-12-13-carousel-tilt TILT-D16): a slanted
+        /// edge anti-aliases over a band that is half outside the rect, and a quad that ends at the rect cuts that half
+        /// off — the edge turns into stairs. Local units; 0 = none.
+        /// </summary>
+        internal void SetTiltPad(float pad)
+        {
+            pad = Mathf.Max(0f, pad);
+            if (Mathf.Abs(pad - _tiltPad) < 1e-3f) return;
+            _tiltPad = pad;
+            SetVerticesDirty();
+        }
+
         // ---- cloning ----
 
         /// <summary>
@@ -812,9 +827,10 @@ namespace PromptUGUI.Controls.Internal
             var cx = r.x + hx;
             var cy = r.y + hy;
 
-            // Only a glow needs the quad to reach past the rect; without one the geometry stays
-            // exactly the layout rect so there is no transparent overdraw around every panel.
-            var pad = _glowSize;
+            // Only a glow — or a turned carousel card's slanted edge (SetTiltPad) — needs the quad to
+            // reach past the rect; without one the geometry stays exactly the layout rect so there is
+            // no transparent overdraw around every panel.
+            var pad = Mathf.Max(_glowSize, _tiltPad);
             var ex = hx + pad;
             var ey = hy + pad;
 

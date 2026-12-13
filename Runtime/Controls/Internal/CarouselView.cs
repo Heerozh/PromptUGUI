@@ -537,6 +537,8 @@ namespace PromptUGUI.Controls.Internal
                     state.Rows = _gridRows;
                     _tiltStates[i] = state;
                 }
+                // §7.1: the card's graphics follow — added the first time the card is not flat, flat again otherwise.
+                CardTilt.Apply(card.GameObject, _tiltStates[i]);
             }
             UpdatePaintOrder(peek, n);
             RefreshDotSelection();

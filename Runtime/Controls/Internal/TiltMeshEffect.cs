@@ -48,9 +48,9 @@ namespace PromptUGUI.Controls.Internal
         /// <summary>Whether the last mesh was built for another state, or from another place in the card.</summary>
         internal bool NeedsRebuild(in CardTiltState state)
         {
-            if (!_built || !state.Same(_builtState)) return true;
-            // An identity mesh is the graphic's own: where it sits in the card does not matter.
-            if (state.IsIdentity) return false;
+            if (!_built || !state.DrawsSame(_builtState)) return true;
+            // A flat mesh — the graphic's own, perhaps dimmed — does not depend on where the graphic sits in the card.
+            if (!state.IsTilted) return false;
             return !TiltSpace.TryToCard(transform, _card, out var m) || !TiltSpace.Same(m, _builtMatrix);
         }
 
