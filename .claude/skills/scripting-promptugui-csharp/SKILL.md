@@ -1128,6 +1128,7 @@ Control API:
 var car = screen.Get<Carousel>("banner");
 car.Current;                       // 当前页（int，runtime-owned；resize 不重置）
 car.Count;                         // 卡片数
+car.CardAt(1);                     // card i in card order (declared / bound order); null when out of range
 car.GoTo(2, animated: true);       // 跳到指定页（默认带动画）
 car.Next(); car.Previous();        // 前/后一页（默认带动画）
 car.Playing = false;               // 暂停/恢复自动播放（interval > 0 才有效）
@@ -1137,6 +1138,14 @@ car.OnCurrentChanged
 ```
 
 > 居中选择器（`<Carousel fill="false">`，见 XML skill）的左右翻页箭头：放两个 `<Btn>`，`OnClick` 绑 `car.Previous()` / `car.Next()`——已是 public 方法，无需新 API。
+
+Reach a card with `car.CardAt(i)`, not through the strip's child order: when the cards may overlap (negative
+`spacing` / `gap`, an `edgeScale` above 1, or any of the tilted-card attributes) the carousel reorders the
+strip's children every frame so the card nearest the focus paints on top. `CardAt` follows the card order.
+
+The edge attributes (`edgeScale` / `edgeAlpha` / `edgeAngle` / `edgeDim` / `edgePerspective` / `gap`) are
+XML-owned: every ReSolve re-applies what the markup declares and resets what it does not. The C# shorthands
+`car.EdgeScale = 0.8f` / `car.EdgeAlpha = 0.5f` apply at once but last only until the next ReSolve.
 
 `current` is a **runtime-owned state** (same as Tab `isOn`): resize / Variant / Theme ReSolve does NOT reset the page. `current.<variant>` initial overrides still apply when the user has not navigated at runtime; once navigated, the user's choice wins.
 
@@ -1717,7 +1726,7 @@ SOUND          UI.Sfx.OnCue            Observable<SfxCue> — Kind / Action / Ke
                                        checked/unchecked <Animation>s land on their end state (as at open); events as usual
                TabMenu state: .IsExpanded / .Expand() / .Collapse() / .Toggle()
                Collapsible:   同上 + .OnToggled: Observable<bool> / .Text / .Icon;expanded 运行期独占
-               Carousel query: .Count / .Current (get/set) / .Playing (get/set) / .GoTo(i,animated) / .Next() / .Previous()
+               Carousel query: .Count / .Current (get/set) / .Playing (get/set) / .GoTo(i,animated) / .Next() / .Previous() / .CardAt(i)
 
 MARKDOWN       md.Text = "…"                                 set → full re-render (runtime-owned)
                md.BindText(Observable<string>).AddTo(screen) reactive re-render

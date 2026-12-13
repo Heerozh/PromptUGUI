@@ -53,7 +53,7 @@
 | TILT-D12 | loop 交界 | 用了任一新特性时，`|off|` 在 `n/2 − 0.5 … n/2` 的卡淡出（`n ≥ 3`） | 卡少且远卡可见时，交界处那张卡会在屏内瞬移；只对新配置生效，旧配置逐字不变 |
 | TILT-D13 | 细分 | 按**卡空间统一网格**切；四边形（uGUI 图片 / 程序化面板的常态）直接拆网格，其它网格退回逐线切三角形；格数按误差预算（0.35 设备像素）从卡尺寸、画布缩放、最大角、视距算出，运行中不随当前角度变 | 实测逐线切三角形每帧 11.5ms、四边形拆网格 0.8ms（§13）；统一网格避免九宫格相邻块的 T 型接缝；拓扑固定避免拖动中描边微抖 |
 | TILT-D14 | 修饰器顺序 | 透视排在最后：挂 `TiltMeshEffect` 前先给 `RotateFlipEffect` / `GradientTint` 占位（禁用实例） | uGUI 按组件顺序跑修饰器；`GradientTint` 是懒加的，状态 / 变体切到渐变时才挂；沿用 `RotateFlipApplier.ReserveSlot` 的先例 |
-| TILT-D15 | TMP | `OnPreRenderText` 时按 `vertexCount` 拷原始顶点并就地投影；之后角度变了从拷贝重投影 + `UpdateVertexData`；变暗的底色在 `TEXT_CHANGED` 时取 | TMP 不走 IMeshModifier；对 TMP 标脏不会重新生成；TMP 在 `OnPreRenderText` **之后**才清子网格尾部，整数组拷会让文字改短后旧字形复活（实测）；`TEXT_CHANGED` 在所有回调之后，取到的底色已含禁用置灰 |
+| TILT-D15 | TMP | `TEXT_CHANGED` 时按 `vertexCount` 拷原始顶点与顶点色（基准），投影 / 变暗后 `UpdateVertexData`；之后角度或亮度变了从基准重写 + `UpdateVertexData` | TMP 不走 IMeshModifier；对 TMP 标脏不会重新生成；TMP 在 `OnPreRenderText` **之后**才清子网格尾部，整数组拷会让文字改短后旧字形复活（实测）；`TEXT_CHANGED` 在上传、所有 `OnPreRenderText` 回调（含禁用置灰）与 TMP 自己的几何排序之后，一个钩子同时给位置与颜色正确的基准；代价是重新生成时同一帧多上传一次 |
 | TILT-D16 | 抗锯齿 | 倾斜时程序化面板外扩 1.5 设备像素 | 面板网格正好等于矩形时 SDF 边缘覆盖率 0.5，外半条抗锯齿带落在网格外，斜边成锯齿（实测）；发光外扩的面板本来就平滑 |
 | TILT-D17 | 点击 | 卡根挂点击过滤：屏幕点反投影回卡空间，落在卡矩形外就不接 | 「没斜的矩形」配合 `gap` 排位，远卡可见部分会被上层邻卡的矩形抢走点击（实测约 29px）；反投影是两次乘除，开销可忽略 |
 | TILT-D18 | 发现与跟随 | `CardTilt` 在 `Canvas.preWillRenderCanvases` 里：扫描新图形、比对「图形→卡」矩阵，变了才重算 | 只改位置不会让 uGUI 重建网格（`<Animation>` 的代理、按下偏移、卡内滚动、布局重排）；`preWillRenderCanvases` 在所有 LateUpdate 之后、画布重建之前 |
@@ -184,10 +184,9 @@ TMP 字形四边形小，不细分。
 
 ### 7.4 TMP（TILT-D15）
 
-- `OnPreRenderText`：按 `meshInfo[m].vertexCount` 拷原始顶点，就地投影（TMP 紧接着上传，首帧就是斜的）。
-- 状态或矩阵变了：从拷贝重投影，`UpdateVertexData(Vertices)`。
-- 亮度：`TMPro_EventManager.TEXT_CHANGED_EVENT`（所有回调与上传之后）时按 `vertexCount` 拷顶点色作为底色；亮度不为 1 时写 `底色 × 亮度` 并 `UpdateVertexData(Colors32)`。禁用置灰改的是生成时的顶点色，取到的底色已经是灰的。
-- 全局事件按对象过滤；文字销毁或卡回到恒等时退订。
+- `TMPro_EventManager.TEXT_CHANGED_EVENT`（上传与所有回调之后）：按 `meshInfo[m].vertexCount` 拷顶点位置与顶点色作为基准，按当前状态投影 / 变暗，`UpdateVertexData`（同一帧，不闪）。禁用置灰改的是生成时的顶点色，取到的底色已经是灰的。
+- 状态或「文字→卡」矩阵变了：从基准重写，`UpdateVertexData(Vertices / Colors32)`。从没斜过的文字第一次倾斜时，直接从当前 `meshInfo` 取基准（回到恒等时总会先写回基准，所以那时的数据就是生成时的）。
+- 全局事件按对象过滤；只在状态非恒等且组件启用时订阅（TMP 启用时会标脏布局、重新生成，基准随之更新）；回调里不退订。
 
 ### 7.5 亮度
 
@@ -218,8 +217,9 @@ uGUI 图形在 `TiltMeshEffect` 里把顶点色 rgb 乘亮度（与 `Graphic.col
 ## 8. C# API
 
 - 新增 `IControl Carousel.CardAt(int index)`：按卡序号取卡（越界返回 null），不受绘制顺序影响。
-- `edgeScale` / `edgeAlpha` 的 `[UIAttr]` 换成字符串属性（列表）；原来的 `float EdgeScale` / `EdgeAlpha` setter 保留为 C# 便捷写法（单值）。
+- `edgeScale` / `edgeAlpha` 的 `[UIAttr]` 移到字符串属性 `EdgeScaleCurve` / `EdgeAlphaCurve`（`[UIAttr("edgeScale")]` / `[UIAttr("edgeAlpha")]`，列表）；原来的 `float EdgeScale` / `EdgeAlpha` setter 保留为 C# 便捷写法（单值，不再是 XML 属性）。
 - 新属性对应的 C# setter：`EdgeAngle`（string）、`EdgePerspective`（float）、`EdgeDim`（string）、`Gap`（float）。
+- 这些属性每遍应用开头复位（TILT-D20），C# 写入立即生效，但只到下一次 ReSolve。
 
 ---
 
@@ -229,9 +229,9 @@ uGUI 图形在 `TiltMeshEffect` 里把顶点色 rgb 乘亮度（与 `Graphic.col
 |---|---|---|
 | `PUI-CAROUSEL-EDGE-VALUE` | `edgeAngle` / `edgeScale` / `edgeAlpha` / `edgeDim` 不是数或逗号列表；角度 `|值| ≥ 90`；缩放 `< 0`；透明 / 亮度不在 0–1；`edgePerspective ≤ 0.5`。base 与 variant 都查 | warning（运行期回退默认或夹取） |
 | `PUI-CAROUSEL-GAP-SPACING` | 同时写了 `gap` 与 `spacing` | warning（`gap` 生效） |
-| `PUI-CAROUSEL-TILT-CLIP` | `fill="false"` 且 `edgeAngle` 非 0 的轮播，卡里（静态子卡，或本文档声明的 `itemTemplate` 模板体）有矩形裁剪：`mask="rect"`、`<ScrollList>`、`<Markdown>`、`<InputField>`、`<Collapsible>`、`<Suggestions>`、带 `reveal` 的 `<Animation>` | warning |
+| `PUI-CAROUSEL-TILT-CLIP` | `fill="false"` 且 `edgeAngle` 非 0（base 或任一变体）的轮播，卡里（静态子卡，或本文档声明的 `itemTemplate` 模板体）有矩形裁剪：`mask="rect"`、`<ScrollList>` / `<Markdown>` / `<InputField>` / 嵌套 `<Carousel>` 的视口、`<Collapsible>` 的主体、带 `reveal` 的 `<Animation>`（`<Suggestions>` 在 `<InputField>` 里，由后者覆盖） | warning |
 
-`TILT-CLIP` 是整屏遍历（要带上模板），同 `DragDropRules.CheckContainers` 的串法；前两条在 `CheckCarousel` 里。
+`TILT-CLIP` 是整屏遍历（要带上模板），同 `DragDropRules.CheckContainers` 的串法；前两条是 CLI 专用的取值检查（`CheckEdgeValues`，同 `ScrollListRules.CheckReorderValues`：运行期 setter 用同样措辞告警并回退）。每遍复位的六个属性（`CarouselRules.PassResetAttributes`）不再触发 `PUI-VARIANT-NO-BASE`。
 
 ---
 
@@ -294,3 +294,12 @@ PlayMode：补间中逐帧采样侧卡顶点位置，相邻帧连续、无跳变
 | 四边形拆网格（32×8） | 1.5 ms | 5.6 千 |
 
 结论：投影本身便宜（35 段 TMP 0.05 ms），细分必须走四边形拆网格；不细分时网格线沿对角线折、圆是歪的；Overlay 与 Camera 模式渲染一致。实测同时证实了 TILT-D15（旧字形复活）、TILT-D16（无外扩时的半对比度锯齿）、TILT-D17（点击被邻卡抢走）、§6.1（视口裁平近侧边）与 TILT-D12（交界瞬移）。
+
+---
+
+## 14. 实施记录
+
+- **ReSolve 后卡片塌到中心（既有问题，一并修复）**：首次构建按 DFS 后序应用属性（先子后父），ReSolve 却按 `_nodeMap` 的先父后子顺序——Carousel 在 `OnAfterApply` 里排好卡，随后每张卡自己的 anchor / margin 再把位置写回声明值，所有卡叠在中心，直到下一次翻页或尺寸变化。修法：`Control.OnScreenReSolved()`，`Screen.ReSolve` 在整屏（含 `BindItems` 动态子树）重新应用完之后对每个控件调用一次；Carousel 在里面重排。回归测试覆盖静态卡、fill 模式与绑定卡。
+- **平面状态的比较**：视图给平面侧卡推的状态带真实视距，网格效果比较「画出来是否一样」（`CardTiltState.DrawsSame`：都平面时只比亮度），避免视距 / 格数这类不影响平面网格的字段触发重建。
+- **TMP 基准改取 `TEXT_CHANGED`**（见 TILT-D15 / §7.4）。
+- **验证**：全部 EditMode / EditorOnly / PlayMode 回归通过（EditorOnly 一条与本功能无关、在 Linux 宿主上主线同样失败的路径用例除外；PlayMode 一条 Input System 偶发报错重跑通过）。在宿主工程的 UI Preview 里按验收条件跑通：斜卡在 Overlay 与 Camera 两种画布下一致，网格边是直的、图不折、文字清楚并随卡倾斜，过渡中途逐帧状态正确；模板遮罩的边在倾斜后呈阶梯，符合 §10 已列的限制。宿主工程现有界面在新 lint 规则下无新增问题。
