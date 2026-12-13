@@ -169,8 +169,9 @@ namespace PromptUGUI.Controls.Internal
             }
             if (_submit && !(HoldRegistry.TryReadSubmit(out var held) && held))
             {
+                // Still charging means still selected: moving the focus away voided it (OnHoldDeselect).
                 _gesture.Release(HoldGesture.SubmitPointer,
-                    _gesture.Phase == HoldPhase.Charging && _pui.IsInteractable() && IsSelected());
+                    _gesture.Phase == HoldPhase.Charging && _pui.IsInteractable());
                 return;
             }
             if (_gesture.Phase != HoldPhase.Charging) return;
@@ -288,12 +289,6 @@ namespace PromptUGUI.Controls.Internal
             var over = e.pointerCurrentRaycast.gameObject;
             if (over == null || !over.transform.IsChildOf(_pui.transform)) return false;
             return !LiftGesture.IsSystemCancel(e);
-        }
-
-        private bool IsSelected()
-        {
-            var es = EventSystem.current;
-            return es != null && es.currentSelectedGameObject == _pui.gameObject;
         }
 
         private void Register()
