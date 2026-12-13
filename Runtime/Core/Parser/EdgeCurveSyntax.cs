@@ -118,7 +118,7 @@ namespace PromptUGUI.Parser
         /// <c>edgePerspective</c>: a number above <see cref="MinPerspective"/>. Empty is the default.
         /// The runtime setter receives an already-parsed float and clamps it; this is the linter's check.
         /// </summary>
-        public static bool TryParsePerspective(string value, out float result, out string error)
+        public static bool TryParsePerspective(string attr, string value, out float result, out string error)
         {
             result = DefaultPerspective;
             error = null;
@@ -126,13 +126,13 @@ namespace PromptUGUI.Parser
             if (!float.TryParse(value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var f)
                 || float.IsNaN(f) || float.IsInfinity(f))
             {
-                error = $"edgePerspective=\"{value}\": expected a number — the eye distance in card widths (e.g. \"4\")";
+                error = $"{attr}=\"{value}\": expected a number — the eye distance in card widths (e.g. \"4\")";
                 return false;
             }
             if (f <= MinPerspective)
             {
                 result = ClampPerspective(f);
-                error = $"edgePerspective=\"{value}\": must be above {MinPerspective.ToString(CultureInfo.InvariantCulture)} " +
+                error = $"{attr}=\"{value}\": must be above {MinPerspective.ToString(CultureInfo.InvariantCulture)} " +
                         "card widths — at or below that the near edge of a turned card reaches the eye";
                 return false;
             }

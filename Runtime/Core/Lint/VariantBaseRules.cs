@@ -109,6 +109,9 @@ namespace PromptUGUI.Lint
                 if (ProceduralSurfaceRules.AppliesTo(n.Tag) && InnerLayerSelfHeals(n, attr)) continue;
                 if (NotSetters.Contains(attr)) continue;
                 if (MaskFamily.Contains(attr)) continue;
+                // Reset at the start of every attribute pass by the control itself (spec 2026-12-13-carousel-tilt
+                // TILT-D20): a base-less override goes away with its variant.
+                if (n.Tag == "Carousel" && CarouselRules.PassResetAttributes.Contains(attr)) continue;
                 if (isTemplateBodyRoot && InvocationMergeableOntoTemplateRoot.Contains(attr)) continue;
                 // `type`: PUI-IMAGE-FIT-VARIANT owns the cover/contain values (its "not supported in v1"
                 // advice is correct there; "add a base" would be wrong). Non-fit type values (sliced /

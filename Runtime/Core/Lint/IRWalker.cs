@@ -49,6 +49,11 @@ namespace PromptUGUI.Lint
                 foreach (var issue in DragDropRules.CheckContainers(screen.Root, doc.Templates, styles))
                     yield return issue;
 
+                // A rect clip on a turning carousel card — the cards may be the itemTemplate's body, so this walk
+                // carries the templates too. Stamps its own source (the clip).
+                foreach (var issue in CarouselRules.CheckTiltClips(screen.Root, doc.Templates, styles))
+                    yield return issue;
+
                 // CLI-only, screen-wide: the outermost drawn surfaces that never said whether they
                 // catch the pointer. Stops at the first answer on each path, so it is a walk of its
                 // own rather than a per-node check. Stamps its own source.
@@ -220,8 +225,13 @@ namespace PromptUGUI.Lint
                 foreach (var issue in TabMenuRules.CheckTabMenu(node))
                     yield return issue;
             else if (node.Tag == "Carousel")
+            {
                 foreach (var issue in CarouselRules.CheckCarousel(node))
                     yield return issue;
+                // CLI-only: the edge curves, edgePerspective, gap with spacing (spec 2026-12-13-carousel-tilt §9).
+                foreach (var issue in CarouselRules.CheckEdgeValues(node, styles))
+                    yield return issue;
+            }
             else if (node.Tag == "ScrollList")
             {
                 foreach (var issue in ScrollListRules.CheckScrollList(node, styles))

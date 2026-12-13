@@ -146,6 +146,20 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Carousel_tilt_attributes_appear_in_xsd()
+        {
+            // Spec 2026-12-13-carousel-tilt §4: the curves are strings (a number or a comma list).
+            var r = new ControlRegistry();
+            r.Register<Carousel>("Carousel", null);
+            var xsd = XsdGenerator.Generate(r);
+            StringAssert.Contains("name=\"edgeAngle\" type=\"xs:string\"", xsd);
+            StringAssert.Contains("name=\"edgeDim\" type=\"xs:string\"", xsd);
+            StringAssert.Contains("name=\"edgeScale\" type=\"xs:string\"", xsd);
+            StringAssert.Contains("name=\"edgePerspective\" type=\"xs:float\"", xsd);
+            StringAssert.Contains("name=\"gap\" type=\"xs:float\"", xsd);
+        }
+
+        [Test]
         public void Generate_to_file_produces_readable_file()
         {
             var r = new ControlRegistry();

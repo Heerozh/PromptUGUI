@@ -117,7 +117,7 @@ namespace PromptUGUI.Tests.Parser
         [TestCase("far", false)]
         public void Perspective_must_be_above_one_half(string raw, bool ok)
         {
-            Assert.AreEqual(ok, EdgeCurveSyntax.TryParsePerspective(raw, out _, out var error));
+            Assert.AreEqual(ok, EdgeCurveSyntax.TryParsePerspective("edgePerspective", raw, out _, out var error));
             Assert.AreEqual(ok, error == null);
         }
     }
