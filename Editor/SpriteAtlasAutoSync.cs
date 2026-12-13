@@ -133,6 +133,33 @@ namespace PromptUGUI.Editor
             };
         }
 
+        // A set's inline switch or names edited in its Inspector. No import reaches the
+        // postprocessor for that (the edit lives in memory until saved, and a SpriteSet asset is
+        // seldom inside its own source folder), so the inspector calls in. Waits for the author
+        // to pause: a name typed letter by letter must not be baked — and reported missing — at
+        // every keystroke. Independent of the Auto-sync preference: the author just asked for
+        // a different table.
+        private const double InlineEditSettleSeconds = 1.0;
+        private static double _inlineEditDeadline;
+        private static bool _inlineEditPending;
+
+        internal static void ScheduleInlineRegenAfterEdit()
+        {
+            _inlineEditDeadline = EditorApplication.timeSinceStartup + InlineEditSettleSeconds;
+            if (_inlineEditPending) return;
+            _inlineEditPending = true;
+            EditorApplication.update += InlineEditTick;
+        }
+
+        private static void InlineEditTick()
+        {
+            if (EditorApplication.timeSinceStartup < _inlineEditDeadline) return;
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            EditorApplication.update -= InlineEditTick;
+            _inlineEditPending = false;
+            InlineSpriteAssetBuilder.RegenerateFromProject();
+        }
+
         // Excludes `.spriteatlas` / `.spriteatlasv2` so the atlas asset we just
         // repacked (which re-emits an import event) does not retrigger the loop.
         private static bool AnyUnder(string prefix, string[] paths)

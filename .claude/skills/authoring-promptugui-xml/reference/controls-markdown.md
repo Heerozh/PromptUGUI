@@ -144,14 +144,14 @@ Inline content within a single paragraph or heading is compiled into one TMP ric
 | `~~strike~~` | `<s>…</s>` |
 | `` `code` `` | `<mark=CodeBackground><font="CodeFont">…</font></mark>` |
 | `[text](url)` | `<link="url"><color=LinkColor><u>text</u></color></link>` |
-| `![alt](url)` inline (mid-text) | Named TMP sprite if url matches a known sprite name → `<sprite name=…>`; otherwise dropped + one-time `Debug.LogWarning` |
+| `![alt](url)` inline (mid-text) | `url` without `/` or `:` → `<sprite name=url>` (the name must be in the baked inline sprite table, or TMP prints the tag as text); any other `url` → its alt text |
 
 ---
 
 ## Lossy / out of scope (v1)
 
 - **HTML**: `HtmlBlock` / `HtmlInline` content is stripped; only the inner plain text (if any) is kept. Full HTML rendering is not planned.
-- **Inline images in text**: Only images whose URL matches a TMP sprite name (from a SpriteSet with `generateTmpSpriteAsset` enabled) appear inline as `<sprite name=…>`. All other inline images are discarded with a one-time warning. Use block-level `![alt](url)` on its own line for reliable image display.
+- **Inline images in text**: an inline image whose URL has no `/` or `:` is emitted as `<sprite name=…>`, unchecked — the name must be baked into the inline sprite table (a SpriteSet with `generateTmpSpriteAsset` on, and in its `inlineNames` when it has a list), or TMP prints the tag as text. Any other inline image renders as its alt text. Use block-level `![alt](url)` on its own line for reliable image display.
 - **No syntax highlighting**: Fenced code blocks render with the `codeFont` monospace font and a `CodeBackground` color, but no language-specific token coloring.
 - **No table cell borders**: GFM table cells are equal-width `<Text width="stretch" wrap>` columns; there are no border lines between cells (v1 limitation).
 - **Vertical scroll only**: The built-in `ScrollRect` is vertical. Wide tables and `wrap=false` code lines are clipped horizontally by the `RectMask2D` viewport. Horizontal scrolling within code / tables is a v2 item.
