@@ -74,7 +74,13 @@ XML references them with the same `set:key` spelling; nothing in the markup says
 
 `<Icon>` places a standalone image; to drop a SpriteSet icon **inside a text run** — a coin right after a button label, or chat emoji that wrap together with the words — use TextMeshPro's native inline sprite markup instead.
 
-**Setup (once per icon group):** tick **Generate Tmp Sprite Asset** on the SpriteSet asset (Inspector — it renders right under the default fields), then run `Tools → PromptUGUI → Sprite → Sync Atlases`. The sync bakes every *flagged* set's sprites into one global `TMP_SpriteAsset` and assigns it as the project's TextMeshPro **default sprite asset**. Only flagged sets are baked — window borders, button 9-slices, and other non-icon sprites stay out of it. The *whole* flagged set is baked (not only the icons referenced from `.ui.xml`), so emoji chosen at runtime work too.
+**Setup (once per icon group):** tick **Generate Tmp Sprite Asset** on the SpriteSet asset (Inspector). About a second later the bake runs: every *flagged* set's sprites go into one global `TMP_SpriteAsset`, assigned as the project's TextMeshPro **default sprite asset**. It is rebuilt again by `Tools → PromptUGUI → Sprite → Sync Atlases`, the set's **Sync This Set** button, and before every player build. Only flagged sets are baked — window borders, button 9-slices, and other non-icon sprites stay out of it.
+
+**Bake only a few icons of a set — `inlineNames`:** by default the *whole* flagged set is baked (not only the icons referenced from `.ui.xml`), so emoji chosen at runtime work too. The table is loaded with TMP Settings and stays in memory all session, so when a big set lends just a few icons to text, list them in the set's **Inline Names** (Inspector, under the toggle; greyed out while the toggle is off):
+
+- Bare names only: `coin` — not `ui:coin`, not `Coins/coin`. Matched ignoring case (`COIN` finds `coin`); the glyph keeps the file's spelling.
+- An empty list (blank rows don't count) bakes the whole set. Order and repeats don't matter.
+- A listed name the set doesn't have, a path, a `set:` prefix, or a name more than one sprite of the set answers to is an error naming the set and the entry: nothing is rebuilt (the previous table stays) and a player build fails.
 
 **Authoring (no new XML attribute — plain TMP rich-text in any `text=`):**
 
@@ -85,10 +91,12 @@ XML references them with the same `set:key` spelling; nothing in the markup says
 
 (`&lt;` / `&quot;` are just the XML escapes for `<` / `"` — the runtime text is `Confirm <sprite name="coin">`.)
 
-- The glyph name is the icon's **bare basename** (`coin`, `smile`) — the same bare name `<Icon>` accepts as a shortcut.
-- Names must be **unique across all flagged sets**. A collision aborts the sync with an error (`[InlineSprite] glyph name collision ...`) — rename the offending sprite.
-- The baked sheet is point-filtered and uncompressed (crisp for pixel-art).
-- Independent of the per-set atlas (which still serves `<Image>` / `<Icon>`): a flagged set does not need its icons referenced anywhere to be baked. The generated asset lives at `Assets/PromptUGUI.Generated/InlineSprites.asset`.
+- The glyph name is the icon's **bare basename** (`coin`, `smile`) — the same bare name `<Icon>` accepts as a shortcut. TMP looks it up **ignoring case** (`<sprite name="COIN">` shows `coin`), unlike `<Icon name>` / `sprite=` keys, which are case-sensitive.
+- Names must be **unique across all flagged sets, ignoring case**, counting only the names actually baked (a set whose list holds only `gem` does not clash with another set's `Coin` over its own `coin`). A clash aborts the bake with an error (`[InlineSprite] glyph name collision ...`) naming both sets — rename one side, or leave it out of that set's list.
+- Inside one set, names TMP can't tell apart — `coin.png` and `Coin.png` in two subfolders, or one basename in two subfolders — stay out with a warning (and are an error if listed).
+- A name missing from the table renders as the raw tag text (`<sprite name="gem">`).
+- The baked sheet is point-filtered and uncompressed (crisp for pixel-art). It is stored non-readable and keeps no reference to the source sprites, so it costs memory for its own pixels only.
+- Independent of the per-set atlas (which still serves `<Image>` / `<Icon>`): a flagged set does not need its icons referenced anywhere to be baked. The generated asset lives at `Assets/PromptUGUI.Generated/InlineSprites.asset`. Unticking every set leaves it in place (a warning says so) — delete it and clear TMP Settings › Default Sprite Asset if inline sprites are no longer used.
 
 ## `.pxl` text sprites
 
