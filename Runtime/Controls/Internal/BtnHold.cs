@@ -51,6 +51,15 @@ namespace PromptUGUI.Controls.Internal
 
         internal HoldPhase Phase => _gesture.Phase;
 
+        /// <summary>The button's transform, for the registry's structure and layer signals; null once destroyed.</summary>
+        internal UnityEngine.Transform Transform => _pui != null ? _pui.transform : null;
+
+        /// <summary>Something outside the gesture ended it (spec §6).</summary>
+        internal void Void(bool pointerGone)
+        {
+            if (!_disposed) _gesture.Void(pointerGone);
+        }
+
         /// <summary>The <c>holding</c> state: a round is charging.</summary>
         internal bool IsHolding => _gesture.Phase == HoldPhase.Charging;
 

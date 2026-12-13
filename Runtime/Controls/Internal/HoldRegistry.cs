@@ -30,9 +30,72 @@ namespace PromptUGUI.Controls.Internal
         {
             if (!s_active.Contains(hold)) s_active.Add(hold);
             Runner.Ensure();
+            HookFocus();
         }
 
         internal static void Remove(BtnHold hold) => s_active.Remove(hold);
+
+        // ───── what ends a hold from outside (spec §6, HOLD-D7) ─────
+
+        /// <summary>
+        /// The structure under <paramref name="root"/> is changing under the finger — a Screen starting to close, a list row
+        /// that stops showing its item, a push to a list without keys: the holds there end (latched until the release).
+        /// </summary>
+        internal static void CancelUnder(Transform root)
+        {
+            if (root == null || s_active.Count == 0) return;
+            ForEach(h => h.Transform != null && h.Transform.IsChildOf(root), pointerGone: false);
+        }
+
+        /// <summary>A layer opened at <paramref name="sortingOrder"/> (a dialog, a routed page): the holds below it end.</summary>
+        internal static void CancelBelow(int sortingOrder)
+        {
+            if (s_active.Count == 0) return;
+            ForEach(h =>
+            {
+                if (h.Transform == null) return false;
+                var canvas = LiftLayer.RootOf(h.Transform);
+                return (canvas != null ? canvas.sortingOrder : 0) < sortingOrder;
+            }, pointerGone: false);
+        }
+
+        /// <summary>
+        /// The press went to a hold button: a lift around it must not take it (HOLD-D22) — the same courtesy a row's own drag
+        /// control (a slider, a nested list) gets. Asked by a drag source and a reorder row when a press reaches them.
+        /// </summary>
+        internal static bool PressIsOnHoldButton(UnityEngine.EventSystems.PointerEventData e)
+        {
+            var pressed = e != null ? e.pointerPress : null;
+            return pressed != null && pressed.TryGetComponent<PuiButton>(out var button)
+                   && button.HoldSink is BtnHold hold && hold.Hold > 0f;
+        }
+
+        private static void ForEach(System.Func<BtnHold, bool> match, bool pointerGone)
+        {
+            s_scratch.Clear();
+            s_scratch.AddRange(s_active);
+            for (var i = 0; i < s_scratch.Count; i++)
+                if (match(s_scratch[i])) s_scratch[i].Void(pointerGone);
+            s_scratch.Clear();
+        }
+
+        private static bool s_focusHooked;
+
+        private static void HookFocus()
+        {
+            if (s_focusHooked) return;
+            s_focusHooked = true;
+            UnityEngine.Application.focusChanged += OnFocusChanged;
+        }
+
+        // The app lost focus — a call, the notification shade, an alt-tab: the touch or the mouse button is gone with it.
+        private static void OnFocusChanged(bool focused)
+        {
+            if (focused || s_active.Count == 0) return;
+            ForEach(_ => true, pointerGone: true);
+        }
+
+        internal static void FocusChangedForTests(bool focused) => OnFocusChanged(focused);
 
         private static void Tick()
         {
@@ -126,6 +189,9 @@ namespace PromptUGUI.Controls.Internal
             s_active.Clear();
             s_scratch.Clear();
             s_warnedSubmit = false;
+            // With domain reload off the static event keeps last session's handler.
+            if (s_focusHooked) UnityEngine.Application.focusChanged -= OnFocusChanged;
+            s_focusHooked = false;
         }
 
         /// <summary>The hidden per-frame driver; Play mode only.</summary>

@@ -1764,6 +1764,10 @@ namespace PromptUGUI.Controls
             if (_sorter != null) items = SortPush(binding, items);
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
             binding.Accept(items, _binding, _itemCount, ref _remap);
+            // Without keys row i may show another item after this push: no hold in the list may go on and confirm it
+            // (spec 2026-12-13-btn-hold HOLD-D9). With keys, a row that keeps its item keeps its hold; one that loses it is
+            // told in LoseAnchors.
+            if (!binding.Keyed) HoldRegistry.CancelUnder(_content);
             var sameBinding = ReferenceEquals(binding, _binding);
             _binding = binding;
             _itemCount = items.Count;
@@ -2518,6 +2522,8 @@ namespace PromptUGUI.Controls
         /// </summary>
         private void LoseAnchors(RectTransform host)
         {
+            // A hold on the row must not confirm the next item it shows (spec 2026-12-13-btn-hold §6).
+            HoldRegistry.CancelUnder(host);
             if (PopupChain.Count == 0) return;
             var wasInSync = _inSync;
             _inSync = true;
