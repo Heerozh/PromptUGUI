@@ -52,7 +52,7 @@ namespace PromptUGUI.Editor
 
         public override void OnInspectorGUI()
         {
-            DrawDefaultInspector();
+            if (DrawFields()) SpriteAtlasAutoSync.ScheduleInlineRegenAfterEdit();
             EditorGUILayout.Space();
             var set = (SpriteSet)target;
             var folder = set.SourceFolderPath;
@@ -70,6 +70,33 @@ namespace PromptUGUI.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Texture Import Settings", EditorStyles.boldLabel);
             DrawImportSettingsSection(folder, sourceCount);
+        }
+
+        /// <summary>What <c>DrawDefaultInspector</c> draws, except that <c>inlineNames</c> is greyed
+        /// out while <c>generateTmpSpriteAsset</c> is off (nothing reads it then). Returns whether
+        /// either inline field changed, so the inline sprite asset can be rebaked from it.</summary>
+        private bool DrawFields()
+        {
+            var so = serializedObject;
+            so.UpdateIfRequiredOrScript();
+            var bake = so.FindProperty("generateTmpSpriteAsset");
+            var inlineChanged = false;
+            var it = so.GetIterator();
+            for (var enter = true; it.NextVisible(enter); enter = false)
+            {
+                var path = it.propertyPath;
+                var inline = path == "generateTmpSpriteAsset" || path == "inlineNames";
+                var disabled = path == "m_Script" ||
+                               (path == "inlineNames" && bake != null && !bake.boolValue);
+                using (new EditorGUI.DisabledScope(disabled))
+                {
+                    EditorGUI.BeginChangeCheck();
+                    EditorGUILayout.PropertyField(it, true);
+                    if (EditorGUI.EndChangeCheck() && inline) inlineChanged = true;
+                }
+            }
+            so.ApplyModifiedProperties();
+            return inlineChanged;
         }
 
         // A V1 atlas in a project that packs V2: the same finding Sync Atlases logs, shown where

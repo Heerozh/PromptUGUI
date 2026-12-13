@@ -20,9 +20,17 @@ namespace PromptUGUI.Application
         [SerializeField] private List<string> alwaysInclude = new();
 
         // Editor-only opt-in: when true, this set's sprites are baked into the global
-        // inline TMP_SpriteAsset by SpriteAtlasSyncer / InlineSpriteAssetBuilder so they
-        // can be used as <sprite name="..."> inside <Text>/<Btn>. Runtime ignores this.
+        // inline TMP_SpriteAsset by InlineSpriteAssetBuilder so they can be used as
+        // <sprite name="..."> inside <Text>/<Btn>. Runtime ignores this.
         [SerializeField] private bool generateTmpSpriteAsset;
+
+        // Editor-only, read only while generateTmpSpriteAsset is on: when it holds any name,
+        // only those bare names of this set are baked; empty (blank rows don't count) bakes
+        // every bare name, as before the field existed. Names match the way TMP matches
+        // <sprite name>, ignoring case; the glyph keeps the set's own spelling. A name the set
+        // lacks, a path ('a/b'), a 'set:' prefix, or a name more than one sprite of the set
+        // answers to is an error that leaves the inline asset unbuilt. Runtime ignores this.
+        [SerializeField] private List<string> inlineNames = new();
 
         // Sync 工具填入的 (key → sprite)；同 setName 内 key 唯一。
         // 同名 PNG 散落在不同子目录时，每条 PNG 至少出现一次以路径形作为 key
@@ -62,6 +70,7 @@ namespace PromptUGUI.Application
         public SpriteAtlas Atlas => atlas;
         public IReadOnlyList<string> AlwaysInclude => alwaysInclude;
         public bool GenerateTmpSpriteAsset => generateTmpSpriteAsset;
+        public IReadOnlyList<string> InlineNames => inlineNames;
 
         /// <summary>(key → Sprite) — 运行时由 SpriteResolverHelpers 直接读取，
         /// 跨过 SpriteAtlas 内部以 sprite name 索引时遇到的撞名歧义。</summary>
