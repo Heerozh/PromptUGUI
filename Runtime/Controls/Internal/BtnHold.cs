@@ -233,12 +233,20 @@ namespace PromptUGUI.Controls.Internal
             Register();
             _btn.RaiseSfx(SfxRules.Hold);
             if (_disposed) return;
+            _btn.OnHoldRoundStarted();
             _holdingChanged?.OnNext(true);
             if (_submit) _pui.RepaintState();
         }
 
         private void OnAdvanced(float p)
         {
+            SetProgress(p);
+        }
+
+        // The fill first, then OnHold's subscribers: they see the button as it looks.
+        private void SetProgress(float p)
+        {
+            _btn.ShowHoldProgress(p);
             _progress.Value = p;
         }
 
@@ -246,7 +254,7 @@ namespace PromptUGUI.Controls.Internal
         {
             _btn.RaiseSfx(SfxRules.HoldDone);
             if (_disposed) return;
-            _progress.Value = 1f;
+            SetProgress(1f);
             _btn.ClickAsUser();
             if (_disposed) return;   // the click handler tore the button down
             _holdingChanged?.OnNext(false);
@@ -258,7 +266,7 @@ namespace PromptUGUI.Controls.Internal
             // Raised even while the Screen closes: a charge sound that started must be told to stop (HOLD-D17).
             _btn.RaiseSfxEvenWhileClosing(SfxRules.HoldCancel);
             if (_disposed) return;
-            _progress.Value = 0f;
+            SetProgress(0f);
             _holdingChanged?.OnNext(false);
             _cancel?.OnNext(Unit.Default);
             if (reason == HoldEnd.Short) _short?.OnNext(Unit.Default);
@@ -268,7 +276,7 @@ namespace PromptUGUI.Controls.Internal
         private void OnRelaxed()
         {
             if (_disposed) return;
-            _progress.Value = 0f;
+            SetProgress(0f);
             AfterEnd();
         }
 

@@ -119,6 +119,13 @@ namespace PromptUGUI.Controls
             base.OnAfterApply();
             _btn.interactable = Interactable;
             _offsetHolder = StateOffsetInstaller.Install(GameObject, _offsetHolder, new StateOffsetSet(_pressedOffset, null));
+            // Before the state visuals: a hold fill built here is part of the background they fan out to.
+            ReconcileHoldFill();
+            InstallStateVisuals();
+        }
+
+        private void InstallStateVisuals()
+        {
             var abs = StateColorSet.ResolveAbsolutes(_hoverColor, _pressedColor, null, _disabledColor);
             var mod = StateColorSet.ResolveModulates(_hoverModulate, _pressedModulate, null, StateColorSet.NoneToNull(_disabledModulate));
             _bgReactor = StateTintInstaller.Install(GameObject, _btn, Children, abs, mod,
@@ -315,6 +322,8 @@ namespace PromptUGUI.Controls
             _bg.type = authored != null
                 ? PromptUGUI.Controls.Internal.ProceduralBuilders.DeriveType(authored)
                 : _baseType;
+            // A sprite button's hold fill is masked by the sprite it shows now — the pressed one while held.
+            if (_fillLayer != null && !SurfaceIsDrawing) _fillLayer.SyncShape(null, _bg);
         }
 
         private Sprite DefaultPressedSprite()
@@ -396,7 +405,121 @@ namespace PromptUGUI.Controls
                 _holdSeconds = v;
                 if (v > 0f) EnsureHold().Hold = v;
                 else if (_hold != null) _hold.Hold = 0f;
+                // Inside a pass OnAfterApply does this, before the state visuals; from code, the layer a hold needs is
+                // built on the spot and joins the background's modulate and disabled look at once.
+                if (!InApplyPass && ReconcileHoldFill()) InstallStateVisuals();
             }
+        }
+
+        /// <summary>
+        /// <c>holdColor</c>: the default fill's colour — token / hex / gradient / <c>/alpha</c>; <c>white/0.3</c> when blank. A
+        /// gradient is laid along the whole button and then cut (spec §8.1). Not used with <c>holdFill</c>.
+        /// </summary>
+        [UIAttr(IsColor = true), Preserve]
+        public string HoldColor
+        {
+            set
+            {
+                _holdColor = value;
+                _fillLayer?.SetColor(HoldColorSpec());
+            }
+        }
+
+        /// <summary>
+        /// <c>holdFill</c>: the id of a <c>&lt;Progress&gt;</c> inside this button that shows the hold instead of the default
+        /// fill (spec §8.2). Looked up in the button's subtree, not inside a nested <c>&lt;Btn&gt;</c>.
+        /// </summary>
+        [UIAttr, Preserve]
+        public string HoldFill
+        {
+            set
+            {
+                _holdFillId = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (!InApplyPass && ReconcileHoldFill()) InstallStateVisuals();
+            }
+        }
+
+        private string _holdColor;
+        private string _holdFillId;
+        private string _warnedHoldFill;
+        private HoldFillLayer _fillLayer;
+        private Progress _fillTarget;
+
+        private ColorSpec HoldColorSpec() =>
+            string.IsNullOrWhiteSpace(_holdColor) ? HoldFillLayer.DefaultColor : UI.Theme.ResolveSpec(_holdColor);
+
+        /// <summary>
+        /// Settles what shows the hold: the <c>holdFill</c> Progress when it names one, else the default layer, built the first
+        /// time a hold needs it and never destroyed. True when it built the layer just now.
+        /// </summary>
+        private bool ReconcileHoldFill()
+        {
+            _fillTarget = ResolveHoldFill();
+            var wantLayer = _holdSeconds > 0f && _fillTarget == null;
+            var built = false;
+            if (wantLayer && _fillLayer == null)
+            {
+                _fillLayer = HoldFillLayer.Create(GameObject.transform);
+                _fillLayer.SetColor(HoldColorSpec());
+                built = true;
+            }
+            if (_fillLayer == null) return false;
+            _fillLayer.Place();
+            _fillLayer.SyncShape(SurfaceIsDrawing ? SurfacePanelOrNull : null, _bg);
+            _fillLayer.Show(wantLayer ? HoldProgress : 0f);
+            return built;
+        }
+
+        private Progress ResolveHoldFill()
+        {
+            if (_holdFillId == null)
+            {
+                _warnedHoldFill = null;
+                return null;
+            }
+            var found = FindInButton(this, _holdFillId);
+            if (found is Progress progress)
+            {
+                _warnedHoldFill = null;
+                return progress;
+            }
+            // Once per value: a ReSolve looks again, quietly.
+            if (_warnedHoldFill != _holdFillId)
+            {
+                _warnedHoldFill = _holdFillId;
+                UILog.Warn(this, found == null
+                    ? $"[PUI-HOLD-FILL] holdFill='{_holdFillId}' names no <Progress> inside this <Btn>; showing the " +
+                      "default fill instead."
+                    : $"[PUI-HOLD-FILL] holdFill='{_holdFillId}' is a <{found.GetType().Name}>, not a <Progress>; " +
+                      "showing the default fill instead.");
+            }
+            return null;
+        }
+
+        // The button's own subtree, not a nested <Btn>'s (spec §8.2).
+        private static IControl FindInButton(Control node, string id)
+        {
+            foreach (var child in node.Children)
+            {
+                if (child.Id == id) return child;
+                if (child is Btn || child is not Control c) continue;
+                var deeper = FindInButton(c, id);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
+        /// <summary>A round starts: the fill follows the button as it is now (a theme may have changed its shape).</summary>
+        internal void OnHoldRoundStarted()
+        {
+            if (ReconcileHoldFill()) InstallStateVisuals();
+        }
+
+        /// <summary>The hold's progress changed (0..1): shown on the <c>holdFill</c> Progress or the default layer.</summary>
+        internal void ShowHoldProgress(float progress)
+        {
+            if (_fillTarget != null && _fillTarget.GameObject != null) _fillTarget.Value = progress;
+            else _fillLayer?.Show(progress);
         }
 
         /// <summary><c>hold="true"</c>'s duration: <c>PromptUGUISettings.holdDuration</c> (at least 0.05 s), 0.6 s without a settings asset.</summary>

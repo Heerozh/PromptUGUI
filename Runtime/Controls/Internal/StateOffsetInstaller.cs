@@ -74,6 +74,8 @@ namespace PromptUGUI.Controls.Internal
                 var child = parent.GetChild(i);
                 if (child == holder) continue;
                 if (child.name == ProceduralSurface.NodeName) continue;
+                // A hold fill is part of the background for the same reasons (spec 2026-12-13-btn-hold §8.1).
+                if (child.name == HoldFillLayer.NodeName) continue;
                 moved.Add(child);
             }
             foreach (var child in moved)

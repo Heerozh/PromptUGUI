@@ -63,6 +63,8 @@ namespace PromptUGUI.Controls.Internal
                 if (g.TryGetComponent<StateTintReactor>(out var stale)) stale.Detach();
                 // The retired Image is nobody's: it draws nothing while retired.
                 if (retired != null && g is UnityEngine.UI.Image && g.transform == retired) continue;
+                // A hold fill's stencil graphic is never seen (spec 2026-12-13-btn-hold §8.1).
+                if (HoldFillLayer.IsMaskGraphic(g)) continue;
                 // The fan-out carries the multiplier only, so with no modulates there is nothing to carry. A
                 // graphic another Selectable tints is left to it — see ForeignTinted.
                 if (!modulates.HasAny || (foreign != null && foreign.Contains(g))) continue;

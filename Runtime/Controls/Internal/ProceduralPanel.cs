@@ -378,6 +378,12 @@ namespace PromptUGUI.Controls.Internal
         /// </summary>
         internal ColorSpec Fill => _fill;
 
+        /// <summary>The shape — what a layer drawn over this one copies (a hold fill, spec 2026-12-13-btn-hold §8.1).</summary>
+        internal RadiusSpec Radius => _radius;
+
+        /// <summary>Whether the default disabled look is on (<see cref="SetDisabledGrayscale"/>).</summary>
+        internal bool IsGrayscaled => _grayed;
+
         /// <summary>
         /// The glass values as written, regardless of whether glass mode is on. A weld container is
         /// not itself glass but carries the group-level parameters, so the group reads them here —
