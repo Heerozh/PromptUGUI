@@ -430,8 +430,9 @@ namespace PromptUGUI.Application
             // A press / select offset moves the content in a holder (StateOffsetInstaller). Made now, before the children
             // exist, so they are built straight into it instead of being moved there one by one after the pass (spec
             // 2026-11-30 template-instance-build-cost §3.2). Declared, not resolved, like drag= / drop= above.
+            // A hold shake moves the content in the same holder (spec 2026-12-13-btn-hold §8.3).
             if (control is Controls.Internal.IStateOffsetHost offsetHost
-                && (Declares(node, "pressedOffset") || Declares(node, "selectedOffset")))
+                && (Declares(node, "pressedOffset") || Declares(node, "selectedOffset") || Declares(node, "holdShake")))
                 offsetHost.EnsureOffsetHolder();
 
             var selfIsLayoutGroup = node.Tag is "VStack" or "HStack" or "Grid" or "TabBar" or "TabMenu"
