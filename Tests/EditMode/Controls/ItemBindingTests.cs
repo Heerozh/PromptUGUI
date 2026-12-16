@@ -237,5 +237,53 @@ namespace PromptUGUI.Tests.EditMode.Controls
             b.Accept(L("a", "b", "c", "d", "e"), null, 0, ref map);
             Assert.GreaterOrEqual(map.Length, 5);
         }
+        // ───── a template per item (spec 2026-12-16-virtual-list-rows §3.1) ─────
+
+        private static RowTemplates Names(params string[] names) => new RowTemplates(names, null);
+
+        [Test]
+        public void A_template_selector_runs_once_per_item_and_maps_names_to_their_index()
+        {
+            var calls = 0;
+            var b = new PositionalBinding<string, FakeRow>((row, s) => { }, s => { calls++; return s == "h" ? "Head" : s == "n" ? null : "Card"; });
+            var map = new int[1];
+            b.Accept(L("h", "c", "n", "c"), null, 0, ref map, Names("Head", "Card"));
+            Assert.AreEqual(4, calls);
+            CollectionAssert.AreEqual(new[] { 0, 1, 0, 1 }, new[] { b.KindOf(0), b.KindOf(1), b.KindOf(2), b.KindOf(3) });
+        }
+
+        [Test]
+        public void An_unlisted_template_rejects_the_push_before_anything_is_taken()
+        {
+            var b = new KeyedBinding<string, FakeRow, string>((row, s) => { }, s => s, s => s == "x" ? "Nope" : "Head");
+            var map = new int[1];
+            b.Accept(L("a", "b"), null, 0, ref map, Names("Head", "Card"));
+
+            var ex = Assert.Throws<ArgumentException>(() => b.Accept(L("a", "x"), b, 2, ref map, Names("Head", "Card")));
+            StringAssert.Contains("Nope", ex.Message);
+            StringAssert.Contains("does not list", ex.Message);
+            Assert.AreEqual(2, b.Count, "still the last accepted push");
+            Assert.IsTrue(b.TryGetIndex("b", out var i) && i == 1, "and its keys");
+        }
+
+        [Test]
+        public void Without_a_selector_every_item_is_the_first_template()
+        {
+            var b = Positional();
+            Accept(b, L("a", "b"), null, 0);
+            Assert.AreEqual(0, b.KindOf(1));
+            Assert.IsFalse(b.PicksTemplates);
+        }
+
+        [Test]
+        public void Move_moves_the_template_with_the_item()
+        {
+            var b = new PositionalBinding<string, FakeRow>((row, s) => { }, s => s);
+            var map = new int[1];
+            b.Accept(L("Head", "Card", "Card"), null, 0, ref map, Names("Head", "Card"));
+            b.Move(0, 2);
+            CollectionAssert.AreEqual(new[] { 1, 1, 0 }, new[] { b.KindOf(0), b.KindOf(1), b.KindOf(2) });
+        }
     }
 }
+

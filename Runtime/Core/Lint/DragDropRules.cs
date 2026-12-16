@@ -296,9 +296,11 @@ namespace PromptUGUI.Lint
             foreach (var child in list.Children)
                 if (child.Tag != "Scrollbar") yield return child;
             styles.Resolve(list, "itemTemplate", out var itemTemplate, out _);
-            if (!string.IsNullOrEmpty(itemTemplate) && templates != null
-                && templates.TryGetValue(itemTemplate, out var tpl) && tpl.Body != null)
-                yield return tpl.Body;
+            if (string.IsNullOrEmpty(itemTemplate) || templates == null) yield break;
+            // Every row template the list names (spec 2026-12-16-virtual-list-rows §3.1).
+            foreach (var name in PromptUGUI.Template.ItemTemplateNames.Split(itemTemplate))
+                if (templates.TryGetValue(name, out var tpl) && tpl.Body != null)
+                    yield return tpl.Body;
         }
 
         private static IEnumerable<ElementNode> SourcesIn(ElementNode n, StyleAttributeView styles)

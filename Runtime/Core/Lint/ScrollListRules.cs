@@ -259,14 +259,17 @@ namespace PromptUGUI.Lint
             styles.Resolve(n, "itemTemplate", out var itemTemplate, out _);
             if (!string.IsNullOrEmpty(itemTemplate))
             {
-                if (templates == null || !templates.TryGetValue(itemTemplate, out var tpl) || tpl.Body == null)
-                    yield break;
-                if (!ContainsId(tpl.Body, handle))
-                    yield return new LintIssue(
-                        ReorderHandleCode, n.Tag, n.Id,
-                        $"<ScrollList id='{n.Id}' reorderHandle='{handle}'>: <Template name='{tpl.Name}'> " +
-                        $"(the itemTemplate) has no node with id='{handle}', so the whole row lifts instead. " +
-                        "Fix: give the grip node that id, or drop reorderHandle.");
+                // Every row template the list names (spec 2026-12-16-virtual-list-rows §3.1).
+                foreach (var name in PromptUGUI.Template.ItemTemplateNames.Split(itemTemplate))
+                {
+                    if (templates == null || !templates.TryGetValue(name, out var tpl) || tpl.Body == null) continue;
+                    if (!ContainsId(tpl.Body, handle))
+                        yield return new LintIssue(
+                            ReorderHandleCode, n.Tag, n.Id,
+                            $"<ScrollList id='{n.Id}' reorderHandle='{handle}'>: <Template name='{tpl.Name}'> " +
+                            $"(the itemTemplate) has no node with id='{handle}', so the whole row lifts instead. " +
+                            "Fix: give the grip node that id, or drop reorderHandle.");
+                }
                 yield break;
             }
 

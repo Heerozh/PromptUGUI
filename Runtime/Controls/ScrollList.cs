@@ -47,10 +47,13 @@ namespace PromptUGUI.Controls
         private int _padT, _padR, _padB, _padL;
         private int _columns;              // 0 = 不用网格，走 direction 的单列 / 单行
         private Vector2? _cellSize;
-        private Func<RectTransform, IControl> _factory;
+        // The row templates itemTemplate lists (spec 2026-12-16-virtual-list-rows §3.1); null while it is unset. Each row is
+        // built from one of them and remembered in _rowKind when there are several — a row with no entry is template 0.
+        private RowTemplates _templates;
+        private readonly Dictionary<IControl, int> _rowKind = new();
         private readonly List<IControl> _slots = new();
-        // 建出当前 _slots 的 itemTemplate 名：Rebuild 拿它判断模板换没换。比名字不比 _factory 委托——
-        // ItemTemplate 是 [UIAttr]，每次 ReSolve 重放都会 ResolveFactory 出一个新委托，按委托比会次次误判。
+        // 建出当前 _slots 的 itemTemplate 名（规范成单空格的整串）：Rebuild / Sync 拿它判断模板换没换。比名字不比
+        // _templates 对象——ItemTemplate 是 [UIAttr]，每次 ReSolve 重放都会解析出一份新的，按对象比会次次误判。
         private string _slotsTemplate;
         private bool _staticCollected;
         private bool _bound;
@@ -1389,13 +1392,20 @@ namespace PromptUGUI.Controls
                 : float.Parse(p, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// One row template, or several separated by spaces (spec 2026-12-16-virtual-list-rows §3.1): <c>BindItems</c> with a
+        /// template selector picks one per item, the first is the default.
+        /// </summary>
         [UIAttr, Preserve]
         public string ItemTemplate
         {
             set
             {
-                _itemTemplate = value;
-                _factory = ResolveFactory(value);
+                var names = PromptUGUI.Template.ItemTemplateNames.Split(value);
+                var joined = string.Join(" ", names);
+                // Resolved first: a list whose new value is rejected keeps the templates it had.
+                _templates = ResolveTemplates(names, joined);
+                _itemTemplate = joined;
             }
         }
 
@@ -1693,6 +1703,21 @@ namespace PromptUGUI.Controls
             if (_frame != null) _frame.transform.SetAsLastSibling();
         }
 
+        private RowTemplates ResolveTemplates(string[] names, string joined)
+        {
+            if (names.Length == 0) return null;
+            var twice = PromptUGUI.Template.ItemTemplateNames.FirstDuplicate(names);
+            if (twice != null)
+                throw new ParseException($"<ScrollList itemTemplate='{joined}'>: '{twice}' is listed twice — list each row template once.");
+            if (names.Length > 1 && _table != null)
+                throw new ParseException(
+                    $"<ScrollList itemTemplate='{joined}'>: a table takes one row template — its columns line up the cells " +
+                    "of that one template's rows.");
+            var factories = new Func<RectTransform, IControl>[names.Length];
+            for (var i = 0; i < names.Length; i++) factories[i] = ResolveFactory(names[i]);
+            return new RowTemplates(names, factories);
+        }
+
         private Func<RectTransform, IControl> ResolveFactory(string tag)
         {
             if (string.IsNullOrEmpty(tag)) return null;
@@ -1738,6 +1763,42 @@ namespace PromptUGUI.Controls
             Func<T, TKey> key) =>
             BindItems<T, IControl, TKey>(source, bind, key);
 
+        /// <summary>
+        /// Like <see cref="BindItems{T,TSlot}(Observable{IReadOnlyList{T}}, Action{TSlot,T})"/>, with a row template per item
+        /// (spec 2026-12-16-virtual-list-rows §3.1): <paramref name="template"/> returns one of the names <c>itemTemplate</c>
+        /// lists, or null for the first. A row only ever shows items of the template it was built from. A name the list does
+        /// not list rejects the whole push (logged through R3; the list keeps showing the previous one).
+        /// </summary>
+        public IDisposable BindItems<T, TSlot>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<TSlot, T> bind)
+            where TSlot : class, IControl =>
+            Subscribe(source, new PositionalBinding<T, TSlot>(bind, template ?? throw new ArgumentNullException(nameof(template))));
+
+        public IDisposable BindItems<T>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<IControl, T> bind) =>
+            BindItems<T, IControl>(source, template, bind);
+
+        /// <summary>Keyed, with a row template per item: rows follow their items by <paramref name="key"/> while the item keeps its template.</summary>
+        public IDisposable BindItems<T, TSlot, TKey>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<TSlot, T> bind,
+            Func<T, TKey> key)
+            where TSlot : class, IControl =>
+            Subscribe(source, new KeyedBinding<T, TSlot, TKey>(bind, key ?? throw new ArgumentNullException(nameof(key)),
+                                                              template ?? throw new ArgumentNullException(nameof(template))));
+
+        public IDisposable BindItems<T, TKey>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<IControl, T> bind,
+            Func<T, TKey> key) =>
+            BindItems<T, IControl, TKey>(source, template, bind, key);
+
         private IDisposable Subscribe<T, TSlot>(Observable<IReadOnlyList<T>> source, ItemBinding<T, TSlot> binding)
             where TSlot : class, IControl =>
             source.Subscribe(items => OnPush(binding, items ?? Array.Empty<T>()));
@@ -1754,7 +1815,7 @@ namespace PromptUGUI.Controls
                 _queuedPush = () => OnPush(binding, items);
                 return;
             }
-            if (_factory == null)
+            if (_templates == null)
                 throw new InvalidOperationException(
                     "ScrollList.itemTemplate must be set before BindItems is called");
 
@@ -1763,7 +1824,7 @@ namespace PromptUGUI.Controls
             // A list that sorts shows the push in its sort; the host's order is kept for the next sort change (§5.7).
             if (_sorter != null) items = SortPush(binding, items);
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
-            binding.Accept(items, _binding, _itemCount, ref _remap);
+            binding.Accept(items, _binding, _itemCount, ref _remap, _templates);
             // Without keys row i may show another item after this push: no hold in the list may go on and confirm it
             // (spec 2026-12-13-btn-hold HOLD-D9). With keys, a row that keeps its item keeps its hold; one that loses it is
             // told in LoseAnchors.
@@ -1835,20 +1896,18 @@ namespace PromptUGUI.Controls
             for (var j = 0; j < count; j++)
             {
                 var from = full ? -1 : _remap[j];
+                var kind = binding.KindOf(j);
                 IControl row = null;
+                // A row is reused only for an item of the template it was built from (spec 2026-12-16-virtual-list-rows §3.1).
                 if (from >= 0 && from < _prevSlots.Count && _prevSlots[from] != null
-                    && _prevSlots[from].GameObject != null)
+                    && _prevSlots[from].GameObject != null && KindOfRow(_prevSlots[from]) == kind)
                 {
                     row = _prevSlots[from];
                     _prevSlots[from] = null;
                     if (row is Control c) c.ReleaseSubscriptions();
                 }
                 // 新行（含被外部销毁的行重建）追加在 Content 末尾，下面按数据序钉回兄弟位。
-                if (row == null)
-                {
-                    row = _factory(_content);
-                    _table?.PrepareRow(row);
-                }
+                row ??= BuildRow(kind);
                 _slots.Add(row);
             }
             foreach (var old in _prevSlots)
@@ -1870,9 +1929,32 @@ namespace PromptUGUI.Controls
                 _table?.SyncRow(_slots[j]);
                 if (!binding.TryBind(_slots[j], j))
                     throw new InvalidCastException(
-                        $"itemTemplate='{_itemTemplate}' instantiated {_slots[j].GetType().Name}, " +
+                        $"itemTemplate='{_templates.NameOf(KindOfRow(_slots[j]))}' instantiated {_slots[j].GetType().Name}, " +
                         $"but BindItems expected {binding.SlotType.Name}");
             }
+        }
+
+        /// <summary>Builds a row from row template <paramref name="kind"/> at the end of Content.</summary>
+        private IControl BuildRow(int kind)
+        {
+            var made = _templates.FactoryOf(kind)(_content);
+            if (_templates.Count > 1 && made != null) _rowKind[made] = kind;
+            _table?.PrepareRow(made);
+            return made;
+        }
+
+        /// <summary>The row template <paramref name="row"/> was built from.</summary>
+        private int KindOfRow(IControl row) =>
+            _rowKind.Count > 0 && row != null && _rowKind.TryGetValue(row, out var kind) ? kind : 0;
+
+        /// <summary>The row template item <paramref name="index"/> of the last accepted push is shown with.</summary>
+        private int KindOfItem(int index) => _binding != null && index < _binding.Count ? _binding.KindOf(index) : 0;
+
+        /// <summary>A virtual column estimates each unknown item from its own template's rows (spec 2026-12-16 §3.1).</summary>
+        private void ApplyModelKinds(int count)
+        {
+            if (_virtualGrid || _templates == null || _templates.Count < 2) return;
+            for (var j = 0; j < count; j++) _model.SetKind(j, KindOfItem(j));
         }
 
         // ───── virtual mode (spec 2026-09-29-scrolllist-virtualization §5) ─────
@@ -1959,6 +2041,7 @@ namespace PromptUGUI.Controls
                 RemapRealized(count);
                 anchor = RemapAnchor(anchor, count);
             }
+            ApplyModelKinds(count);
             _slotsTemplate = _itemTemplate;
             _pendingAnchor = null;
 
@@ -2093,6 +2176,13 @@ namespace PromptUGUI.Controls
                     ClearSlots();
                     _model.InvalidateAll();
                     _slotsTemplate = _itemTemplate;
+                    // Each item's template is read again against the new list; there is no push to reject (spec §3.1).
+                    var unlisted = _binding?.ResolveKinds(_templates);
+                    if (unlisted != null)
+                        WarnOnce("row-template",
+                            $"BindItems template: an item asks for '{unlisted}', which itemTemplate does not list now " +
+                            $"({_templates?.Describe()}) — it is shown with the first template.");
+                    ApplyModelKinds(_virtualGrid ? 0 : _model.Count);
                     bindAll = true;
                 }
                 var view = _viewport.rect.height;
@@ -2330,7 +2420,9 @@ namespace PromptUGUI.Controls
             {
                 var index = _slotIndex[k];
                 var row = _slots[k];
-                if (index >= first && index <= last && !_keep.ContainsKey(index)) _keep[index] = row;
+                // After a push an item may ask for another template than its row's (spec 2026-12-16 §3.1): that row leaves.
+                if (index >= first && index <= last && !_keep.ContainsKey(index)
+                    && (!bindAll || KindOfRow(row) == KindOfItem(index))) _keep[index] = row;
                 // The dragged row is neither handed over nor parked: it waits out of the window (spec 2026-12-12 §5.1).
                 else if (ReferenceEquals(row, _pinRow) && HostOf(row) != null) PinOut(row);
                 else _leaving.Add(row);
@@ -2352,7 +2444,7 @@ namespace PromptUGUI.Controls
                 }
                 else
                 {
-                    row = TakeRow();
+                    row = TakeRow(KindOfItem(index));
                     _toBind.Add(_nextSlots.Count);
                 }
                 _nextSlots.Add(row);
@@ -2389,27 +2481,34 @@ namespace PromptUGUI.Controls
             }
         }
 
-        private IControl TakeRow()
+        /// <summary>A row of row template <paramref name="kind"/>: one leaving the window, else a parked one, else a new one.</summary>
+        private IControl TakeRow(int kind)
         {
-            if (_leaving.Count > 0)
+            for (var i = _leaving.Count - 1; i >= 0; i--)
             {
-                var row = _leaving[_leaving.Count - 1];
-                _leaving.RemoveAt(_leaving.Count - 1);
+                var row = _leaving[i];
+                if (KindOfRow(row) != kind) continue;
+                _leaving.RemoveAt(i);
                 LoseAnchors(HostOf(row));   // handed to another item
                 return row;
             }
-            while (_parked.Count > 0)
+            for (var i = _parked.Count - 1; i >= 0; i--)
             {
-                var row = _parked[_parked.Count - 1];
-                _parked.RemoveAt(_parked.Count - 1);
+                var row = _parked[i];
                 var host = HostOf(row);
-                if (host == null) continue;   // destroyed from outside while parked
+                if (host == null)
+                {
+                    // destroyed from outside while parked
+                    _parked.RemoveAt(i);
+                    _rowKind.Remove(row);
+                    continue;
+                }
+                if (KindOfRow(row) != kind) continue;
+                _parked.RemoveAt(i);
                 host.SetParent(_content, worldPositionStays: false);
                 return row;
             }
-            var made = _factory(_content);
-            _table?.PrepareRow(made);
-            return made;
+            return BuildRow(kind);
         }
 
         private void BindRow(IControl row, int index)
@@ -2420,7 +2519,7 @@ namespace PromptUGUI.Controls
             if (row is Control c) c.ReleaseSubscriptions();
             if (!_binding.TryBind(row, index))
                 throw new InvalidCastException(
-                    $"itemTemplate='{_itemTemplate}' instantiated {row.GetType().Name}, " +
+                    $"itemTemplate='{_templates.NameOf(KindOfRow(row))}' instantiated {row.GetType().Name}, " +
                     $"but BindItems expected {_binding.SlotType.Name}");
         }
 
@@ -2464,7 +2563,11 @@ namespace PromptUGUI.Controls
 
         private void ReleaseParked()
         {
-            foreach (var row in _parked) row.Dispose();
+            foreach (var row in _parked)
+            {
+                _rowKind.Remove(row);
+                row.Dispose();
+            }
             _parked.Clear();
         }
 
@@ -2505,6 +2608,7 @@ namespace PromptUGUI.Controls
         /// </summary>
         private void Retire(IControl row)
         {
+            if (row != null) _rowKind.Remove(row);
             var host = HostOf(row);
             if (host != null)
             {
@@ -2563,6 +2667,7 @@ namespace PromptUGUI.Controls
             _slotIndex.Clear();
             foreach (var p in _parked) p.Dispose();
             _parked.Clear();
+            _rowKind.Clear();
             // An adopted bar is a Screen-owned node and is disposed with the rest of _nodeMap; the
             // default one is ours.
             if (_ownsBar) _bar?.Dispose();
