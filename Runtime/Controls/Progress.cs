@@ -21,28 +21,65 @@ namespace PromptUGUI.Controls
     /// and — when the fill is a bitmap, which cannot round itself — the clip mask on
     /// <c>MaskWrapper</c>. A track that wants a border or glass of its own is a <c>&lt;Frame&gt;</c>
     /// wrapped around the bar.</para>
+    ///
+    /// <para><b>Only the layers that draw are built</b> (spec 2026-12-16 progress-slim). Each layer — bg, fill, frame —
+    /// has two faces, an Image (<c>Bg</c> / <c>Fill</c> / <c>Frame</c>) and an SDF panel (<c>BgSurface</c> /
+    /// <c>FillSurface</c> / <c>FrameSurface</c>), siblings in the same parent. A face is built the first time the layer
+    /// draws in that form and only switched on and off after — never destroyed, so a Variant or a theme switch
+    /// round-trips. <c>MaskWrapper</c> exists only once a mask is needed; the bg and fill faces live inside it then, the
+    /// frame never does. The attribute setters record the state and push it to the faces that exist; a face built
+    /// later is built from that state.</para>
     public sealed class Progress : ProceduralControl
     {
-        // Image layers — conditionally null/active per spec §6 activation table.
-        private UnityImage _bg;              // null disabled until bg=/bgColor= activates it
+        internal const string BgName = "Bg";
+        internal const string FillName = "Fill";
+        internal const string FrameName = "Frame";
+        internal const string BgSurfaceName = "BgSurface";
+        internal const string FillSurfaceName = "FillSurface";
+        internal const string FrameSurfaceName = "FrameSurface";
+        internal const string MaskWrapperName = "MaskWrapper";
 
-        // The primary surface is the Fill layer inside MaskWrapper. No Selectable: a Progress is
-        // display-only.
-        private protected override GameObject SurfaceHost => _fill.gameObject;
-        private UnityImage _maskGraphic;     // null until mask= setter runs
-        private UnityEngine.UI.Mask _stencilMask;  // pairs with _maskGraphic
-        private UnityImage _fill;            // always present (PB-D7)
-        private UnityImage _frame;           // null disabled until frame= activates it
+        private static ColorSpec White => ColorSpec.Solid(Color.white);
 
-        // Attribute state.
-        private float _value;
-        // Whether a sprite / colour was authored for each layer; ReconcileLayerVisibility turns the
-        // GameObjects on and off from these so the two setters cannot race each other. _fillSprite
-        // is also what decides where radius goes (RouteRadius).
+        // ── What each layer shows. Whether a sprite / colour was authored decides whether the bg and frame layers are
+        // on (either one turns a layer on, so the two setters cannot race each other in a pass); _fillSprite also
+        // decides where radius goes (RouteRadius). The colours default to the Image's own white.
         private bool _bgSprite, _bgColor, _frameSprite, _frameColor, _fillSprite;
+        private Sprite _bgSpriteRef, _fillSpriteRef, _frameSpriteRef;
+        private ColorSpec _bgSpec = White, _fillSpec = White, _frameSpec = White;
+        private string _tint;
+        // Declared this pass (cleared in OnBeforeApply); the frame takes it only while the frame layer is on.
+        private RadiusSpec? _frameRadius;
 
+        private float _value;
         private string _direction = "horizontal";
         private string _mode = "scale";
+
+        // ── The faces, each null until the layer first draws in that form. No Selectable: a Progress is display-only.
+        private UnityImage _bgImage, _fillImage, _frameImage;
+        private ProceduralPanel _bgPanel, _fillPanel, _framePanel;
+        private ProceduralSurface _bgSurface, _frameSurface;
+        private RectTransform _maskWrapper;
+
+        // ── The clip mask on MaskWrapper: a sprite (mask=) or a procedural shape (maskRadius / auto-tracked radius).
+        private UnityImage _maskGraphic;
+        private UnityEngine.UI.Mask _stencilMask;
+        private bool _maskRadiusExplicit;
+        private bool _maskSpriteExplicit;
+        private RadiusSpec? _maskRadius;
+        private ProceduralPanel _maskPanel;
+
+        /// <summary>Unused: <see cref="CreateSurface"/> builds the fill's SDF face itself.</summary>
+        private protected override GameObject SurfaceHost => GameObject;
+
+        /// <summary>The fill's SDF face is a sibling of its Image face, not a layer under it.</summary>
+        private protected override ProceduralSurface CreateSurface() => new ProceduralSurface(BuildFillPanel, () => _fillSpec);
+
+        // The colour track's own surface. It takes exactly one thing, the bar's radius (RouteRadius);
+        // a track that wants border / glow / glass is a <Frame> around the bar.
+        private ProceduralSurface BgSurface => _bgSurface ??= AddInnerSurface(BuildBgPanel, () => _bgSpec);
+
+        private ProceduralSurface FrameSurface => _frameSurface ??= AddInnerSurface(BuildFramePanel, () => _frameSpec);
 
         [UIAttr, Preserve]
         public float Value
@@ -51,7 +88,7 @@ namespace PromptUGUI.Controls
             set
             {
                 _value = Mathf.Clamp01(value);
-                ReconcileFill();
+                if (!InApplyPass) ReconcileFill();
             }
         }
 
@@ -65,7 +102,7 @@ namespace PromptUGUI.Controls
             {
                 if (string.IsNullOrEmpty(value)) return;
                 _direction = value;
-                ReconcileFill();
+                if (!InApplyPass) ReconcileFill();
             }
         }
 
@@ -84,22 +121,24 @@ namespace PromptUGUI.Controls
             {
                 if (string.IsNullOrEmpty(value)) return;
                 _mode = value;
-                ReconcileFill();
+                if (!InApplyPass) ReconcileFill();
             }
         }
 
+        /// <summary>
+        /// The Image faces' tint mode. Reaches every face built so far, and a face built later takes it when it is
+        /// built — so the order of this and the colour setters does not matter. The SDF faces own their material and
+        /// ignore it, as they always have.
+        /// </summary>
         [UIAttr, Preserve]
         public string Tint
         {
             set
             {
-                // _fill / _bg / _frame are all created in OnAttached (bg & frame just
-                // start inactive), so they are non-null here regardless of attribute
-                // order, and nothing resets .material on activation — applying directly
-                // to all three is order-independent.
-                ImageTint.Apply(_fill, value);
-                ImageTint.Apply(_bg, value);
-                ImageTint.Apply(_frame, value);
+                _tint = value;
+                ImageTint.Apply(_fillImage, value);
+                ImageTint.Apply(_bgImage, value);
+                ImageTint.Apply(_frameImage, value);
             }
         }
 
@@ -110,8 +149,9 @@ namespace PromptUGUI.Controls
             set
             {
                 _fillSprite = !(string.IsNullOrEmpty(value) || value == "none");
-                _fill.sprite = _fillSprite ? UI.ResolveSprite(value) : null;
-                ReconcileFill();
+                _fillSpriteRef = _fillSprite ? UI.ResolveSprite(value) : null;
+                if (_fillImage != null) _fillImage.sprite = _fillSpriteRef;
+                if (!InApplyPass) ReconcileFill();
             }
         }
 
@@ -122,7 +162,8 @@ namespace PromptUGUI.Controls
             set
             {
                 var spec = UI.Theme.ResolveSpec(value);
-                Internal.ColorApplier.Apply(_fill, spec);
+                _fillSpec = spec;
+                if (_fillImage != null) ColorApplier.Apply(_fillImage, spec);
                 Surface.SetFill(spec);
             }
         }
@@ -133,9 +174,13 @@ namespace PromptUGUI.Controls
             set
             {
                 _bgSprite = !(string.IsNullOrEmpty(value) || value == "none");
-                _bg.sprite = _bgSprite ? UI.ResolveSprite(value) : null;
-                if (_bgSprite) ProceduralBuilders.AutoSlice(_bg);
-                ReconcileLayers();
+                _bgSpriteRef = _bgSprite ? UI.ResolveSprite(value) : null;
+                if (_bgImage != null)
+                {
+                    _bgImage.sprite = _bgSpriteRef;
+                    if (_bgSprite) ProceduralBuilders.AutoSlice(_bgImage);
+                }
+                if (!InApplyPass) ReconcileLayers();
             }
         }
 
@@ -145,17 +190,13 @@ namespace PromptUGUI.Controls
             set
             {
                 var spec = UI.Theme.ResolveSpec(value);
-                Internal.ColorApplier.Apply(_bg, spec);
+                _bgSpec = spec;
+                if (_bgImage != null) ColorApplier.Apply(_bgImage, spec);
                 BgSurface.SetFill(spec);
                 _bgColor = true;
-                ReconcileLayers();
+                if (!InApplyPass) ReconcileLayers();
             }
         }
-
-        // The colour track's own surface. It takes exactly one thing, the bar's radius (RouteRadius);
-        // a track that wants border / glow / glass is a <Frame> around the bar.
-        private Internal.ProceduralSurface _bgSurface;
-        private Internal.ProceduralSurface BgSurface => _bgSurface ??= AddInnerSurface(_bg.gameObject);
 
         [UIAttr(IsSprite = true), Preserve]
         public string Frame
@@ -163,9 +204,13 @@ namespace PromptUGUI.Controls
             set
             {
                 _frameSprite = !(string.IsNullOrEmpty(value) || value == "none");
-                _frame.sprite = _frameSprite ? UI.ResolveSprite(value) : null;
-                if (_frameSprite) ProceduralBuilders.AutoSlice(_frame);
-                ReconcileLayers();
+                _frameSpriteRef = _frameSprite ? UI.ResolveSprite(value) : null;
+                if (_frameImage != null)
+                {
+                    _frameImage.sprite = _frameSpriteRef;
+                    if (_frameSprite) ProceduralBuilders.AutoSlice(_frameImage);
+                }
+                if (!InApplyPass) ReconcileLayers();
             }
         }
 
@@ -175,22 +220,23 @@ namespace PromptUGUI.Controls
             set
             {
                 var spec = UI.Theme.ResolveSpec(value);
-                Internal.ColorApplier.Apply(_frame, spec);
+                _frameSpec = spec;
+                if (_frameImage != null) ColorApplier.Apply(_frameImage, spec);
                 FrameSurface.SetFill(spec);
                 _frameColor = true;
-                ReconcileLayers();
+                if (!InApplyPass) ReconcileLayers();
             }
         }
 
-        /// <summary>边框层的圆角。</summary>
+        /// <summary>
+        /// 边框层的圆角。Held until <see cref="OnAfterApply"/>: it shapes the frame only while the frame layer is on,
+        /// which <c>frame=</c> / <c>frameColor=</c> may settle later in the same pass.
+        /// </summary>
         [UIAttr, Preserve]
         public string FrameRadius
         {
-            set { var v = RadiusParser.Parse(value); FrameSurface.Declare(p => p.SetRadius(v)); }
+            set => _frameRadius = RadiusParser.Parse(value);
         }
-
-        private Internal.ProceduralSurface _frameSurface;
-        private Internal.ProceduralSurface FrameSurface => _frameSurface ??= AddInnerSurface(_frame.gameObject);
 
         /// <summary>
         /// Clips bg + fill to one rounded shape. Only a BITMAP fill needs it (a bitmap cannot round
@@ -210,11 +256,6 @@ namespace PromptUGUI.Controls
             }
         }
 
-        private bool _maskRadiusExplicit;
-        private bool _maskSpriteExplicit;
-        private RadiusSpec? _maskRadius;
-        private Internal.ProceduralPanel _maskPanel;
-
         [UIAttr(IsSprite = true), Preserve]
         public string Mask
         {
@@ -224,10 +265,10 @@ namespace PromptUGUI.Controls
                 if (string.IsNullOrEmpty(value)) return;
                 if (_maskGraphic == null)
                 {
-                    var maskRt = (RectTransform)_fill.transform.parent;
-                    _maskGraphic = maskRt.gameObject.AddComponent<UnityImage>();
+                    var wrapper = EnsureMaskWrapper();
+                    _maskGraphic = wrapper.gameObject.AddComponent<UnityImage>();
                     _maskGraphic.raycastTarget = false;
-                    _stencilMask = maskRt.gameObject.AddComponent<UnityEngine.UI.Mask>();
+                    _stencilMask = wrapper.gameObject.AddComponent<UnityEngine.UI.Mask>();
                 }
                 _maskGraphic.sprite = UI.ResolveSprite(value);
                 ProceduralBuilders.AutoSlice(_maskGraphic);
@@ -242,6 +283,12 @@ namespace PromptUGUI.Controls
         /// </summary>
         private protected override void DeclareRadius(RadiusSpec radius) { }
 
+        internal override void OnBeforeApply()
+        {
+            base.OnBeforeApply();
+            _frameRadius = null;
+        }
+
         /// <summary>
         /// Spec 2026-09-18 §5.1 — <c>radius</c> is the bar's shape, three consumers:
         /// <list type="bullet">
@@ -251,49 +298,72 @@ namespace PromptUGUI.Controls
         /// <item>the colour bg — a bitmap bg has its corners baked in and is left alone;</item>
         /// <item>the clip mask, only for a bitmap fill (<see cref="ReconcileProceduralMask"/>).</item>
         /// </list>
+        /// <c>frameRadius</c> goes to the frame, and only while the frame layer is on: the frame's SDF face is a
+        /// sibling of the rest, not inside a switched-off <c>Frame</c> node, so nothing else would keep it from drawing.
         /// </summary>
         private void RouteRadius()
         {
             var radius = DeclaredRadius;
-            if (!radius.HasValue) return;
-            var r = radius.Value;
-            if (!_fillSprite) Surface.Declare(p => p.SetRadius(r));
-            if (_bgColor && !_bgSprite) BgSurface.Declare(p => p.SetRadius(r));
+            if (radius.HasValue)
+            {
+                var r = radius.Value;
+                if (!_fillSprite) Surface.Declare(p => p.SetRadius(r));
+                if (_bgColor && !_bgSprite) BgSurface.Declare(p => p.SetRadius(r));
+            }
+            if (_frameRadius.HasValue && (_frameSprite || _frameColor))
+            {
+                var fr = _frameRadius.Value;
+                FrameSurface.Declare(p => p.SetRadius(fr));
+            }
         }
 
         internal override void OnAfterApply()
         {
-            // Radius first: base reconciles the surfaces, and the routing has to be declared
-            // before that. ReconcileLayers / ReconcileFill after: they read SurfaceIsDrawing,
-            // which is only settled once the surface has reconciled this pass.
+            // The mask first: it decides where the faces are built, and it reads only what the setters recorded.
+            // Then the radius, which has to be declared before base reconciles the surfaces (that builds or switches
+            // the SDF faces). The Image faces and the fill's rect / cut after: they follow whether each surface is
+            // drawing, which is only settled once the surfaces have reconciled this pass.
+            ReconcileProceduralMask();
             RouteRadius();
             base.OnAfterApply();
-            ReconcileProceduralMask();
-            ProceduralBuilders.AutoSlice(_bg);
-            ProceduralBuilders.AutoSlice(_frame);
+            ProceduralBuilders.AutoSlice(_bgImage);
+            ProceduralBuilders.AutoSlice(_frameImage);
             ProceduralBuilders.AutoSlice(_maskGraphic);
             ReconcileLayers();
             ReconcileFill();
         }
 
         /// <summary>
-        /// A layer is shown when EITHER a sprite or a colour was authored for it.
+        /// Shows each layer's face for what is declared now, building an Image face the first time one is needed.
         ///
-        /// <para>Derived from those flags rather than switched on inside each setter, for two
-        /// reasons. <c>bg=""</c> has to be able to turn the layer back OFF — it could previously only
-        /// ever be switched on, so a Variant flip or a theme switch left a stale sprite showing. And
-        /// because the answer is computed from BOTH flags, the sprite and colour setters no longer
-        /// race each other within one apply pass, whose attribute order is unspecified.</para>
+        /// <para>A layer is on when EITHER a sprite or a colour was authored for it — derived from both flags rather
+        /// than switched inside each setter, so <c>bg=""</c> can turn the layer back off (a Variant flip, a theme
+        /// switch) and the two setters cannot race each other in a pass. Which face shows follows whether the layer's
+        /// surface is drawing; radius alone does not switch the bg on: a shape with no bgColor is a rounded fill over
+        /// nothing, not a white track (09-18 §5.4).</para>
         ///
-        /// <para>Called from the setters too, not just <c>OnAfterApply</c>: code that assigns
-        /// <c>progress.Bg</c> at runtime never goes through an apply pass.</para>
+        /// <para>Called from the setters too when code writes them outside a pass — that write never goes through
+        /// <see cref="OnAfterApply"/>. Never inside a pass: a face built mid-pass, before the radius is routed, may be
+        /// the one the pass is about to hide.</para>
         /// </summary>
         private void ReconcileLayers()
         {
-            // radius alone no longer switches the bg on: the primary surface is the fill's, so a
-            // shape with no bgColor is a rounded fill over nothing — not a white track (§5.4).
-            _bg.gameObject.SetActive(_bgSprite || _bgColor);
-            _frame.gameObject.SetActive(_frameSprite || _frameColor);
+            var bgOn = _bgSprite || _bgColor;
+            var bgSdf = bgOn && _bgSurface != null && _bgSurface.IsActive;
+            if (bgOn && !bgSdf) EnsureBgImage();
+            Show(_bgImage, bgOn && !bgSdf);
+            Show(_bgPanel, bgSdf);
+
+            var frameOn = _frameSprite || _frameColor;
+            var frameSdf = frameOn && _frameSurface != null && _frameSurface.IsActive;
+            if (frameOn && !frameSdf) EnsureFrameImage();
+            Show(_frameImage, frameOn && !frameSdf);
+            Show(_framePanel, frameSdf);
+
+            // The fill is always on (PB-D7); its SDF face is switched by its surface.
+            if (!SurfaceIsDrawing) EnsureFillImage();
+            Show(_fillImage, !SurfaceIsDrawing);
+
             ReconcileMaskVisibility();
         }
 
@@ -303,7 +373,7 @@ namespace PromptUGUI.Controls
             // Only the SPRITE mask keeps its dual role (PB-D9: with no bg authored, the mask sprite
             // doubles as the track). A procedural mask is a pure clipper — bg is the track, and
             // painting the mask as well would just stack two shapes on top of each other.
-            _stencilMask.showMaskGraphic = _maskGraphic != null && !_bg.gameObject.activeSelf;
+            _stencilMask.showMaskGraphic = _maskGraphic != null && !(_bgSprite || _bgColor);
         }
 
         /// <summary>
@@ -315,7 +385,8 @@ namespace PromptUGUI.Controls
         ///
         /// <para>Recomputed every pass rather than latched, so a Variant that changes the radius (or
         /// stops declaring one, or swaps the fill between bitmap and SDF) is honoured. Never
-        /// destroys: the panel and Mask are created once and only enabled/disabled after that.</para>
+        /// destroys: the wrapper, the panel and the Mask are created once and only enabled/disabled
+        /// after that.</para>
         /// </summary>
         private void ReconcileProceduralMask()
         {
@@ -335,12 +406,12 @@ namespace PromptUGUI.Controls
                 return;
             }
 
-            var wrapper = (RectTransform)_fill.transform.parent;
+            var wrapper = EnsureMaskWrapper();
             if (_maskPanel == null)
             {
                 if (wrapper.GetComponent<UnityEngine.UI.Graphic>() != null) return;
-                _maskPanel = wrapper.gameObject.AddComponent<Internal.ProceduralPanel>();
-                _stencilMask ??= wrapper.gameObject.AddComponent<UnityEngine.UI.Mask>();
+                _maskPanel = wrapper.gameObject.AddComponent<ProceduralPanel>();
+                if (_stencilMask == null) _stencilMask = wrapper.gameObject.AddComponent<UnityEngine.UI.Mask>();
             }
 
             _maskPanel.enabled = true;
@@ -362,31 +433,28 @@ namespace PromptUGUI.Controls
 
         private void ReconcileFill()
         {
-            var rt = _fill.rectTransform;
             if (SurfaceIsDrawing)
             {
-                // Procedural: the rect stays the whole bar and the value is a cut in the SDF
-                // (spec 2026-09-18 §5.2) — round for scale, flat for fill. No layout write per
-                // value: the quad re-emits its four vertices and the material is untouched.
-                rt.anchorMin = Vector2.zero;
-                rt.anchorMax = Vector2.one;
-                rt.offsetMin = Vector2.zero;
-                rt.offsetMax = Vector2.zero;
-                SurfacePanelOrNull.SetCut(CutDirection(), _value, round: _mode != "fill");
+                // Procedural: the face is the whole bar and the value is a cut in the SDF (spec 2026-09-18 §5.2) —
+                // round for scale, flat for fill. No layout write per value: the quad re-emits its four vertices
+                // and the material is untouched.
+                _fillPanel.SetCut(CutDirection(), _value, round: _mode != "fill");
                 return;
             }
             // Back on the bitmap path (a theme switch): the parked panel forgets the cut so it
             // comes back whole if the next skin asks for it again.
-            SurfacePanelOrNull?.ClearCut();
+            if (_fillPanel != null) _fillPanel.ClearCut();
 
+            var fill = EnsureFillImage();
+            var rt = fill.rectTransform;
             if (_mode == "fill")
             {
                 rt.anchorMin = Vector2.zero;
                 rt.anchorMax = Vector2.one;
                 rt.offsetMin = Vector2.zero;
                 rt.offsetMax = Vector2.zero;
-                _fill.type = UnityImage.Type.Filled;
-                (_fill.fillMethod, _fill.fillOrigin) = _direction switch
+                fill.type = UnityImage.Type.Filled;
+                (fill.fillMethod, fill.fillOrigin) = _direction switch
                 {
                     "horizontal" => (UnityImage.FillMethod.Horizontal, (int)UnityImage.OriginHorizontal.Left),
                     "reverse-horizontal" => (UnityImage.FillMethod.Horizontal, (int)UnityImage.OriginHorizontal.Right),
@@ -394,13 +462,13 @@ namespace PromptUGUI.Controls
                     "reverse-vertical" => (UnityImage.FillMethod.Vertical, (int)UnityImage.OriginVertical.Top),
                     _ => (UnityImage.FillMethod.Horizontal, (int)UnityImage.OriginHorizontal.Left),
                 };
-                _fill.fillAmount = _value;
+                fill.fillAmount = _value;
             }
             else // scale (default)
             {
                 // Reset away from Filled, then pick type via DeriveType (hint tiled → Tiled, border → Sliced, else Simple).
-                _fill.fillAmount = 1f;
-                _fill.type = Controls.Internal.ProceduralBuilders.DeriveType(_fill.sprite);
+                fill.fillAmount = 1f;
+                fill.type = ProceduralBuilders.DeriveType(fill.sprite);
                 (rt.anchorMin, rt.anchorMax) = _direction switch
                 {
                     "horizontal" => (Vector2.zero, new Vector2(_value, 1f)),
@@ -414,39 +482,159 @@ namespace PromptUGUI.Controls
             }
         }
 
+        /// <summary>
+        /// The frame's sprite, else the bg's, else 160×16. Read from what was declared, not from an Image:
+        /// <c>ApplyCommon</c> sizes the control before <see cref="OnAfterApply"/>, so on the first pass no face exists yet.
+        /// </summary>
         public override Vector2? GetNativeSize()
         {
-            if (_frame != null && _frame.sprite != null) return NativeOf(_frame);
-            if (_bg != null && _bg.sprite != null) return NativeOf(_bg);
+            if (_frameSprite && _frameSpriteRef != null) return NativeOf(_frameSpriteRef);
+            if (_bgSprite && _bgSpriteRef != null) return NativeOf(_bgSpriteRef);
             return new Vector2(160f, 16f);
         }
 
-        private static Vector2 NativeOf(UnityImage img)
+        /// <summary><c>Image.pixelsPerUnit</c>'s arithmetic: the sprite's pixels per unit over the canvas's reference (100 without one).</summary>
+        private Vector2 NativeOf(Sprite sprite)
         {
-            var ppu = img.pixelsPerUnit;
-            return new Vector2(img.sprite.rect.width / ppu, img.sprite.rect.height / ppu);
+            var canvas = RectTransform.GetComponentInParent<Canvas>();
+            var reference = canvas != null ? canvas.referencePixelsPerUnit : 100f;
+            var ppu = sprite.pixelsPerUnit / reference;
+            return new Vector2(sprite.rect.width / ppu, sprite.rect.height / ppu);
         }
 
-        public override void OnAttached()
+        // ── Faces ───────────────────────────────────────────────────────────────────────────
+
+        /// <summary>The bg and fill faces' parent: <c>MaskWrapper</c> once a mask was needed, else the root.</summary>
+        private RectTransform Layers => _maskWrapper != null ? _maskWrapper : RectTransform;
+
+        private UnityImage EnsureBgImage()
         {
-            // MaskWrapper: stretch wrapper around Bg + Fill. UI.Mask + UnityImage attached
-            // lazily when mask= setter runs (PB-D7 / PB-D8).
-            var maskRt = ProceduralBuilders.AddChild(RectTransform, "MaskWrapper");
+            if (_bgImage == null)
+            {
+                _bgImage = NewImageFace(BgName, Layers, _bgSprite ? _bgSpriteRef : null, _bgSpec);
+                OrderFaces();
+            }
+            return _bgImage;
+        }
 
-            // Bg: pre-built but inactive until bg=/bgColor= sets it (PB-D8 / PB-D9 / PB-D10).
-            var bgRt = ProceduralBuilders.AddChild(maskRt, "Bg");
-            bgRt.gameObject.SetActive(false);
-            _bg = bgRt.gameObject.AddComponent<UnityImage>();
-            _bg.raycastTarget = false;
+        private UnityImage EnsureFillImage()
+        {
+            if (_fillImage == null)
+            {
+                _fillImage = NewImageFace(FillName, Layers, _fillSprite ? _fillSpriteRef : null, _fillSpec);
+                OrderFaces();
+            }
+            return _fillImage;
+        }
 
-            // Fill: always present; reconcile writes its anchors or fillAmount.
-            _fill = ProceduralBuilders.AddImage(maskRt, "Fill", raycast: false);
+        private UnityImage EnsureFrameImage()
+        {
+            if (_frameImage == null)
+            {
+                _frameImage = NewImageFace(FrameName, RectTransform, _frameSprite ? _frameSpriteRef : null, _frameSpec);
+                OrderFaces();
+            }
+            return _frameImage;
+        }
 
-            // Frame: pre-built but inactive until frame= sets it. PB-D16: raycast off.
-            var frameRt = ProceduralBuilders.AddChild(RectTransform, "Frame");
-            frameRt.gameObject.SetActive(false);
-            _frame = frameRt.gameObject.AddComponent<UnityImage>();
-            _frame.raycastTarget = false;
+        private ProceduralPanel BuildBgPanel()
+        {
+            _bgPanel = NewPanelFace(BgSurfaceName, Layers);
+            OrderFaces();
+            return _bgPanel;
+        }
+
+        private ProceduralPanel BuildFillPanel()
+        {
+            _fillPanel = NewPanelFace(FillSurfaceName, Layers);
+            OrderFaces();
+            return _fillPanel;
+        }
+
+        private ProceduralPanel BuildFramePanel()
+        {
+            _framePanel = NewPanelFace(FrameSurfaceName, RectTransform);
+            OrderFaces();
+            return _framePanel;
+        }
+
+        /// <summary>An Image face, click-through (PB-D16), built from the layer's recorded state.</summary>
+        private UnityImage NewImageFace(string name, RectTransform parent, Sprite sprite, in ColorSpec colour)
+        {
+            var image = ProceduralBuilders.AddImage(parent, name, raycast: false);
+            if (sprite != null)
+            {
+                image.sprite = sprite;
+                ProceduralBuilders.AutoSlice(image);
+            }
+            if (!colour.Equals(White)) ColorApplier.Apply(image, colour);
+            if (_tint != null) ImageTint.Apply(image, _tint);
+            return image;
+        }
+
+        /// <summary>
+        /// An SDF face: stretched over its parent, click-through like every layer of the bar. No
+        /// <c>LayoutElement(ignoreLayout)</c> — that is for a surface under a host with a layout group, and neither
+        /// the root nor <c>MaskWrapper</c> has one.
+        /// </summary>
+        private static ProceduralPanel NewPanelFace(string name, RectTransform parent)
+        {
+            var panel = ProceduralBuilders.AddChild(parent, name).gameObject.AddComponent<ProceduralPanel>();
+            panel.SetRaycastTarget(false);
+            return panel;
+        }
+
+        /// <summary>
+        /// Puts the faces in drawing order — the bg's two, the fill's two, then the frame's two — whichever was built
+        /// first. Under the root the wrapper, when there is one, holds the bg and fill faces at index 0; anything else
+        /// hung on the root later stays above the faces.
+        /// </summary>
+        private void OrderFaces()
+        {
+            var index = 0;
+            Place(_bgImage, ref index);
+            Place(_bgPanel, ref index);
+            Place(_fillImage, ref index);
+            Place(_fillPanel, ref index);
+            if (_maskWrapper != null) index = 1;
+            Place(_frameImage, ref index);
+            Place(_framePanel, ref index);
+        }
+
+        private static void Place(Component face, ref int index)
+        {
+            if (face == null) return;
+            var t = face.transform;
+            if (t.GetSiblingIndex() != index) t.SetSiblingIndex(index);
+            index++;
+        }
+
+        private static void Show(Component face, bool on)
+        {
+            if (face != null && face.gameObject.activeSelf != on) face.gameObject.SetActive(on);
+        }
+
+        /// <summary>
+        /// The wrapper the clip mask sits on, built the first time one is needed: stretched, first under the root, and
+        /// the bg and fill faces built before it move in, in drawing order (their rects are local and the wrapper is
+        /// the whole bar, so nothing moves on screen). The frame stays outside — it is never clipped.
+        /// </summary>
+        private RectTransform EnsureMaskWrapper()
+        {
+            if (_maskWrapper != null) return _maskWrapper;
+            _maskWrapper = ProceduralBuilders.AddChild(RectTransform, MaskWrapperName);
+            _maskWrapper.SetSiblingIndex(0);
+            MoveIntoWrapper(_bgImage);
+            MoveIntoWrapper(_bgPanel);
+            MoveIntoWrapper(_fillImage);
+            MoveIntoWrapper(_fillPanel);
+            OrderFaces();
+            return _maskWrapper;
+        }
+
+        private void MoveIntoWrapper(Component face)
+        {
+            if (face != null) face.transform.SetParent(_maskWrapper, worldPositionStays: false);
         }
     }
 }

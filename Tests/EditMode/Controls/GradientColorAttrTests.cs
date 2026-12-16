@@ -67,7 +67,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var s = Open("<Progress id='p' fillColor='#ffffff,#000000'/>");
             var fill = s.Get<Progress>("p").GameObject.transform
-                        .Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+                        .Find("Fill").GetComponent<UnityImage>();
             var tint = fill.GetComponent<GradientTint>();
             Assert.IsNotNull(tint, "GradientTint must be present on fill");
             Assert.IsTrue(tint.enabled, "GradientTint must be enabled on fill");
