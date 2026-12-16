@@ -486,7 +486,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var e = Lift(row);
             Move(SourceOf(row), e, Offset(Content, e.pressPosition, 30f, -100f));
             var carried = Host(row).anchoredPosition;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            ScrollList.RelayoutFlow(Content);   // a layout pass over the window (the list places its rows itself)
 
             Assert.IsNull(Content.Find(DragSession.PlaceholderName), "no placeholder among the window's rows");
             Assert.AreEqual(_list.SlotCount, Content.childCount, "Content holds exactly the window's rows");
@@ -504,7 +504,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var row = RowShowing("i2");
             var e = Lift(row);
             Move(SourceOf(row), e, Offset(Content, e.pressPosition, 0f, -60f));
-            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            ScrollList.RelayoutFlow(Content);   // a layout pass over the window (the list places its rows itself)
 
             Assert.IsNull(Content.Find(DragSession.PlaceholderName), "no placeholder");
             Assert.AreEqual(after, TopOf(Host(RowShowing("i3"))), 0.5f, "the row after it did not move up");
@@ -563,7 +563,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             Assert.AreSame(row, RowShowing("i5"), "guard: the key kept the row on its item");
             var at = Host(row).anchoredPosition;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            ScrollList.RelayoutFlow(Content);   // a layout pass over the window (the list places its rows itself)
             Assert.AreEqual(at, Host(row).anchoredPosition, "it already sits where the layout puts it (item 0's cell)");
             AssertListClean();
         }
@@ -579,7 +579,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             DragOnto(row, _slot);
 
             var at = Host(row).anchoredPosition;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(Content);
+            ScrollList.RelayoutFlow(Content);   // a layout pass over the window (the list places its rows itself)
             Assert.AreEqual(at, Host(row).anchoredPosition, "it already sits where the layout puts it (the first row)");
         }
 

@@ -21,7 +21,16 @@ namespace PromptUGUI.Controls
         // ScrollList root carries no ILayoutElement, so inside a stack a HugElement has to publish it
         // (FND §1.4.3).
         float IHugContent.ContentSize(int axis)
-            => _content != null ? LayoutUtility.GetPreferredSize(_content, axis) : 0f;
+        {
+            if (_content == null) return 0f;
+            // Content's group is off while the rows lay out on their own (spec 2026-12-16-virtual-list-rows §3.2), and
+            // LayoutUtility skips a disabled element: read what the list's own placing pass computed.
+            if (RowsLayOutThemselves && _layoutGroup != null)
+                return axis == 1
+                    ? Mathf.Max(_layoutGroup.minHeight, _layoutGroup.preferredHeight)
+                    : Mathf.Max(_layoutGroup.minWidth, _layoutGroup.preferredWidth);
+            return LayoutUtility.GetPreferredSize(_content, axis);
+        }
 
         private protected override GameObject SurfaceHost => GameObject;
         private UnityImage _frame;
@@ -233,6 +242,8 @@ namespace PromptUGUI.Controls
             _held = hold ? rowHost : null;
             if (column != null) column.Held = _held;
             if (grid != null) grid.Held = _held;
+            // The group is off (spec 2026-12-16-virtual-list-rows §3.2): the released row goes back to its place now.
+            if (!hold && RowsLayOutThemselves) LayOutRows(everyRow: false);
             return hold;
         }
 
@@ -787,6 +798,7 @@ namespace PromptUGUI.Controls
             }
             ApplyGroupMetrics();
             ApplyCrossAxisClip();
+            SyncContentDrive();
 
             // The bar follows the axis: not built here (an authored one may still be on its way —
             // children instantiate after PreConfigureContent), just pointed the right way if present.
@@ -1366,6 +1378,13 @@ namespace PromptUGUI.Controls
                 case VerticalLayoutGroup v: v.spacing = _spacingV; break;
             }
             _layoutGroup.padding = new RectOffset(_padL, _padR, _padT, _padB);
+            // The group is off while the rows lay out on their own: its SetDirty does nothing. Place them again in the next
+            // canvas update, and measure again at the next tick — the rest of a ReSolve may still be writing the rows.
+            if (RowsLayOutThemselves)
+            {
+                _remeasure = true;
+                RequestRowsLayout();
+            }
         }
 
         // "X" | "V,H" —— 与 <Grid spacing> 和两段 padding 同序（竖向在前）。
@@ -1939,6 +1958,12 @@ namespace PromptUGUI.Controls
         {
             var made = _templates.FactoryOf(kind)(_content);
             if (_templates.Count > 1 && made != null) _rowKind[made] = kind;
+            // A virtual column's row keeps its preferred height on its own (spec 2026-12-16-virtual-list-rows §3.2).
+            if (_virtual && !_virtualGrid && made != null)
+            {
+                var host = HostOf(made);
+                if (host != null) host.gameObject.AddComponent<VirtualRowFitter>().Owner = this;
+            }
             _table?.PrepareRow(made);
             return made;
         }
@@ -1955,6 +1980,184 @@ namespace PromptUGUI.Controls
         {
             if (_virtualGrid || _templates == null || _templates.Count < 2) return;
             for (var j = 0; j < count; j++) _model.SetKind(j, KindOfItem(j));
+        }
+
+        // ───── rows lay out on their own (spec 2026-12-16-virtual-list-rows §3.2) ─────
+
+        /// <summary>
+        /// A windowing list places its rows itself: Content's group and fitter are off, so each row is its own layout root —
+        /// a change inside one lays out that row alone — and a sync lays out only the rows it has just bound.
+        /// </summary>
+        internal bool RowsLayOutThemselves => Windowing;
+
+        // The rows the current sync bound: laid out in full by the next placing pass; the others only move.
+        private readonly HashSet<IControl> _freshRows = new();
+        private readonly List<float> _widths = new();
+        // Our own placing pass is running: a row fitter reporting from inside it reports to us.
+        private bool _placingRows;
+        private RowsPlacing _rowsPlacing;
+
+        /// <summary>
+        /// Content's group and fitter are on for a list that lays its rows out through uGUI, off while the rows lay out on
+        /// their own. The group stays on Content either way: a row root still sees a layout-group parent (a disabled one counts,
+        /// as in the pool), and its four layout methods are how the list places the rows.
+        /// </summary>
+        private void SyncContentDrive()
+        {
+            if (_layoutGroup == null || _content == null) return;
+            var self = RowsLayOutThemselves;
+            // The fitter first: the group's OnDisable marks Content for a rebuild, which an enabled fitter would make real.
+            var fitter = _content.GetComponent<ContentSizeFitter>();
+            if (fitter != null && fitter.enabled == self) fitter.enabled = !self;
+            if (_layoutGroup.enabled == self) _layoutGroup.enabled = !self;
+        }
+
+        /// <summary>
+        /// Places the rows with Content's group, without letting uGUI walk into them: across (each row's width), a full
+        /// layout of the rows just bound and of those whose width changed — a row fitter sets each to its preferred height —
+        /// then down (positions), and Content's height from the group's. <paramref name="everyRow"/> lays out every row (a
+        /// remeasure after a resize or a ReSolve).
+        /// </summary>
+        internal void LayOutRows(bool everyRow)
+        {
+            var group = _layoutGroup;
+            if (group == null || _content == null)
+            {
+                _freshRows.Clear();
+                return;
+            }
+            var wasPlacing = _placingRows;
+            _placingRows = true;
+            try
+            {
+                var grid = group is GridLayoutGroup;
+                PlaceAcross(group);
+                // A grid's cells are cellSize: give them their height before their own layout fills it.
+                if (grid) PlaceDown(group);
+                var laidOut = false;
+                for (var j = 0; j < _slots.Count; j++)
+                {
+                    var host = HostOf(_slots[j]);
+                    if (host == null || !host.gameObject.activeInHierarchy) continue;
+                    if (!everyRow && !_freshRows.Contains(_slots[j]) && !WidthChanged(j, host)) continue;
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(host);
+                    laidOut = true;
+                }
+                // A row laid out for the first time may want to be wider than the column (its min width): across once more.
+                if (laidOut && !grid && PlaceAcross(group))
+                {
+                    for (var j = 0; j < _slots.Count; j++)
+                    {
+                        var host = HostOf(_slots[j]);
+                        if (host != null && host.gameObject.activeInHierarchy && WidthChanged(j, host))
+                            LayoutRebuilder.ForceRebuildLayoutImmediate(host);
+                    }
+                }
+                if (!grid) PlaceDown(group);
+            }
+            finally
+            {
+                _placingRows = wasPlacing;
+                _freshRows.Clear();
+            }
+        }
+
+        // Across: each row's width and x. Records the widths it found first; true when any row's width changed.
+        private bool PlaceAcross(LayoutGroup group)
+        {
+            _widths.Clear();
+            for (var j = 0; j < _slots.Count; j++)
+            {
+                var host = HostOf(_slots[j]);
+                _widths.Add(host != null ? host.rect.width : 0f);
+            }
+            group.CalculateLayoutInputHorizontal();
+            group.SetLayoutHorizontal();
+            for (var j = 0; j < _slots.Count; j++)
+            {
+                var host = HostOf(_slots[j]);
+                if (host != null && WidthChanged(j, host)) return true;
+            }
+            return false;
+        }
+
+        // Down: Content's height, then each row's place in it.
+        private void PlaceDown(LayoutGroup group)
+        {
+            group.CalculateLayoutInputVertical();
+            // Content takes the group's height first — as the ContentSizeFitter did, a self controller laid out before the
+            // group: the group shares out Content's own height, and any other value would stretch or squash the rows.
+            var height = Mathf.Max(group.minHeight, group.preferredHeight);
+            if (Mathf.Abs(_content.rect.height - height) > 0.001f)
+                _content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            group.SetLayoutVertical();
+        }
+
+        private bool WidthChanged(int slot, RectTransform host) =>
+            slot < _widths.Count && Mathf.Abs(host.rect.width - _widths[slot]) > 0.001f;
+
+        /// <summary>A row fitter gave its row a new height while uGUI laid the row out on its own.</summary>
+        internal void OnRowResized()
+        {
+            if (_placingRows || _inSync || _disposed || !RowsLayOutThemselves) return;
+            _remeasure = true;   // the model catches up at the next tick, as it did when Content was laid out whole
+            RequestRowsLayout();
+        }
+
+        /// <summary>A row was shown or hidden on its own (not with the list, not into the pool).</summary>
+        internal void OnRowShownOrHidden(Transform row)
+        {
+            if (_placingRows || _inSync || _disposed || !RowsLayOutThemselves) return;
+            if (row == null || row.parent != _content || !_content.gameObject.activeInHierarchy) return;
+            _remeasure = true;
+            RequestRowsLayout();
+        }
+
+        /// <summary>
+        /// Places the rows again at the end of the next canvas update's layout — after uGUI has laid out whichever rows were
+        /// dirty — so the rows after a row that changed height follow it in the same frame. Asking twice is one placing.
+        /// </summary>
+        private void RequestRowsLayout()
+        {
+            _rowsPlacing ??= new RowsPlacing(this);
+            CanvasUpdateRegistry.RegisterCanvasElementForLayoutRebuild(_rowsPlacing);
+        }
+
+        /// <summary>Lays <paramref name="parent"/>'s children out now: through its list when that list's rows lay out on their own.</summary>
+        internal static void RelayoutFlow(RectTransform parent)
+        {
+            if (parent == null) return;
+            if (parent.TryGetComponent<ScrollListContentMarker>(out var marker) && marker.Owner != null
+                && marker.Owner.RowsLayOutThemselves && !marker.Owner._disposed)
+            {
+                marker.Owner.LayOutRows(everyRow: false);
+                return;
+            }
+            LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+        }
+
+        /// <summary>The list's place in the canvas update's layout queue: it acts at PostLayout, after every row's own layout.</summary>
+        private sealed class RowsPlacing : ICanvasElement
+        {
+            private readonly ScrollList _list;
+
+            internal RowsPlacing(ScrollList list) => _list = list;
+
+            public Transform transform => _list._content;
+
+            public void Rebuild(CanvasUpdate executing)
+            {
+                if (executing != CanvasUpdate.PostLayout) return;
+                if (_list._disposed || _list._inSync || !_list.RowsLayOutThemselves) return;
+                if (_list._content == null || !_list._content.gameObject.activeInHierarchy) return;
+                _list.LayOutRows(everyRow: false);
+            }
+
+            public void LayoutComplete() { }
+
+            public void GraphicUpdateComplete() { }
+
+            public bool IsDestroyed() => _list._disposed || _list._content == null;
         }
 
         // ───── virtual mode (spec 2026-09-29-scrolllist-virtualization §5) ─────
@@ -2021,6 +2224,7 @@ namespace PromptUGUI.Controls
             DragSession.BeforeStructureChange(_content);
             DropPin();
             SyncViewportLink();   // windowing from the first push on
+            SyncContentDrive();   // and the rows lay out on their own
             Anchor anchor;
             if (!_bound || _slotsTemplate != _itemTemplate)
             {
@@ -2232,7 +2436,7 @@ namespace PromptUGUI.Controls
             {
                 ParkAll();
                 group.Leading = group.Trailing = 0f;
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: false);
                 return;
             }
             if (!_model.HasEstimate)
@@ -2242,7 +2446,7 @@ namespace PromptUGUI.Controls
                 Reconcile(seed, seed, bindAll: true);
                 group.Leading = _model.ExtentBefore(seed);
                 group.Trailing = _model.ExtentAfter(seed);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: remeasure);
                 MeasureWindow();
             }
             var realizedFirst = _slotIndex.Count > 0 ? _slotIndex[0] : -1;
@@ -2266,7 +2470,8 @@ namespace PromptUGUI.Controls
                 if (realize) Reconcile(first, last, bindAll);
                 group.Leading = leading;
                 group.Trailing = trailing;
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                // Only the rows just bound (or resized across) are laid out; the others only move (spec 2026-12-16 §3.2).
+                LayOutRows(everyRow: remeasure);
                 if (realize || remeasure) MeasureWindow();
                 realizedFirst = first;
                 realizedLast = last;
@@ -2289,7 +2494,7 @@ namespace PromptUGUI.Controls
             {
                 ParkAll();
                 group.SetWindow(0, 0);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: false);
                 return;
             }
             var s = ResolveScroll(anchor, view, isPush);
@@ -2307,7 +2512,7 @@ namespace PromptUGUI.Controls
                 WarnHiddenCells();
             }
             group.SetWindow(first, _grid.Count);
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+            LayOutRows(everyRow: false);
         }
 
         /// <summary>
@@ -2466,6 +2671,8 @@ namespace PromptUGUI.Controls
             }
             foreach (var j in _toBind)
             {
+                // Bound now: laid out in full by the sync's placing pass (spec 2026-12-16-virtual-list-rows §3.2).
+                _freshRows.Add(_slots[j]);
                 try
                 {
                     if (_virtualGrid) FitCell(HostOf(_slots[j]));

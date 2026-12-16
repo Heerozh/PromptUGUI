@@ -302,7 +302,9 @@ namespace PromptUGUI.Tests.EditMode.Controls
             ScrollTo(list, 4f + Pitch * 100f);
 
             UI.Variants.Set("alt", true);
-            LayoutRebuilder.ForceRebuildLayoutImmediate(ContentOf(list));   // no tick yet
+            // No tick yet: the canvas update places the cells — the list's own placing pass, since its cells lay out on
+            // their own (spec 2026-12-16-virtual-list-rows §3.2).
+            Canvas.ForceUpdateCanvases();
 
             AssertCellsOnTheirItems(list, columns: 6, cellW: 40f, cellH: 30f);
         }

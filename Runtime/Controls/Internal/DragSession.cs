@@ -208,7 +208,7 @@ namespace PromptUGUI.Controls.Internal
                 if (Host == null) return;
                 if (_inFlowGroup)
                 {
-                    if (Parent != null) LayoutRebuilder.ForceRebuildLayoutImmediate(Parent);
+                    if (Parent != null) ScrollList.RelayoutFlow(Parent);
                     Home = Host.anchoredPosition;
                 }
                 else
@@ -238,7 +238,7 @@ namespace PromptUGUI.Controls.Internal
                     {
                         // Home is where the layout puts it NOW (spec 2026-12-12-virtual-list-drag §5.4): a push in OnDrop
                         // may have moved its row since the structure was put back (a keyed list re-orders its rows).
-                        LayoutRebuilder.ForceRebuildLayoutImmediate(Parent);
+                        ScrollList.RelayoutFlow(Parent);
                         Home = Host.anchoredPosition;
                     }
                     else
@@ -818,7 +818,7 @@ namespace PromptUGUI.Controls.Internal
                 var rt = lc.LayoutHost;
                 // The answer the layout gives AFTER whatever the drop changed.
                 if (rt.parent is RectTransform parent && parent.GetComponent<LayoutGroup>() != null)
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+                    ScrollList.RelayoutFlow(parent);
                 var rect = LiftLayer.ScreenRect(rt, LiftLayer.CameraOf(rt));
                 if (!SettleFlight.OutOfSight(rt, rect))
                 {
