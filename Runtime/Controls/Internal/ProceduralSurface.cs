@@ -39,6 +39,11 @@ namespace PromptUGUI.Controls.Internal
         private readonly GameObject _host;
         private readonly Selectable _selectable;
 
+        // Face mode (spec 2026-12-16 progress-slim §3.5): the panel is a node of its own that the control places,
+        // and the colour it rests on comes from the control rather than from an Image it replaces.
+        private readonly System.Func<ProceduralPanel> _create;
+        private readonly System.Func<ColorSpec> _restingFill;
+
         private GameObject _node;
         private ProceduralPanel _panel;
         private UnityImage _hostImage;
@@ -67,6 +72,20 @@ namespace PromptUGUI.Controls.Internal
             _selectable = selectable;
             _hostImage = host != null ? host.GetComponent<UnityImage>() : null;
             _originalTarget = selectable != null ? selectable.targetGraphic : null;
+        }
+
+        /// <summary>
+        /// Face mode: the panel is not a backing layer under an Image but a face of its own — a sibling of the Image it
+        /// alternates with, both built by the control the first time they draw (<c>&lt;Progress&gt;</c>, spec 2026-12-16
+        /// progress-slim). The control puts the node where it wants it and shows or hides its own Image; this surface
+        /// only switches the panel and tracks the pass's declarations, as in the other mode.
+        /// </summary>
+        /// <param name="create">Builds the panel's node, placed and click-through. Called once, the first time the surface draws.</param>
+        /// <param name="restingFill">The fill when no <see cref="SetFill"/> came this pass — the control's current colour for the layer.</param>
+        internal ProceduralSurface(System.Func<ProceduralPanel> create, System.Func<ColorSpec> restingFill)
+        {
+            _create = create;
+            _restingFill = restingFill;
         }
 
         internal bool IsActive => _active;
@@ -115,8 +134,8 @@ namespace PromptUGUI.Controls.Internal
             // Re-asserted every pass, not just at creation: the control may grow a content holder
             // (StateOffsetInstaller) AFTER the surface exists, and a new sibling appended above the
             // surface would paint over it. Cheap — SetSiblingIndex on an already-correct index is a
-            // no-op.
-            if (_node != null && _node.transform.GetSiblingIndex() != 0)
+            // no-op. A face is placed by its control instead.
+            if (_create == null && _node != null && _node.transform.GetSiblingIndex() != 0)
                 _node.transform.SetSiblingIndex(0);
 
             if (on)
@@ -128,6 +147,7 @@ namespace PromptUGUI.Controls.Internal
                 // touch the colour), so it can be read straight off.
                 if (_hasFill) _panel.SetFill(_fill);
                 else if (_hostImage != null) _panel.SetFill(ColorSpec.Solid(_hostImage.color));
+                else if (_restingFill != null) _panel.SetFill(_restingFill());
                 Retire();
             }
             else
@@ -215,6 +235,13 @@ namespace PromptUGUI.Controls.Internal
         private ProceduralPanel EnsurePanel()
         {
             if (_panel != null) return _panel;
+
+            if (_create != null)
+            {
+                _panel = _create();
+                _node = _panel.gameObject;
+                return _panel;
+            }
 
             _node = new GameObject(NodeName, typeof(RectTransform)) { layer = _host.layer };
             var rt = (RectTransform)_node.transform;

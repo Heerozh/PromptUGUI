@@ -19,9 +19,14 @@ namespace PromptUGUI.Tests.EditMode.Controls
     ///
     /// <para>Three of them differ on purpose and are called out where it matters:
     /// <c>&lt;Slider&gt;</c> keeps <c>targetGraphic</c> on its handle (spec §13.1),
-    /// <c>&lt;Progress&gt;</c> keeps its surface inside a Bg layer that ships switched off, and
+    /// <c>&lt;Progress&gt;</c> builds its layers as faces of their own (below), and
     /// <c>&lt;TabMenu&gt;</c>'s surface is its popup panel rather than the face of its handle.
     /// A fourth, <c>&lt;Cooldown&gt;</c>, is a surface from the start whenever its fill is a colour.</para>
+    ///
+    /// <para><c>&lt;Progress&gt;</c>'s surfaces are in face mode (spec 2026-12-16 progress-slim): the SDF panel
+    /// (<c>FillSurface</c>) is a sibling of the Image it alternates with, both built the first time they draw, so the
+    /// contracts about a panel inside the layer whose Image it retires do not describe it. Its own contract is pinned
+    /// at the end.</para>
     /// </summary>
     public class ProceduralSurfaceRolloutTests
     {
@@ -29,6 +34,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [TearDown] public void TearDown() => UI.ResetForTests();
 
         private static string[] Tags => ProceduralSurfaceRules.SurfaceTags.OrderBy(t => t).ToArray();
+
+        /// <summary>The controls whose surfaces are faces of their own, not backing layers under a host Image.</summary>
+        private static readonly string[] FaceTags = { "Progress" };
+
+        private static string[] HostImageTags => Tags.Where(t => !FaceTags.Contains(t)).ToArray();
 
         // <Collapsible> owns its own height (header + body, PUI-COLLAPSIBLE-HEIGHT) — it is the one
         // surface control an author cannot give one to, so this fixture asks for the bar's height
@@ -65,7 +75,8 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private static ProceduralPanel PanelIn(Control c)
         {
             foreach (var p in c.GameObject.GetComponentsInChildren<ProceduralPanel>(true))
-                if (p.gameObject.name == ProceduralSurface.NodeName) return p;
+                if (p.gameObject.name == ProceduralSurface.NodeName || p.gameObject.name == Progress.FillSurfaceName)
+                    return p;
             return null;
         }
 
@@ -120,7 +131,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [Test]
         public void EveryWiredControl_SurfaceInheritsTheHostImagesHitRole()
         {
-            foreach (var tag in Tags)
+            foreach (var tag in HostImageTags)
             {
                 var panel = PanelIn(Load(tag, "radius='8' color='#3366ff'"));
                 var host = panel.transform.parent.GetComponent<UnityImage>();
@@ -135,7 +146,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [Test]
         public void EveryWiredControl_LeavingProceduralMode_ReenablesTheImage()
         {
-            foreach (var tag in Tags)
+            foreach (var tag in HostImageTags)
             {
                 var c = Load(tag, $"radius.mobile='8' {WithAnImageToFallBackTo(tag)}");
                 UI.Variants.Set("mobile", true);
@@ -174,7 +185,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [Test]
         public void EveryWiredControl_SurfaceCoversItsHostLayerExactly()
         {
-            foreach (var tag in Tags)
+            foreach (var tag in HostImageTags)
             {
                 var rt = (RectTransform)PanelIn(Load(tag, "radius='8'")).transform;
                 Assert.AreEqual(Vector2.zero, rt.anchorMin, tag);
@@ -214,7 +225,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         [Test]
         public void EveryWiredControl_RetiresTheHostImage_WithoutDestroyingIt()
         {
-            foreach (var tag in Tags)
+            foreach (var tag in HostImageTags)
             {
                 var host = PanelIn(Load(tag, "radius='8'")).transform.parent.GetComponent<UnityImage>();
 
@@ -243,7 +254,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
                 Assert.AreSame(go, c.GameObject, $"<{tag}>: a variant flip must never rebuild");
                 Assert.AreSame(panel, PanelIn(c), $"<{tag}>: nor re-create the surface");
                 Assert.AreEqual(1, go.GetComponentsInChildren<ProceduralPanel>(true)
-                        .Count(p => p.gameObject.name == ProceduralSurface.NodeName),
+                        .Count(p => p.gameObject.name == panel.gameObject.name),
                     $"<{tag}>: surfaces must not stack");
 
                 UI.Variants.Set("mobile", false);
@@ -311,21 +322,20 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         /// <summary>
-        /// Progress ships its Bg layer switched off — it only appears once <c>bg=</c> or
-        /// <c>bgColor=</c> is authored. Since spec 2026-09-18 the primary surface is the FILL; the
-        /// colour bg only borrows <c>radius</c> through an inner surface of its own.
+        /// Progress builds no bg layer until <c>bg=</c> or <c>bgColor=</c> is authored. Since spec 2026-09-18 the
+        /// primary surface is the FILL; the colour bg only borrows <c>radius</c> through an inner surface of its own.
         /// </summary>
         [Test]
         public void Progress_BgLayerFollowsBgColor_AndBorrowsTheRadius()
         {
             var plain = Load("Progress", "");
-            Assert.IsFalse(plain.GameObject.transform.Find("MaskWrapper/Bg").gameObject.activeSelf,
-                "guard: Bg still ships off");
+            Assert.IsNull(plain.GameObject.transform.Find(Progress.BgName), "guard: no bg layer without a declaration");
 
             var c = Load("Progress", "radius='8' bgColor='#3366ff'");
-            var bg = c.GameObject.transform.Find("MaskWrapper/Bg").gameObject;
+            var bg = c.GameObject.transform.Find(Progress.BgSurfaceName);
 
-            Assert.IsTrue(bg.activeSelf);
+            Assert.IsTrue(bg.gameObject.activeSelf);
+            Assert.IsTrue(bg.GetComponent<ProceduralPanel>().IsPanelVisible);
             Assert.IsTrue(PanelIn(c).IsPanelVisible);
         }
 
@@ -334,9 +344,42 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var c = Load("Progress", "radius='8'");
 
-            Assert.IsFalse(c.GameObject.transform.Find("MaskWrapper/Bg").gameObject.activeSelf,
+            Assert.IsNull(c.GameObject.transform.Find(Progress.BgName),
                 "radius= shapes the fill; it no longer conjures a white track (spec 2026-09-18 §5.4)");
-            Assert.AreEqual("Fill", PanelIn(c).transform.parent.name, "the surface is the fill's");
+            Assert.IsNull(c.GameObject.transform.Find(Progress.BgSurfaceName));
+            Assert.AreEqual(Progress.FillSurfaceName, PanelIn(c).name, "the surface is the fill's");
+        }
+
+        /// <summary>
+        /// Face mode (spec 2026-12-16 progress-slim): the SDF face is a sibling of the Image face it alternates with,
+        /// stretched over the same parent; the Image face's node stands down while the SDF draws and comes back after;
+        /// and, every layer of a bar being click-through (PB-D16), neither face catches the pointer.
+        /// </summary>
+        [Test]
+        public void Progress_ItsFacesAlternate_AsSiblings()
+        {
+            var c = Load("Progress", "radius.mobile='8'");
+            var root = c.GameObject.transform;
+            var image = root.Find(Progress.FillName);
+            Assume.That(image, Is.Not.Null, "guard: square, the fill starts as an Image");
+
+            UI.Variants.Set("mobile", true);
+            var panel = PanelIn(c);
+            Assert.AreSame(root, panel.transform.parent, "a sibling of the Image face, not inside it");
+            Assert.IsFalse(image.gameObject.activeSelf, "the Image face stands down while the SDF draws");
+            Assert.IsTrue(panel.gameObject.activeSelf);
+            Assert.IsTrue(panel.IsPanelVisible);
+            Assert.IsFalse(panel.raycastTarget);
+            var rt = panel.rectTransform;
+            Assert.AreEqual(Vector2.zero, rt.anchorMin);
+            Assert.AreEqual(Vector2.one, rt.anchorMax);
+            Assert.AreEqual(Vector2.zero, rt.offsetMin);
+            Assert.AreEqual(Vector2.zero, rt.offsetMax);
+
+            UI.Variants.Set("mobile", false);
+            Assert.IsTrue(image.gameObject.activeSelf, "…and comes back when the surface stands down");
+            Assert.IsFalse(panel.gameObject.activeSelf);
+            Assert.IsFalse(image.GetComponent<UnityImage>().raycastTarget);
         }
     }
 }

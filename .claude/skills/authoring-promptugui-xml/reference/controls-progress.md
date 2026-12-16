@@ -111,14 +111,20 @@ A glass fill shows the **scene behind the canvas**, not the `bgColor` beneath it
 
 ## mask × bg 四种组合
 
-| 条件                   | MaskWrapper.UnityImage | MaskWrapper.Mask | MaskWrapper.showMaskGraphic | Bg.SetActive | Frame.SetActive |
-| ---------------------- | ---------------------- | ---------------- | --------------------------- | ------------ | --------------- |
-| 无 mask、无 bg/bgColor | 不挂                   | 不挂             | —                           | false        | (按 frame)      |
-| 无 mask、有 bg/bgColor | 不挂                   | 不挂             | —                           | true         | (按 frame)      |
-| 有 mask、无 bg/bgColor | 挂（sprite=mask）      | 挂               | true                        | false        | (按 frame)      |
-| 有 mask、有 bg/bgColor | 挂（sprite=mask）      | 挂               | false                       | true         | (按 frame)      |
+Layers are built the first time they draw and only switched on and off after; a layer that never drew does not exist.
+`MaskWrapper` is built only once a mask is needed — the bg and fill layers then live inside it (the frame never does,
+it is not clipped).
+
+| 条件                   | `MaskWrapper`                      | `Mask.showMaskGraphic` | bg layer  | frame layer   |
+| ---------------------- | ---------------------------------- | ---------------------- | --------- | ------------- |
+| 无 mask、无 bg/bgColor | not built                          | —                      | not drawn | (per `frame`) |
+| 无 mask、有 bg/bgColor | not built                          | —                      | drawn     | (per `frame`) |
+| 有 mask、无 bg/bgColor | `UnityImage`(sprite=mask) + `Mask` | true                   | not drawn | (per `frame`) |
+| 有 mask、有 bg/bgColor | `UnityImage`(sprite=mask) + `Mask` | false                  | drawn     | (per `frame`) |
 
 `有 mask、无 bg/bgColor` 时 `showMaskGraphic=true` — mask sprite 兼任可见底，一个 sprite 干两件事（圆角胶囊最常见路径）。
+A procedural mask (`maskRadius`, or `radius` auto-tracked for a bitmap fill) puts a `ProceduralPanel` on `MaskWrapper`
+instead of the `UnityImage`, and is always a pure clipper (`showMaskGraphic=false`).
 
 ## Lint 规则
 

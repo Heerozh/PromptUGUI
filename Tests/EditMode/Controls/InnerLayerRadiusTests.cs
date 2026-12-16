@@ -110,9 +110,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var p = Load("Progress", "frameRadius='10' frameColor='#ffd56b'");
 
-            Assert.IsNotNull(SurfaceUnder(p, "Frame"));
-            Assert.IsTrue(p.GameObject.transform.Find("Frame").gameObject.activeSelf,
+            // The frame's SDF face is a sibling of the bar's layers (spec 2026-12-16 progress-slim), not a node
+            // under a Frame Image.
+            var face = p.GameObject.transform.Find("FrameSurface");
+            Assert.IsNotNull(face);
+            Assert.IsTrue(face.gameObject.activeSelf,
                 "asking the frame for a shape has to switch the layer on, same as frameColor does");
+            Assert.AreEqual(10f, face.GetComponent<ProceduralPanel>().CurrentParams.CornerWidth.x);
         }
 
         // ===== Progress: the mask is how a BITMAP bar gets rounded end to end =====
@@ -147,7 +151,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             // an author has for "no mask, thanks" — same contract as <ScrollList mask="">.
             var p = Load("Progress", "radius='12' maskRadius='' bgColor='#22345a'");
 
-            Assert.IsNull(p.GameObject.transform.Find("MaskWrapper").GetComponent<UnityEngine.UI.Mask>());
+            Assert.IsNull(p.GameObject.GetComponentInChildren<UnityEngine.UI.Mask>(true));
         }
 
         [Test]
@@ -168,7 +172,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Progress_NoRadius_StillHasNoMask()
         {
             Assert.IsNull(Load("Progress", "bgColor='#22345a'")
-                .GameObject.transform.Find("MaskWrapper").GetComponent<UnityEngine.UI.Mask>(),
+                .GameObject.GetComponentInChildren<UnityEngine.UI.Mask>(true),
                 "auto-tracking must not conjure a mask nobody asked for");
         }
 

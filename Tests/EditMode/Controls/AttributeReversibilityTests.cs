@@ -63,8 +63,12 @@ namespace PromptUGUI.Tests.EditMode.Controls
         private static Progress OpenProgress(string label, string screenName, string progressAttrs)
             => OpenScreen(label, screenName, $"<Progress id='p' {progressAttrs}/>").Get<Progress>("p");
 
+        // A layer that was never built is not shown either (spec 2026-12-16 progress-slim builds them on first use).
         private static bool ChildActive(Progress p, string path)
-            => p.GameObject.transform.Find(path).gameObject.activeSelf;
+        {
+            var node = p.GameObject.transform.Find(path);
+            return node != null && node.gameObject.activeSelf;
+        }
 
         // ------------------------------------------------------------------
         // Tab.selectedSprite — Tab.cs:277 sets transition=None when a sprite is
@@ -146,15 +150,15 @@ namespace PromptUGUI.Tests.EditMode.Controls
             StubSprites();
 
             var reference = OpenProgress("ref", "R", "bg=''");
-            var expected = ChildActive(reference, "MaskWrapper/Bg");
-            Assume.That(expected, Is.False, "guard: a Progress built with no bg keeps its Bg layer disabled");
+            var expected = ChildActive(reference, "Bg");
+            Assume.That(expected, Is.False, "guard: a Progress built with no bg shows no Bg layer");
 
             var p = OpenProgress("t", "S", $"bg='ui:track' bg.{VariantName}=''");
-            Assume.That(ChildActive(p, "MaskWrapper/Bg"), Is.True, "guard: the authored bg enables the layer");
+            Assume.That(ChildActive(p, "Bg"), Is.True, "guard: the authored bg enables the layer");
 
             UI.Variants.Set(VariantName, true);
 
-            Assert.AreEqual(expected, ChildActive(p, "MaskWrapper/Bg"),
+            Assert.AreEqual(expected, ChildActive(p, "Bg"),
                 "clearing bg must hide the Bg layer — it currently stays visible with a stale sprite");
         }
 
@@ -165,7 +169,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             var reference = OpenProgress("ref", "R", "frame=''");
             var expected = ChildActive(reference, "Frame");
-            Assume.That(expected, Is.False, "guard: a Progress built with no frame keeps its Frame layer disabled");
+            Assume.That(expected, Is.False, "guard: a Progress built with no frame shows no Frame layer");
 
             var p = OpenProgress("t", "S", $"frame='ui:fr' frame.{VariantName}=''");
             Assume.That(ChildActive(p, "Frame"), Is.True, "guard: the authored frame enables the layer");

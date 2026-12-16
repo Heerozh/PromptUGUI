@@ -41,23 +41,19 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void Empty_Progress_Has_MaskWrapper_Fill_Frame_Children()
+        public void Empty_Progress_Has_Only_Its_Fill()
         {
+            // Layers are built the first time they draw (spec 2026-12-16 progress-slim): the fill always draws
+            // (PB-D7); bg, frame and the mask wrapper wait for a declaration.
             var p = Open("<Progress id='p'/>");
-            var maskWrapper = p.GameObject.transform.Find("MaskWrapper") as RectTransform;
-            var bg = p.GameObject.transform.Find("MaskWrapper/Bg") as RectTransform;
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
-            var frame = p.GameObject.transform.Find("Frame") as RectTransform;
-            Assert.IsNotNull(maskWrapper, "MaskWrapper RT");
-            Assert.IsNotNull(bg, "Bg RT (inside MaskWrapper)");
-            Assert.IsNotNull(fill, "Fill RT (inside MaskWrapper)");
-            Assert.IsNotNull(frame, "Frame RT");
-            Assert.IsFalse(bg.gameObject.activeSelf, "Bg starts disabled");
-            Assert.IsFalse(frame.gameObject.activeSelf, "Frame starts disabled");
-            Assert.IsNull(maskWrapper.gameObject.GetComponent<UnityMask>(),
-                "no mask= → no UI.Mask on MaskWrapper");
-            Assert.IsNull(maskWrapper.gameObject.GetComponent<UnityImage>(),
-                "no mask= → no UnityImage on MaskWrapper");
+            var root = p.GameObject.transform;
+            Assert.AreEqual(1, root.childCount, "only the fill");
+            var fill = root.Find("Fill") as RectTransform;
+            Assert.IsNotNull(fill, "Fill RT, directly under the root");
+            Assert.IsNotNull(fill.GetComponent<UnityImage>());
+            Assert.IsNull(root.Find("MaskWrapper"), "no mask= → no MaskWrapper");
+            Assert.IsNull(root.Find("Bg"), "no bg= / bgColor= → no Bg");
+            Assert.IsNull(root.Find("Frame"), "no frame= / frameColor= → no Frame");
         }
 
         [Test]
@@ -94,7 +90,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_Horizontal_Value_Half_Anchors_Right_At_Half()
         {
             var p = Open("<Progress id='p' value='0.5'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(Vector2.zero, fill.anchorMin);
             Assert.AreEqual(new Vector2(0.5f, 1f), fill.anchorMax);
             Assert.AreEqual(Vector2.zero, fill.offsetMin);
@@ -105,7 +101,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_Horizontal_Value_Zero_Fill_Is_Zero_Width()
         {
             var p = Open("<Progress id='p' value='0'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(0f, 1f), fill.anchorMax);
         }
 
@@ -113,7 +109,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_Horizontal_Value_One_Fill_Full_Width()
         {
             var p = Open("<Progress id='p' value='1'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(1f, 1f), fill.anchorMax);
             Assert.AreEqual(Vector2.zero, fill.offsetMin, "offsetMin must be zeroed by ReconcileFill");
         }
@@ -122,7 +118,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Value_Setter_At_Runtime_Reconciles_Fill()
         {
             var p = Open("<Progress id='p' value='0.2'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(0.2f, 1f), fill.anchorMax, "initial XML state");
             p.Value = 0.7f;
             Assert.AreEqual(new Vector2(0.7f, 1f), fill.anchorMax, "runtime setter must repaint Fill");
@@ -132,7 +128,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_ReverseHorizontal_Anchors_From_Right()
         {
             var p = Open("<Progress id='p' value='0.25' direction='reverse-horizontal'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(0.75f, 0f), fill.anchorMin);
             Assert.AreEqual(new Vector2(1f, 1f), fill.anchorMax);
         }
@@ -141,7 +137,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_Vertical_Anchors_From_Bottom()
         {
             var p = Open("<Progress id='p' value='0.4' direction='vertical'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(Vector2.zero, fill.anchorMin);
             Assert.AreEqual(new Vector2(1f, 0.4f), fill.anchorMax);
         }
@@ -150,7 +146,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Scale_ReverseVertical_Anchors_From_Top()
         {
             var p = Open("<Progress id='p' value='0.4' direction='reverse-vertical'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(0f, 0.6f), fill.anchorMin);
             Assert.AreEqual(new Vector2(1f, 1f), fill.anchorMax);
         }
@@ -159,7 +155,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Direction_Setter_At_Runtime_Reconciles_Fill()
         {
             var p = Open("<Progress id='p' value='0.4'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(0.4f, 1f), fill.anchorMax, "initial horizontal");
             p.Direction = "vertical";
             Assert.AreEqual(new Vector2(1f, 0.4f), fill.anchorMax, "runtime direction switch must repaint Fill");
@@ -169,7 +165,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_Horizontal_Sets_Type_Filled_And_FillAmount()
         {
             var p = Open("<Progress id='p' value='0.7' mode='fill'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.Type.Filled, fill.type);
             Assert.AreEqual(UnityImage.FillMethod.Horizontal, fill.fillMethod);
             Assert.AreEqual((int)UnityImage.OriginHorizontal.Left, fill.fillOrigin);
@@ -183,7 +179,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_ReverseHorizontal_Origin_Right()
         {
             var p = Open("<Progress id='p' value='0.5' mode='fill' direction='reverse-horizontal'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.FillMethod.Horizontal, fill.fillMethod);
             Assert.AreEqual((int)UnityImage.OriginHorizontal.Right, fill.fillOrigin);
         }
@@ -192,7 +188,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_Vertical_Origin_Bottom()
         {
             var p = Open("<Progress id='p' value='0.5' mode='fill' direction='vertical'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.FillMethod.Vertical, fill.fillMethod);
             Assert.AreEqual((int)UnityImage.OriginVertical.Bottom, fill.fillOrigin);
         }
@@ -201,7 +197,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_ReverseVertical_Origin_Top()
         {
             var p = Open("<Progress id='p' value='0.5' mode='fill' direction='reverse-vertical'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.FillMethod.Vertical, fill.fillMethod);
             Assert.AreEqual((int)UnityImage.OriginVertical.Top, fill.fillOrigin);
         }
@@ -211,7 +207,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var p = Open("<Progress id='p' value='0.6' mode='fill'/>");
             // sanity
-            var fillImg = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fillImg = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.Type.Filled, fillImg.type, "starts as Filled");
 
             p.Mode = "scale";
@@ -226,7 +222,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_Sprite_Resolves_Via_UI_ResolveSprite()
         {
             var p = Open("<Progress id='p' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.IsNotNull(fill.sprite, "sprite resolved from atlas key");
             Assert.AreEqual("pugui_9slice_round", fill.sprite.name);
         }
@@ -235,7 +231,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_9Slice_Sprite_Auto_Sliced_In_Scale_Mode()
         {
             var p = Open("<Progress id='p' value='0.5' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.Type.Tiled, fill.type, "pugui_9slice_round 有 tiled hint → Tiled");
         }
 
@@ -243,7 +239,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Fill_9Slice_Sprite_Becomes_Filled_When_Mode_Is_Fill()
         {
             var p = Open("<Progress id='p' value='0.5' mode='fill' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(UnityImage.Type.Filled, fill.type,
                 "mode=fill must force Filled even for 9-slice sprites");
         }
@@ -252,7 +248,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void FillColor_Parses_Hex()
         {
             var p = Open("<Progress id='p' fillColor='#ff0000'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(Color.red, fill.color);
         }
 
@@ -260,7 +256,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Bg_Sprite_Activates_Bg_Layer()
         {
             var p = Open("<Progress id='p' bg='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var bg = p.GameObject.transform.Find("MaskWrapper/Bg");
+            var bg = p.GameObject.transform.Find("Bg");
             Assert.IsTrue(bg.gameObject.activeSelf, "Bg activated by bg=");
             var img = bg.GetComponent<UnityImage>();
             Assert.IsNotNull(img.sprite);
@@ -271,7 +267,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void BgColor_Alone_Activates_Bg_Layer_With_Color()
         {
             var p = Open("<Progress id='p' bgColor='#222222'/>");
-            var bg = p.GameObject.transform.Find("MaskWrapper/Bg");
+            var bg = p.GameObject.transform.Find("Bg");
             Assert.IsTrue(bg.gameObject.activeSelf, "Bg activated by bgColor= alone");
             var img = bg.GetComponent<UnityImage>();
             ColorUtility.TryParseHtmlString("#222222", out var expected);
@@ -279,11 +275,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void No_Bg_No_BgColor_Bg_Layer_Stays_Inactive()
+        public void No_Bg_No_BgColor_Builds_No_Bg_Layer()
         {
             var p = Open("<Progress id='p' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var bg = p.GameObject.transform.Find("MaskWrapper/Bg");
-            Assert.IsFalse(bg.gameObject.activeSelf);
+            Assert.IsNull(p.GameObject.transform.Find("Bg"));
+            Assert.IsNull(p.GameObject.transform.Find("BgSurface"));
         }
 
         [Test]
@@ -299,11 +295,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void No_Frame_Frame_Layer_Stays_Inactive()
+        public void No_Frame_Builds_No_Frame_Layer()
         {
             var p = Open("<Progress id='p' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var frame = p.GameObject.transform.Find("Frame");
-            Assert.IsFalse(frame.gameObject.activeSelf);
+            Assert.IsNull(p.GameObject.transform.Find("Frame"));
+            Assert.IsNull(p.GameObject.transform.Find("FrameSurface"));
         }
 
         [Test]
@@ -366,12 +362,11 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void No_Mask_No_Image_No_Mask_Component_On_Wrapper()
+        public void No_Mask_Builds_No_MaskWrapper()
         {
             var p = Open("<Progress id='p' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var wrapper = p.GameObject.transform.Find("MaskWrapper").gameObject;
-            Assert.IsNull(wrapper.GetComponent<UnityImage>());
-            Assert.IsNull(wrapper.GetComponent<UnityMask>());
+            Assert.IsNull(p.GameObject.transform.Find("MaskWrapper"), "nothing to clip → no wrapper, no Mask");
+            Assert.IsNull(p.GameObject.GetComponentInChildren<UnityMask>(true));
         }
 
         [Test]
@@ -400,7 +395,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var p = Open("<Progress id='p' bg='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
             var n = p.GetNativeSize();
             Assert.IsTrue(n.HasValue);
-            var img = p.GameObject.transform.Find("MaskWrapper/Bg").GetComponent<UnityImage>();
+            var img = p.GameObject.transform.Find("Bg").GetComponent<UnityImage>();
             var expected = new Vector2(img.sprite.rect.width / img.pixelsPerUnit,
                                        img.sprite.rect.height / img.pixelsPerUnit);
             Assert.AreEqual(expected, n.Value);
@@ -421,7 +416,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Value_Variant_Override_Reapplies_On_Activation()
         {
             var p = Open("<Progress id='p' value='1.0' value.low='0.2' fill='PromptUGUI/Defaults/pugui#pugui_9slice_round'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill") as RectTransform;
+            var fill = p.GameObject.transform.Find("Fill") as RectTransform;
             Assert.AreEqual(new Vector2(1f, 1f), fill.anchorMax, "base value");
             try
             {
@@ -448,7 +443,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             SeedLight("#ff8800");
             var p = Open("<Progress id='p' fillColor='primary' value='0.5'/>");
-            var fill = p.GameObject.transform.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
+            var fill = p.GameObject.transform.Find("Fill").GetComponent<UnityImage>();
             Assert.AreEqual(new Color32(0xff, 0x88, 0, 0xff), (Color32)fill.color);
         }
 
@@ -457,7 +452,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             SeedLight("#224466");
             var p = Open("<Progress id='p' bgColor='primary' value='0.5'/>");
-            var bg = p.GameObject.transform.Find("MaskWrapper/Bg");
+            var bg = p.GameObject.transform.Find("Bg");
             Assert.IsTrue(bg.gameObject.activeSelf, "bgColor token must activate Bg layer");
             var img = bg.GetComponent<UnityImage>();
             Assert.AreEqual(new Color32(0x22, 0x44, 0x66, 0xff), (Color32)img.color);

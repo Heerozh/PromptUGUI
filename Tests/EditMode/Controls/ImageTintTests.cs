@@ -129,8 +129,8 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var s = Open("<Progress id='p' value='0.5' color='#ffffff' " +
                          "bgColor='#222222' frameColor='#888888' tint='linear'/>");
             var p = s.Get<Progress>("p").GameObject.transform;
-            var fill = p.Find("MaskWrapper/Fill").GetComponent<UnityImage>();
-            var bg = p.Find("MaskWrapper/Bg").GetComponent<UnityImage>();
+            var fill = p.Find("Fill").GetComponent<UnityImage>();
+            var bg = p.Find("Bg").GetComponent<UnityImage>();
             var frame = p.Find("Frame").GetComponent<UnityImage>();
             Assert.AreEqual("UI/LinearLightTint", fill.material.shader.name, "fill");
             Assert.AreEqual("UI/LinearLightTint", bg.material.shader.name, "bg");
@@ -138,14 +138,14 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
-        public void Progress_TintReachesInactiveBgLayer_AndSurvivesActivation()
+        public void Progress_TintReachesALayerBuiltLater()
         {
-            // _bg is created (inactive) in OnAttached, so Tint reaches it even before
-            // BgColor activates the layer; activation must not lose the material.
+            // The bg layer is built the first time it draws (spec 2026-12-16 progress-slim), so a tint written
+            // before then has to reach it when it is built.
             var prog = Open("<Progress id='p' value='0.5'/>").Get<Progress>("p");
-            prog.Tint = "linear";          // _bg exists but is inactive here
-            prog.BgColor = "#222222";      // activates _bg; material must persist
-            var bg = prog.GameObject.transform.Find("MaskWrapper/Bg").GetComponent<UnityImage>();
+            prog.Tint = "linear";          // no bg layer exists yet
+            prog.BgColor = "#222222";      // builds it; it must come with the tint
+            var bg = prog.GameObject.transform.Find("Bg").GetComponent<UnityImage>();
             Assert.AreEqual("UI/LinearLightTint", bg.material.shader.name);
         }
 

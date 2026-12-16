@@ -31,8 +31,14 @@ namespace PromptUGUI.Controls
         private ProceduralSurface _surface;
         private System.Collections.Generic.List<ProceduralSurface> _inner;
 
-        internal ProceduralSurface Surface =>
-            _surface ??= new ProceduralSurface(SurfaceHost, SurfaceSelectable);
+        internal ProceduralSurface Surface => _surface ??= CreateSurface();
+
+        /// <summary>
+        /// Builds the primary surface the first time something asks for it: by default a backing layer under
+        /// <see cref="SurfaceHost"/>'s Image. A control that builds its faces itself (<c>&lt;Progress&gt;</c>) returns a
+        /// face-mode surface instead.
+        /// </summary>
+        private protected virtual ProceduralSurface CreateSurface() => new ProceduralSurface(SurfaceHost, SurfaceSelectable);
 
         /// <summary>
         /// Creates and registers a surface for a layer INSIDE the control — a Slider's fill, a
@@ -46,8 +52,18 @@ namespace PromptUGUI.Controls
         /// layer beneath it and come out identical.</para>
         /// </summary>
         private protected ProceduralSurface AddInnerSurface(GameObject host, Selectable selectable = null)
+            => RegisterInner(new ProceduralSurface(host, selectable));
+
+        /// <summary>
+        /// An inner layer in face mode: its panel is a node of its own that <paramref name="create"/> builds and
+        /// places, resting on <paramref name="restingFill"/> when the pass wrote no colour for it.
+        /// </summary>
+        private protected ProceduralSurface AddInnerSurface(System.Func<Internal.ProceduralPanel> create,
+                                                            System.Func<ColorSpec> restingFill)
+            => RegisterInner(new ProceduralSurface(create, restingFill));
+
+        private ProceduralSurface RegisterInner(ProceduralSurface surface)
         {
-            var surface = new ProceduralSurface(host, selectable);
             (_inner ??= new System.Collections.Generic.List<ProceduralSurface>()).Add(surface);
             return surface;
         }
