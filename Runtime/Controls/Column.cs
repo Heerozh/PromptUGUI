@@ -69,7 +69,7 @@ namespace PromptUGUI.Controls
             _btn.targetGraphic = _bg;
             _btn.SfxSink = this;
             _btn.onClick.AddListener(() => _click.OnNext(Unit.Default));
-            UI.Locale.Changed += ApplyFont;
+            Internal.LocaleFonts.Add(this);
         }
 
         private protected override GameObject SurfaceHost => GameObject;
@@ -202,6 +202,8 @@ namespace PromptUGUI.Controls
             LayoutContent();
             return _label;
         }
+
+        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont() => FontApplier.Apply(_label, _fontType);
 
@@ -522,7 +524,7 @@ namespace PromptUGUI.Controls
 
         public override void Dispose()
         {
-            UI.Locale.Changed -= ApplyFont;
+            Internal.LocaleFonts.Remove(this);
             _click.Dispose();
             _sortStateChanged?.Dispose();
             base.Dispose();

@@ -1042,15 +1042,17 @@ namespace PromptUGUI.Application
             // become invalid. DestroyImmediate / Destroy are deferred in PlayMode,
             // so without explicit cancellation LitMotion callbacks can fire on
             // already-destroyed RectTransforms.
-            foreach (var c in _nodeMap.Values) c.Dispose();
+            // A control's Dispose reaches every control under it, so most of these are disposed by the time the
+            // loop gets to them — parents come before their children in _nodeMap — and are skipped: each runs once.
+            foreach (var c in _nodeMap.Values)
+                if (!c.IsDisposed) c.Dispose();
             // Instantiate()'d subtrees are nobody's child: no host disposes them, so the subscriptions
             // tracked on them (.AddTo(instance)) would outlive the GameObjects and keep firing into
-            // destroyed controls. Sweep the dynamic table — for BindItems rows their host already did
-            // this and a second Dispose is a no-op (bag emptied; DestroyImmediate'd host returns early,
-            // a pending PlayMode Destroy is silently ignored). Not gated on GameObject == null on
-            // purpose: an EditMode cascade from the static tree has already destroyed the GameObject,
-            // but the subscription bag still needs emptying.
-            foreach (var subtree in _dynamicSubtrees) subtree.Root.Dispose();
+            // destroyed controls. Sweep the dynamic table — BindItems rows their host has already disposed are
+            // skipped. Not gated on GameObject == null on purpose: an EditMode cascade from the static tree has
+            // already destroyed the GameObject, but the subscription bag still needs emptying.
+            foreach (var subtree in _dynamicSubtrees)
+                if (!subtree.Root.IsDisposed) subtree.Root.Dispose();
             if (RootGameObject != null)
             {
                 if (UnityEngine.Application.isPlaying)

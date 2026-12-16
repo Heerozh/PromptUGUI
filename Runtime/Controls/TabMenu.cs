@@ -100,7 +100,7 @@ namespace PromptUGUI.Controls
             _btn.SfxSink = this;
             _btn.onClick.AddListener(Toggle);
 
-            UI.Locale.Changed += ApplyFont;
+            Internal.LocaleFonts.Add(this);
         }
 
         // Inline mode: the caret trails the text, and the handle hugs the row (GetNativeSize).
@@ -438,6 +438,8 @@ namespace PromptUGUI.Controls
                 : (null, false);
         }
 
+        internal override void ApplyLocaleFont() => ApplyFont();
+
         private void ApplyFont() => _caption.ApplyFont();
 
         // ── Expand / collapse ──────────────────────────────────────────────────────────────
@@ -633,7 +635,7 @@ namespace PromptUGUI.Controls
 
         public override void Dispose()
         {
-            UI.Locale.Changed -= ApplyFont;
+            Internal.LocaleFonts.Remove(this);
             // Leaves the chain and destroys the catcher, which hangs off the root canvas outside this
             // control's subtree — the Screen teardown that destroys everything else would leave it.
             if (_popupCore != null)

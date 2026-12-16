@@ -94,7 +94,7 @@ namespace PromptUGUI.Controls
                 _toggle.group = group;
 
             _toggle.onValueChanged.AddListener(OnIsOnChanged);
-            UI.Locale.Changed += ApplyFont;
+            Internal.LocaleFonts.Add(this);
         }
 
         private TMP_Text EnsureLabel()
@@ -178,6 +178,8 @@ namespace PromptUGUI.Controls
             }
             return null;
         }
+
+        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {
@@ -555,7 +557,7 @@ namespace PromptUGUI.Controls
 
         public override void Dispose()
         {
-            UI.Locale.Changed -= ApplyFont;
+            Internal.LocaleFonts.Remove(this);
             _changed.Dispose();
             _selected.Dispose();
             base.Dispose();
