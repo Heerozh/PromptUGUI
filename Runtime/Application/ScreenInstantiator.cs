@@ -101,6 +101,10 @@ namespace PromptUGUI.Application
             }
         }
 
+        // DFS post-order of the runtime build in progress, reused: a build is never re-entered before its apply loop has
+        // taken its own copy of the range it added (nested builds run from inside that loop, after the range is read).
+        private readonly List<ElementNode> _applyOrder = new();
+
         private IControl InstantiateNodeCore(ElementNode node, RectTransform parent, Screen owner)
         {
             var scope = new Dictionary<string, IControl>();
@@ -109,9 +113,22 @@ namespace PromptUGUI.Application
 
             int prevChildCount = parent.childCount;
             var held = new HeldInactive();
+            var from = _applyOrder.Count;
             try
             {
-                InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap, held: held);
+                // 1. The structure (spec 2026-12-16-virtual-list-rows §3.3): the root in place, its descendants with the
+                //    root taken off the screen's hierarchy — a node built into a small, canvas-less tree costs less to add
+                //    and to write. No attribute is applied yet.
+                InstantiateRecursive(node, parent, parentIsLayoutGroup, scope, nodeMap,
+                                     applyOrder: _applyOrder, held: held);
+                // 2. The attributes, back in place, in the DFS post-order the interleaved build used: every look-up a setter
+                //    makes (its Screen, the Canvas, a list's Content, a state source) walks the real hierarchy.
+                var count = _applyOrder.Count - from;
+                var order = count <= 0 ? System.Array.Empty<ElementNode>() : new ElementNode[count];
+                _applyOrder.CopyTo(from, order, 0, count);
+                _applyOrder.RemoveRange(from, count);
+                foreach (var n in order)
+                    ControlAttributeApplier.Apply(n, nodeMap[n], _registry.Resolve(n.Tag), _variants);
 
                 // InstantiateRecursive 把子树根追加到 parent 末尾；取它对应的 Control。
                 if (parent.childCount <= prevChildCount) return null;
@@ -133,9 +150,12 @@ namespace PromptUGUI.Application
             }
             finally
             {
+                // A build that threw part-way: its nodes are not applied, and the next build must not apply them.
+                if (_applyOrder.Count > from) _applyOrder.RemoveRange(from, _applyOrder.Count - from);
                 // Before the caller sees the subtree, and before ExitBuild runs what waited for the build (a Trigger's
                 // @id, a Popover's anchor) — both see it as they always did. Also when the build threw: a half-built
                 // subtree stays where it is, active, as before.
+                held.Reattach();
                 held.Release();
             }
         }
@@ -150,6 +170,38 @@ namespace PromptUGUI.Application
         {
             internal GameObject Root;
             internal Control Control;
+
+            // Where the root was taken from while its descendants are built (spec 2026-12-16-virtual-list-rows §3.3).
+            private Transform _from;
+            private int _index;
+
+            /// <summary>
+            /// Takes the root off its parent for the rest of the structure pass. Only a held root (inactive, so taking it
+            /// away and back wakes nothing) that is its own layout host (a scale wrapper stays where it is) and has
+            /// descendants to build.
+            /// </summary>
+            internal void Detach(ElementNode node)
+            {
+                if (Root == null || Control == null || node.Children.Count == 0) return;
+                if (!ReferenceEquals(Control.LayoutHost, Control.RectTransform)) return;
+                var t = Root.transform;
+                _from = t.parent;
+                if (_from == null) return;
+                _index = t.GetSiblingIndex();
+                t.SetParent(null, worldPositionStays: false);
+            }
+
+            /// <summary>Puts the root back where <see cref="Detach"/> took it from; a no-op when it was not taken.</summary>
+            internal void Reattach()
+            {
+                if (_from == null) return;
+                var from = _from;
+                _from = null;
+                if (Root == null || from == null) return;
+                var t = Root.transform;
+                t.SetParent(from, worldPositionStays: false);
+                t.SetSiblingIndex(_index);
+            }
 
             internal void Release()
             {
@@ -437,6 +489,11 @@ namespace PromptUGUI.Application
                 && (Declares(node, "pressedOffset") || Declares(node, "selectedOffset") || Declares(node, "holdShake")))
                 offsetHost.EnsureOffsetHolder();
 
+            // The root of a runtime subtree is complete in place (its OnAttached saw its real ancestors: a Tab's group, the
+            // scale wrapper's parent group): its descendants are built with it off the screen's hierarchy, and it goes
+            // back before any attribute is applied (spec 2026-12-16-virtual-list-rows §3.3).
+            held?.Detach(node);
+
             var selfIsLayoutGroup = node.Tag is "VStack" or "HStack" or "Grid" or "TabBar" or "TabMenu"
                                              or "Carousel" or "Collapsible" or "ScrollList" or "Popover";
             // The node / child rules below look only at the template's own structure: once per node, like the rest.
@@ -517,6 +574,7 @@ namespace PromptUGUI.Application
                                      parentControl: control, applyOrder: applyOrder);
             }
             node.RuntimeLint |= RuntimeLintPass.Children;
+            held?.Reattach();
 
             // Apply 放在子树递归之后：OnAfterApply（如 Trigger.SubscribeClick）可以安全访问
             // 已完全实例化的子节点（通过 ScopedIds / GetComponentsInChildren 等）。

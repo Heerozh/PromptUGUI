@@ -88,13 +88,28 @@ namespace PromptUGUI.Controls
             _toggle.SfxSink = this;
 
             var group = FindAncestorToggleGroup();
+            if (group != null) _toggle.group = group;
+            else _groupPending = true;
+
+            _toggle.onValueChanged.AddListener(OnIsOnChanged);
+            Internal.LocaleFonts.Add(this);
+        }
+
+        // A tab inside a runtime subtree is attached while that subtree is off the screen's hierarchy (spec
+        // 2026-12-16-virtual-list-rows §3.3): a bar outside the subtree is only reachable once it is back in place,
+        // which is before its first attribute is applied — so the setters still run with the tab in its group.
+        private bool _groupPending;
+
+        internal override void OnBeforeApply()
+        {
+            base.OnBeforeApply();
+            if (!_groupPending) return;
+            _groupPending = false;
+            var group = FindAncestorToggleGroup();
             if (group == null)
                 UILog.Warn(this, $"Tab '{Id}' has no <TabBar> ancestor; mutual exclusion disabled.");
             else
                 _toggle.group = group;
-
-            _toggle.onValueChanged.AddListener(OnIsOnChanged);
-            Internal.LocaleFonts.Add(this);
         }
 
         private TMP_Text EnsureLabel()
