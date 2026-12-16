@@ -585,7 +585,7 @@ Children of a list are layout-group children: `anchor` / `margin` are dropped (`
 | 属性 | 类型 / 取值 | 默认 | 说明 |
 |---|---|---|---|
 | `radius` · `borderWidth` · `glass` … | 同 `<Frame>` | — | **程序化表面**（背景）→ 见 **程序化表面** 一节 |
-| `itemTemplate` | tag name | — | `BindItems` 前必填；只写静态子节点时可省 |
+| `itemTemplate` | tag name(s) | — | `BindItems` 前必填；只写静态子节点时可省。**Several row templates**, space-separated (`itemTemplate="FeedHeader FeedCard FeedLine"`): C# `BindItems(src, item => "FeedCard", bind, …)` picks one per item (null → the first); a row only ever shows items of the template it was built from, so a list whose rows come in forms builds each row as just its own form instead of every form with all but one hidden. Each name resolves like a single one; a name listed twice is a parse error; a table takes one (`PUI-TABLE-TEMPLATE`). → [`reference/virtualize.md`](reference/virtualize.md) |
 | `reuseItems` | bool | `true` | Rows are **recycled** across `BindItems` pushes: item *i* is bound onto row *i* — or, with a keyed `BindItems(…, key:)`, onto the row its key had — only the extra rows are instantiated and only the rows nobody took are destroyed, so a same-count push instantiates nothing. `false` = destroy and rebuild every row on every push (for a custom-Control row whose internal state is not reset by attributes). The bind callback contract that recycling relies on is in scripting-promptugui-csharp (**List / option push**). |
 | `virtualize` | bool | `false` | **Row virtualization** for long lists (chat, logs, feeds) and grids of cards (inventories): only the rows near the viewport exist, the rest is empty space of the right height — a push or a scroll costs about the same at 100 items as at 10,000. Rows may differ in height (measured as they appear); with `columns` the cells are `cellSize` and the grid is exact. **Fixed when the list is built** (`PUI-SCROLL-VIRTUAL-VARIANT`), and so is whether it is a grid or one column; a vertical list only — not with `direction="horizontal"` or `columns` that is a grid in some variants and one column in others (`PUI-SCROLL-VIRTUAL-LAYOUT`), `reorder` (`…-REORDER`), `reuseItems="false"` (`…-REUSE`) or an unbounded `height="hug"` (`…-HUG`); needs `itemTemplate` (`…-TEMPLATE`). The bind callback also runs while scrolling — subscribe with `.AddTo(row)`. → [`reference/virtualize.md`](reference/virtualize.md) |
 | `stickToEnd` | bool | `false` | **Follow the end** (a chat log): while the viewport is at the end, pushes and size changes (a row rewrapping, the scrollbar appearing, a resize) keep it there, and the first push opens at the end. "At the end" is remembered — only the user scrolling changes it — and with it on the start is not sticky. Both kinds of list; variant-switchable. C#: `ScrollToEnd()` / `IsAtEnd` / `OnAtEndChanged`. |
@@ -1566,11 +1566,11 @@ Trying to write `id.mobile="..."` or `default.mobile="..."` is a parse error.
 Content wrapped in `<Preview>` is built only while previewing — in UI Preview and in a scene's `PromptUGUIDocumentHost` — and **never in the game**: no GameObject, no id, no cost. Use it for what exists only to make a layout visible without C#: sample rows of a list that `BindItems` fills, a sample card, sample text of a label code always sets.
 
 ```xml
-<ScrollList id="mails" anchor="stretch" itemTemplate="MailRow" virtualize="true">
+<ScrollList id="inbox" anchor="stretch" itemTemplate="InboxRow" virtualize="true">
   <Scrollbar overlay="true"/>
   <Preview>
-    <MailRow title="Welcome" unread="true"/>
-    <MailRow title="Weekly report"/>
+    <InboxRow title="Welcome" unread="true"/>
+    <InboxRow title="Weekly report"/>
   </Preview>
 </ScrollList>
 ```
@@ -2114,6 +2114,7 @@ BUILT-INS     <Frame> <Image> <Text> <VStack> <HStack> <Grid> <Btn> <Icon>
               <ScrollList reorder="true" reorderHold="auto" reorderHandle="grip" reorderDuration="0.15s"/>  拖动排序：实时让位 + 松手落位补间；C# OnReordered((From,To))；行内 <Animation on="lift" reverse-on="drop">
               <ScrollList virtualize="true" stickToEnd="true" itemTemplate="Row"/>  row virtualization: only rows near the viewport exist (one column or a grid — add columns + cellSize; fixed at build);
                                        stickToEnd follows the end; C# BindItems(src, bind, key: m => m.Id) / ScrollToEnd() / OnAtEndChanged → reference/virtualize.md
+              <ScrollList itemTemplate="Header Card Line" virtualize="true"/>  a row template per item: C# BindItems(src, m => m.Form, bind, m => m.Id); rows reused per template
               <Progress value="0.6" fill="ui:bar"/>  最简；mask= + 不设 bg → mask sprite 自动可见兼当底；radial 进度环不在 <Progress> 范围
               <Btn size="64x64" radius="10"><Icon …/><Cooldown anchor="stretch" radius="10" countdown="true"/></Btn>
                                        cooldown veil over a skill icon; thickness="4" cap="round" radius="pill" = an arc instead;
@@ -2248,7 +2249,7 @@ SCROLLLIST LINT PUI-SCROLL-VIRTUAL-LAYOUT       virtualize with direction="horiz
 
 TABLE LINT    PUI-TABLE-OUTSIDE                <Column> not a direct child of <ScrollList>
               PUI-TABLE-MODE                   table + columns / direction="horizontal" / reorder / height="hug"
-              PUI-TABLE-TEMPLATE               table without itemTemplate
+              PUI-TABLE-TEMPLATE               table without itemTemplate, or with several row templates
               PUI-TABLE-COLUMN                 no cell / width, non-numeric width, grow < 0, bad sort / align, two columns one cell
               PUI-TABLE-COLUMN-LAYOUT          anchor / margin / size / height on a <Column> (the list places it)
               PUI-TABLE-ROW-LAYOUT             row template root is a VStack / HStack / Grid (expanded pass)

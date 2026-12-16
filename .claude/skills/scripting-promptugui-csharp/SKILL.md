@@ -651,6 +651,26 @@ by key when it came from any keyed `BindItems` with the same `TKey`, so a fresh
 rejects the whole push: the list keeps showing the previous one, and the error goes through R3's
 unhandled-exception handler — it is logged, not thrown back at the pusher.
 
+**A row template per item.** When the rows come in forms (a header, a card, a one-line entry), list
+the forms' templates in the XML — `itemTemplate="FeedHeader FeedCard FeedLine"` — and pass a template
+selector as the **second** argument; it returns a listed name, or null for the first:
+
+```csharp
+feed.BindItems(entries,
+    e => e.Kind switch { Kind.Header => "FeedHeader", Kind.Line => "FeedLine", _ => "FeedCard" },
+    (IControl row, Entry e) => { /* write this form's fields — nothing to hide */ },
+    e => e.Id)                                   // BindItems<T, TKey>(source, template, bind, key)
+    .AddTo(screen);
+```
+
+Overloads: `BindItems<T>(source, template, bind)`, `BindItems<T, TSlot>(source, template, bind)`,
+`BindItems<T, TKey>(source, template, bind, key)`, `BindItems<T, TSlot, TKey>(source, template, bind, key)`.
+A row is built from one template and only ever bound to items of that template — reused, recycled and
+pooled per template (plain lists, virtual columns and grids alike); with a key, an item that switches
+template gets a new row. The selector runs once per item per push; a name the list does not list rejects
+the whole push (through R3, like a bad key). Without a selector every item uses the first template. A
+table takes one template.
+
 **Long lists and grids: `<ScrollList virtualize="true">`.** Only the rows near the viewport exist —
 with `columns`, only the cells of those rows (a virtual grid) — so a push or a frame costs about the
 same at 100 items as at 10,000 (only the key diff and the copy of each push grow with the count —
@@ -671,6 +691,9 @@ same at 100 items as at 10,000 (only the key diff and the copy of each push grow
   `ScrollToStart()`. In a virtual grid `ScrollToIndex(i)` puts item *i*'s row at the top, and the cell is
   already `cellSize` when `bind` runs (also in a plain grid), so measuring it there is safe.
 - **`SlotCount` / the rows are the realized ones**; `ItemCount` is the item count of the last push.
+- **Rows of several forms**: give each form its own template (**A row template per item** above) rather
+  than one template that hides all forms but one — a row then holds only its form, and the window builds
+  and lays out only that.
 - **A sorted list** (a table's header click, or `SortBy`): indexes — `ScrollToIndex(i)`, `ItemCount` — are positions in the sorted order. See **Tables**.
 - A hidden list binds when it shows. A throwing `bind` never leaves the list half-built: on a push
   the first error goes through R3 after the rest is bound; while scrolling it is logged as an error.
@@ -1739,6 +1762,8 @@ DATA PUSH      Dropdown.BindOptions(Observable<IEnumerable<string>>)
                                        .AddTo(slot) released before the next bind; reuseItems="false" opts out
                ScrollList.BindItems(src, bind, key: t=>t.Id)   keyed: rows follow their items (an append = one new row);
                                        null / duplicate key rejects the push (logged via R3, not thrown)
+               ScrollList.BindItems(src, t=>t.Form, bind, t=>t.Id)   itemTemplate="A B C": a row template per item (null = first);
+                                       rows reused / pooled per template; an unlisted name rejects the push
                <ScrollList virtualize="true">  only rows near the viewport; bind also runs while scrolling;
                                        ItemCount = items, SlotCount = realized rows; bind once, push via Subject
                ScrollList.ScrollToStart() / .ScrollToEnd() / .ScrollToIndex(i)   instant; a hidden list jumps on show

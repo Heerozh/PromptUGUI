@@ -137,4 +137,26 @@ Lint 里读 `itemTemplate` 找行模板的规则（拖动柄、拖放、字号�
 
 ## 7. 实施记录
 
-（实现后补：基准数字、偏离设计之处。）
+三个提交，顺序 D3 → D1 → D2。
+
+**基准**：`ScrollListRowFormsBenchmark`（`PromptUGUI.Tests.Perf`）。300×500 的虚拟列，四种形态的行：分组头、卡片（约三十个节点）、
+单行、分组摘要。滚动一步 37 px，前 80 步不计，等各池攒满。桌面编辑器 EditMode，取三轮中位数，单位 ms。
+
+| | 首推（含 canvas update） | 滚一步：列表同步 | 滚一步：canvas update |
+|---|---|---|---|
+| main，一个模板、bind 里藏三种形态 | 231–242 | 4.27 | 4.70 |
+| 本分支，同一写法 | 94–124 | 0.65 | 0.17 |
+| 本分支，每种形态一个模板 | 44 | 0.52 | 0.10 |
+
+条数 200 与 2000 的结果相同。滚一步省下的主要是 D2：原来每一步都把整个窗口重排两遍。首推省下的来自 D3 与 D2；D1 又把每行的节点数
+降到它自己那一种形态。
+
+**偏离 / 补充**：
+
+- D3 的收益比设计时估的小。属性应用必须回到真实层级里做（所属 Screen、Canvas、列表标记、状态源都要向上找），只有建结构这一段在层级外。
+  在一个约两百节点的行上，比原来的交错建造快约 15%。全部放到层级外更快，但要改写每一处向上查找，没做。
+- 列表自己摆放时，要先把 Content 的高度设成组算出的首选高，再让组纵向摆放：组按 Content 当前的高度分配主轴。原来由 ContentSizeFitter 先做这一步，它是 self controller。
+- `VirtualRowFitter` 带 `[ExecuteAlways]`：UI Preview、EditMode 下也要收到 `OnEnable` / `OnDisable`（行被单独显示 / 隐藏）。
+- 两处测试原来用 `ForceRebuildLayoutImmediate(Content)` 模拟「一次布局」，组停用后这一步什么都不做，断言会空过。现在改为走列表自己的摆放：
+  拖放测试用 `ScrollList.RelayoutFlow`，网格的变体测试用 `Canvas.ForceUpdateCanvases`。
+- 在宿主工程中跑通 EditMode / EditorOnly / PlayMode 全量回归。

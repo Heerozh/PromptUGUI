@@ -65,12 +65,36 @@ The plain-list contract holds as is — write every property unconditionally, su
 - **Drag sources in rows work** — `drag=` inside a row or on the row itself. Write `DragData` in every bind like everything else. The row a drag is lifted from stays realized and bound to its item until the drag is over, even scrolled far away (it is not counted in `SlotCount` while out of the window); a push to the list cancels the drag — hold pushes while `UI.Drag.IsDragging`. → [`drag-drop.md`](drag-drop.md), **From a scrolling list**.
 - **Hold buttons in rows (`<Btn hold>`)** — a row handed to another item (scrolled out and recycled, parked) ends a hold on it, and so does a push **without keys** (row *i* may show another item afterwards). Push with a key and a row that keeps its item keeps its hold. The same holds on a plain list. → [`hold.md`](hold.md)
 - **Do not filter by hiding rows.** A row hidden by `bind` (`Hidden = true`, `flow="false"`) takes no space, but the list warns once: push the filtered items instead.
-- **Rows may differ in height** — wrapping text is fine. A row is measured when it is built; items never built use the average so far. The scroll position does not jump while estimates get corrected (anchoring, below).
+- **Rows may differ in height** — wrapping text is fine. A row is measured when it is built; items never built use the average so far — the average of their own row template when the list has several (below). The scroll position does not jump while estimates get corrected (anchoring, below).
+- **Each row lays out on its own.** Only the rows a sync binds are laid out; the rest only move, so a scroll step costs about one row's layout whatever the window holds. A change inside a row from outside `bind` (a text set later, a `<Collapsible>` opening) lays out that row alone, and the rows after it follow in the same frame. Content's own layout group and size fitter are switched off from the first push on — the list places the rows itself; leave them alone.
 - **`SlotCount` and the rows are the realized ones**; `ItemCount` is the number of items in the last push. Rows that scrolled out wait, inactive, in a `Pool` node under the list and are still alive — a walk over the list's descendants sees them.
 - **Each push is copied** into the list's own buffer (no allocation once it has grown): `bind` runs later, while scrolling, so changing your list after pushing it changes nothing on screen until the next push. Pushing the same `List<T>` instance again is fine.
 - **A hidden list only stores pushes.** Of four stacked chat channels only the shown one builds and binds rows; a hidden one does that when it shows (a push to it is just the key diff and the copy). Until then its rows still show the older data.
 - **Errors are logged, not thrown at the pusher.** A push travels through R3: a duplicate or null key rejects that push, and a throwing `bind` is reported after the rest of the window was bound — both through R3's unhandled-exception handler. A `bind` that throws while scrolling is logged as an error with the row's source location.
 - **A table's rows are these rows** (a list with `<Column>` children, [`controls-table.md`](controls-table.md)): window, measuring, keys, the pool, anchoring and sticky edges are unchanged. A row is made over once when it is built (its cells moved into column slots) and takes the current sideways offset when it enters the window. In `bind`, get cells by id as before; never re-parent or destroy a cell — hide the cell itself to leave one empty. In a sorted table, indexes (`ScrollToIndex`, `ItemCount`) are positions in the sorted order.
+
+## Rows of several forms: a template per item
+
+A feed whose rows come in forms — a header line, a card, a one-line entry — does not need one template that holds every form and a `bind` that hides all but one: every row would carry every form, and a recycled row would be any form. List the forms' templates in `itemTemplate`, space-separated, and pick one per item in C#:
+
+```xml
+<ScrollList id="feed" itemTemplate="FeedHeader FeedCard FeedLine" virtualize="true" spacing="2"/>
+```
+
+```csharp
+feed.BindItems(items,
+    item => item.Kind switch { Kind.Header => "FeedHeader", Kind.Line => "FeedLine", _ => "FeedCard" },
+    (IControl row, Entry item) => { /* write the fields of this item's form */ },
+    item => item.Id)
+    .AddTo(screen);
+```
+
+- **A row only ever shows items of its own template.** A scroll hands a row leaving the window to an entering item of the same template, else takes a parked one of that template, else builds one; the pool keeps rows per template. After a push, a row whose item now asks for another template is replaced.
+- **The selector returns a listed name, or null for the first.** It runs once per item per push. A name `itemTemplate` does not list rejects the whole push (logged through R3, like a duplicate key) and the list keeps the previous one. Without a selector every item uses the first template.
+- **Estimates are per template**: an item not built yet is estimated from the rows of its template that were measured (from all rows until one of its template is), so a short header and a tall card are not averaged into one guess.
+- **`bind` is called with the row of the item's template** — write that form's fields; there is nothing to hide. `TSlot` must fit every template's root (usually `IControl`).
+- A variant may switch `itemTemplate` to another list: the realized rows are rebuilt; an item whose name the new list lacks is shown with the first template and the list warns once.
+- Works the same in a grid (cells per template, all `cellSize`) and in a plain list (a row is reused only for an item of its template). A table takes one template (`PUI-TABLE-TEMPLATE`). A name listed twice is a parse error.
 
 ## Grids
 
