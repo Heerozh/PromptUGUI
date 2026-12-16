@@ -351,12 +351,14 @@ namespace PromptUGUI.Lint
 
                 if (RowHosts.Contains(node.Tag))
                 {
-                    var name = VariantLookup.Resolve(node, "itemTemplate", _isActive);
-                    if (!string.IsNullOrEmpty(name)
-                        && _screen.Templates.TryGetValue(name, out var tpl)
-                        && tpl.BodyExpanded && tpl.Body != null
-                        && _rowsInProgress.Add(tpl.Body))
+                    // Every row template the host names (spec 2026-12-16-virtual-list-rows §3.1).
+                    var names = PromptUGUI.Template.ItemTemplateNames.Split(
+                        VariantLookup.Resolve(node, "itemTemplate", _isActive));
+                    foreach (var name in names)
                     {
+                        if (!_screen.Templates.TryGetValue(name, out var tpl)
+                            || !tpl.BodyExpanded || tpl.Body == null
+                            || !_rowsInProgress.Add(tpl.Body)) continue;
                         var rowHosts = new ElementNode[hosts.Length + 1];
                         hosts.CopyTo(rowHosts, 0);
                         rowHosts[hosts.Length] = node;

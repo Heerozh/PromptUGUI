@@ -208,5 +208,74 @@ namespace PromptUGUI.Tests.EditMode.Controls
             m.SetMetrics(5f, 2f, 0f);
             Assert.AreEqual(17f, m.OffsetOf(1), 1e-4);
         }
+        // ───── estimates per row template (spec 2026-12-16-virtual-list-rows §3.1) ─────
+
+        private static VirtualLayoutModel Kinds(params int[] kinds)
+        {
+            var m = new VirtualLayoutModel();
+            m.Reset(kinds.Length);
+            for (var i = 0; i < kinds.Length; i++) m.SetKind(i, kinds[i]);
+            return m;
+        }
+
+        [Test]
+        public void An_unmeasured_item_is_estimated_from_its_own_template()
+        {
+            var m = Kinds(0, 1, 0, 1);
+            m.SetMeasured(0, 20f);
+            m.SetMeasured(1, 60f);
+            Assert.AreEqual(20f, m.HeightOf(2), 1e-4);
+            Assert.AreEqual(60f, m.HeightOf(3), 1e-4);
+            Assert.AreEqual(40f, m.Estimate, 1e-4, "the overall mean is unchanged");
+        }
+
+        [Test]
+        public void A_template_with_nothing_measured_takes_the_overall_mean()
+        {
+            var m = Kinds(0, 1, 2);
+            m.SetMeasured(0, 20f);
+            m.SetMeasured(1, 60f);
+            Assert.AreEqual(40f, m.HeightOf(2), 1e-4);
+        }
+
+        [Test]
+        public void An_item_that_changes_template_forgets_its_height()
+        {
+            var m = Kinds(0, 1, 1);
+            m.SetMeasured(0, 20f);
+            m.SetMeasured(1, 60f);
+            m.SetKind(0, 1);
+            Assert.IsFalse(m.IsMeasured(0));
+            Assert.AreEqual(60f, m.HeightOf(0), 1e-4, "estimated as its new template");
+            Assert.AreEqual(60f, m.Estimate, 1e-4, "its old height left the mean");
+        }
+
+        [Test]
+        public void Remap_carries_each_item_template_with_it()
+        {
+            var m = Kinds(0, 1);
+            m.SetMeasured(0, 20f);
+            m.SetMeasured(1, 60f);
+            m.Remap(new[] { 1, 0, -1 }, 3);
+            m.SetKind(2, 1);
+            Assert.AreEqual(60f, m.HeightOf(0), 1e-4);
+            Assert.AreEqual(20f, m.HeightOf(1), 1e-4);
+            Assert.AreEqual(60f, m.HeightOf(2), 1e-4, "a new item of template 1");
+        }
+
+        [Test]
+        public void InvalidateAll_keeps_each_template_mean_as_its_fallback()
+        {
+            var m = Kinds(0, 1, 0, 1);
+            m.SetMeasured(0, 20f);
+            m.SetMeasured(1, 60f);
+            m.InvalidateAll();
+            m.Remap(new[] { -1, -1 }, 2);
+            m.SetKind(0, 0);
+            m.SetKind(1, 1);
+            Assert.AreEqual(20f, m.HeightOf(0), 1e-4);
+            Assert.AreEqual(60f, m.HeightOf(1), 1e-4);
+        }
     }
 }
+

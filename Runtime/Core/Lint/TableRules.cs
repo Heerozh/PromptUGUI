@@ -87,6 +87,17 @@ namespace PromptUGUI.Lint
                     $"<ScrollList id='{n.Id}'>: a table needs itemTemplate= — its rows are instances of one template, whose " +
                     "root's children are the cells the columns name. Static rows alone are only a preview.");
 
+            // One template (spec 2026-12-16-virtual-list-rows §4): the columns line up the cells of that template's rows.
+            styles.Resolve(n, "itemTemplate", out var itemTemplate, out var itemTemplateVariants);
+            foreach (var (attr, value) in Values("itemTemplate", itemTemplate, itemTemplateVariants))
+            {
+                if (PromptUGUI.Template.ItemTemplateNames.Split(value).Length <= 1) continue;
+                yield return new LintIssue(
+                    TemplateCode, n.Tag, n.Id,
+                    $"<ScrollList id='{n.Id}'>: {attr}=\"{value}\" lists several row templates — a table takes one: its columns " +
+                    "line up the cells of that template's rows.");
+            }
+
             styles.Resolve(n, "frozenColumns", out var frozen, out var frozenVariants);
             foreach (var (attr, value) in Values("frozenColumns", frozen, frozenVariants))
             {

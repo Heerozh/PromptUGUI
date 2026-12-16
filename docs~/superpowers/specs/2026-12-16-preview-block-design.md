@@ -29,11 +29,11 @@ UI Preview 里就只剩一个空列表。
 ### 3.1 语法
 
 ```xml
-<ScrollList id="reports" itemTemplate="ReportItem" virtualize="true">
+<ScrollList id="feed" itemTemplate="FeedRow" virtualize="true">
   <Scrollbar class="thin" overlay="true"/>
   <Preview>
-    <ReportItem headHidden="false" cardHidden="true"/>
-    <ReportItem selHidden="false"/>
+    <FeedRow title="Welcome" unread="true"/>
+    <FeedRow title="Weekly summary"/>
   </Preview>
 </ScrollList>
 ```

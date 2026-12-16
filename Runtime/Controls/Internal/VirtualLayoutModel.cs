@@ -9,6 +9,10 @@ namespace PromptUGUI.Controls.Internal
     /// with the items they stand for.
     /// <para>Spacing and padding are handed in at every sync (<see cref="SetMetrics"/>): the list's layout group
     /// is rewritten on every ReSolve in attribute order, so the model never keeps its own idea of them.</para>
+    /// <para>Each item also has a kind — the row template it is shown with (spec 2026-12-16-virtual-list-rows §3.1). An
+    /// unknown item is estimated from the items of its own kind, and from all of them while none of its kind is measured:
+    /// a short header row and a tall card in one list are not averaged into one guess. With a single kind (every item 0)
+    /// nothing changes.</para>
     /// </summary>
     internal sealed class VirtualLayoutModel : IVirtualGeometry
     {
@@ -22,9 +26,17 @@ namespace PromptUGUI.Controls.Internal
 
         private float[] _height = new float[16];
         private State[] _state = new State[16];
+        private int[] _kind = new int[16];
         private float[] _spareHeight = new float[16];
         private State[] _spareState = new State[16];
+        private int[] _spareKind = new int[16];
         private int _count;
+
+        // Per kind: the measured sum and count, and the mean kept across an invalidation.
+        private double[] _kindSum = new double[1];
+        private int[] _kindMeasured = new int[1];
+        private float[] _kindFallback = new float[1];
+        private bool[] _kindHasFallback = new bool[1];
 
         private double _measuredSum;
         private int _measuredCount;
@@ -57,19 +69,38 @@ namespace PromptUGUI.Controls.Internal
             _dirty = true;
         }
 
-        /// <summary><paramref name="count"/> unknown items; the fallback estimate is forgotten too.</summary>
+        /// <summary><paramref name="count"/> unknown items, all of kind 0; the fallback estimates are forgotten too.</summary>
         public void Reset(int count)
         {
-            EnsureCapacity(ref _height, ref _state, count);
+            EnsureCapacity(ref _height, ref _state, ref _kind, count);
             for (var i = 0; i < count; i++)
             {
                 _height[i] = 0f;
                 _state[i] = State.Unknown;
+                _kind[i] = 0;
             }
             _count = count;
             _measuredSum = 0;
             _measuredCount = 0;
             _hasFallback = false;
+            System.Array.Clear(_kindSum, 0, _kindSum.Length);
+            System.Array.Clear(_kindMeasured, 0, _kindMeasured.Length);
+            System.Array.Clear(_kindHasFallback, 0, _kindHasFallback.Length);
+            _dirty = true;
+        }
+
+        /// <summary>
+        /// Item <paramref name="i"/> is shown with row template <paramref name="kind"/>. A new kind makes it unknown again:
+        /// what was measured was another template's row.
+        /// </summary>
+        public void SetKind(int i, int kind)
+        {
+            if (_kind[i] == kind) return;
+            EnsureKind(kind);
+            if (_state[i] == State.Measured) Unmeasure(i);
+            _height[i] = 0f;
+            _state[i] = State.Unknown;
+            _kind[i] = kind;
             _dirty = true;
         }
 
@@ -79,9 +110,11 @@ namespace PromptUGUI.Controls.Internal
         /// </summary>
         public void Remap(int[] newToOld, int newCount)
         {
-            EnsureCapacity(ref _spareHeight, ref _spareState, newCount);
+            EnsureCapacity(ref _spareHeight, ref _spareState, ref _spareKind, newCount);
             _measuredSum = 0;
             _measuredCount = 0;
+            System.Array.Clear(_kindSum, 0, _kindSum.Length);
+            System.Array.Clear(_kindMeasured, 0, _kindMeasured.Length);
             for (var j = 0; j < newCount; j++)
             {
                 var from = newToOld[j];
@@ -89,49 +122,57 @@ namespace PromptUGUI.Controls.Internal
                 {
                     _spareHeight[j] = _height[from];
                     _spareState[j] = _state[from];
+                    _spareKind[j] = _kind[from];
                     if (_state[from] == State.Measured)
                     {
                         _measuredSum += _height[from];
                         _measuredCount++;
+                        _kindSum[_kind[from]] += _height[from];
+                        _kindMeasured[_kind[from]]++;
                     }
                 }
                 else
                 {
                     _spareHeight[j] = 0f;
                     _spareState[j] = State.Unknown;
+                    _spareKind[j] = 0;
                 }
             }
             (_height, _spareHeight) = (_spareHeight, _height);
             (_state, _spareState) = (_spareState, _state);
+            (_kind, _spareKind) = (_spareKind, _kind);
             _count = newCount;
             _dirty = true;
         }
 
         public void SetMeasured(int i, float height)
         {
-            if (_state[i] == State.Measured)
-            {
-                _measuredSum -= _height[i];
-                _measuredCount--;
-            }
+            if (_state[i] == State.Measured) Unmeasure(i);
             _height[i] = height;
             _state[i] = State.Measured;
             _measuredSum += height;
             _measuredCount++;
+            _kindSum[_kind[i]] += height;
+            _kindMeasured[_kind[i]]++;
             _dirty = true;
         }
 
         public void SetCollapsed(int i)
         {
             if (_state[i] == State.Collapsed) return;
-            if (_state[i] == State.Measured)
-            {
-                _measuredSum -= _height[i];
-                _measuredCount--;
-            }
+            if (_state[i] == State.Measured) Unmeasure(i);
             _height[i] = 0f;
             _state[i] = State.Collapsed;
             _dirty = true;
+        }
+
+        // Takes a measured item's height out of the means (its state is the caller's to change).
+        private void Unmeasure(int i)
+        {
+            _measuredSum -= _height[i];
+            _measuredCount--;
+            _kindSum[_kind[i]] -= _height[i];
+            _kindMeasured[_kind[i]]--;
         }
 
         /// <summary>
@@ -146,10 +187,18 @@ namespace PromptUGUI.Controls.Internal
                 _fallback = (float)(_measuredSum / _measuredCount);
                 _hasFallback = true;
             }
+            for (var k = 0; k < _kindSum.Length; k++)
+            {
+                if (_kindMeasured[k] == 0) continue;
+                _kindFallback[k] = (float)(_kindSum[k] / _kindMeasured[k]);
+                _kindHasFallback[k] = true;
+            }
             for (var i = 0; i < _count; i++)
                 if (_state[i] == State.Measured) _state[i] = State.Stale;
             _measuredSum = 0;
             _measuredCount = 0;
+            System.Array.Clear(_kindSum, 0, _kindSum.Length);
+            System.Array.Clear(_kindMeasured, 0, _kindMeasured.Length);
             _dirty = true;
         }
 
@@ -167,8 +216,20 @@ namespace PromptUGUI.Controls.Internal
                 case State.Collapsed:
                     return 0f;
                 default:
-                    return Estimate;
+                    return EstimateOf(_kind[i]);
             }
+        }
+
+        /// <summary>
+        /// The estimate for an unknown item of <paramref name="kind"/>: its kind's mean; else the mean its kind had before
+        /// the last invalidation; else the overall estimate.
+        /// </summary>
+        private float EstimateOf(int kind)
+        {
+            if (kind == 0 && _kindSum.Length == 1) return Estimate;   // one kind: the overall mean is its mean
+            if (_kindMeasured[kind] > 0) return (float)(_kindSum[kind] / _kindMeasured[kind]);
+            if (_kindHasFallback[kind]) return _kindFallback[kind];
+            return Estimate;
         }
 
         /// <summary>Distance from the content's top edge to item <paramref name="i"/>'s top edge.</summary>
@@ -273,13 +334,24 @@ namespace PromptUGUI.Controls.Internal
             _dirty = false;
         }
 
-        private static void EnsureCapacity(ref float[] heights, ref State[] states, int count)
+        private static void EnsureCapacity(ref float[] heights, ref State[] states, ref int[] kinds, int count)
         {
             if (heights.Length >= count) return;
             var size = heights.Length;
             while (size < count) size *= 2;
             heights = new float[size];
             states = new State[size];
+            kinds = new int[size];
+        }
+
+        private void EnsureKind(int kind)
+        {
+            if (kind < _kindSum.Length) return;
+            var size = kind + 1;
+            System.Array.Resize(ref _kindSum, size);
+            System.Array.Resize(ref _kindMeasured, size);
+            System.Array.Resize(ref _kindFallback, size);
+            System.Array.Resize(ref _kindHasFallback, size);
         }
     }
 }

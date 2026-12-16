@@ -113,7 +113,7 @@ namespace PromptUGUI.Controls.Internal
                 return;
             }
             // The answer the layout gives AFTER whatever the drop changed.
-            if (parent.GetComponent<LayoutGroup>() != null) LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+            if (parent.GetComponent<LayoutGroup>() != null) ScrollList.RelayoutFlow(parent);
 
             var cam = LiftLayer.CameraOf(rt);
             var nowScreen = LiftLayer.ScreenRect(rt, cam);

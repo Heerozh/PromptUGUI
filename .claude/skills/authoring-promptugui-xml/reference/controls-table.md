@@ -49,8 +49,9 @@ rows all work as before. The mode is fixed when the list is built (like `virtual
 Still available: `virtualize`, `itemTemplate`, `spacing` (between rows), `padding` (on the rows as before;
 the header leaves the same left / right insets), `mask` / `frame` / the background surface, `stickToEnd`,
 `reuseItems`. **Not with a table** (`PUI-TABLE-MODE`): `columns` (grid), `direction="horizontal"`,
-`reorder`, `height="hug"` — in the base value or any variant. A table needs `itemTemplate`
-(`PUI-TABLE-TEMPLATE`).
+`reorder`, `height="hug"` — in the base value or any variant. A table needs `itemTemplate`, and
+exactly one row template: the columns line up the cells of that template's rows, so a list of several
+(`itemTemplate="A B"`) is an error at runtime and in the CLI (`PUI-TABLE-TEMPLATE`).
 
 ## `<Column>`
 
@@ -209,7 +210,7 @@ host's, in the row template and the bind.
 |---|---|
 | `PUI-TABLE-OUTSIDE` | a `<Column>` that is not a direct child of a `<ScrollList>` |
 | `PUI-TABLE-MODE` | a table with `columns`, `direction="horizontal"`, `reorder` or `height="hug"` (base or any variant, through `class=` too) |
-| `PUI-TABLE-TEMPLATE` | a table without `itemTemplate` |
+| `PUI-TABLE-TEMPLATE` | a table without `itemTemplate`, or with several row templates listed in it |
 | `PUI-TABLE-COLUMN` | a column without `cell` / `width`; a non-numeric `width`; a negative `grow`; a bad `sort` / `align`; two columns with one `cell` |
 | `PUI-TABLE-COLUMN-LAYOUT` | `anchor` / `margin` / `size` / `height` on a `<Column>` |
 | `PUI-TABLE-ROW-LAYOUT` | the row template's root is a `<VStack>` / `<HStack>` / `<Grid>` (expanded pass) |

@@ -21,7 +21,16 @@ namespace PromptUGUI.Controls
         // ScrollList root carries no ILayoutElement, so inside a stack a HugElement has to publish it
         // (FND §1.4.3).
         float IHugContent.ContentSize(int axis)
-            => _content != null ? LayoutUtility.GetPreferredSize(_content, axis) : 0f;
+        {
+            if (_content == null) return 0f;
+            // Content's group is off while the rows lay out on their own (spec 2026-12-16-virtual-list-rows §3.2), and
+            // LayoutUtility skips a disabled element: read what the list's own placing pass computed.
+            if (RowsLayOutThemselves && _layoutGroup != null)
+                return axis == 1
+                    ? Mathf.Max(_layoutGroup.minHeight, _layoutGroup.preferredHeight)
+                    : Mathf.Max(_layoutGroup.minWidth, _layoutGroup.preferredWidth);
+            return LayoutUtility.GetPreferredSize(_content, axis);
+        }
 
         private protected override GameObject SurfaceHost => GameObject;
         private UnityImage _frame;
@@ -47,10 +56,13 @@ namespace PromptUGUI.Controls
         private int _padT, _padR, _padB, _padL;
         private int _columns;              // 0 = 不用网格，走 direction 的单列 / 单行
         private Vector2? _cellSize;
-        private Func<RectTransform, IControl> _factory;
+        // The row templates itemTemplate lists (spec 2026-12-16-virtual-list-rows §3.1); null while it is unset. Each row is
+        // built from one of them and remembered in _rowKind when there are several — a row with no entry is template 0.
+        private RowTemplates _templates;
+        private readonly Dictionary<IControl, int> _rowKind = new();
         private readonly List<IControl> _slots = new();
-        // 建出当前 _slots 的 itemTemplate 名：Rebuild 拿它判断模板换没换。比名字不比 _factory 委托——
-        // ItemTemplate 是 [UIAttr]，每次 ReSolve 重放都会 ResolveFactory 出一个新委托，按委托比会次次误判。
+        // 建出当前 _slots 的 itemTemplate 名（规范成单空格的整串）：Rebuild / Sync 拿它判断模板换没换。比名字不比
+        // _templates 对象——ItemTemplate 是 [UIAttr]，每次 ReSolve 重放都会解析出一份新的，按对象比会次次误判。
         private string _slotsTemplate;
         private bool _staticCollected;
         private bool _bound;
@@ -230,6 +242,8 @@ namespace PromptUGUI.Controls
             _held = hold ? rowHost : null;
             if (column != null) column.Held = _held;
             if (grid != null) grid.Held = _held;
+            // The group is off (spec 2026-12-16-virtual-list-rows §3.2): the released row goes back to its place now.
+            if (!hold && RowsLayOutThemselves) LayOutRows(everyRow: false);
             return hold;
         }
 
@@ -784,6 +798,7 @@ namespace PromptUGUI.Controls
             }
             ApplyGroupMetrics();
             ApplyCrossAxisClip();
+            SyncContentDrive();
 
             // The bar follows the axis: not built here (an authored one may still be on its way —
             // children instantiate after PreConfigureContent), just pointed the right way if present.
@@ -1363,6 +1378,13 @@ namespace PromptUGUI.Controls
                 case VerticalLayoutGroup v: v.spacing = _spacingV; break;
             }
             _layoutGroup.padding = new RectOffset(_padL, _padR, _padT, _padB);
+            // The group is off while the rows lay out on their own: its SetDirty does nothing. Place them again in the next
+            // canvas update, and measure again at the next tick — the rest of a ReSolve may still be writing the rows.
+            if (RowsLayOutThemselves)
+            {
+                _remeasure = true;
+                RequestRowsLayout();
+            }
         }
 
         // "X" | "V,H" —— 与 <Grid spacing> 和两段 padding 同序（竖向在前）。
@@ -1389,13 +1411,20 @@ namespace PromptUGUI.Controls
                 : float.Parse(p, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// One row template, or several separated by spaces (spec 2026-12-16-virtual-list-rows §3.1): <c>BindItems</c> with a
+        /// template selector picks one per item, the first is the default.
+        /// </summary>
         [UIAttr, Preserve]
         public string ItemTemplate
         {
             set
             {
-                _itemTemplate = value;
-                _factory = ResolveFactory(value);
+                var names = PromptUGUI.Template.ItemTemplateNames.Split(value);
+                var joined = string.Join(" ", names);
+                // Resolved first: a list whose new value is rejected keeps the templates it had.
+                _templates = ResolveTemplates(names, joined);
+                _itemTemplate = joined;
             }
         }
 
@@ -1693,6 +1722,21 @@ namespace PromptUGUI.Controls
             if (_frame != null) _frame.transform.SetAsLastSibling();
         }
 
+        private RowTemplates ResolveTemplates(string[] names, string joined)
+        {
+            if (names.Length == 0) return null;
+            var twice = PromptUGUI.Template.ItemTemplateNames.FirstDuplicate(names);
+            if (twice != null)
+                throw new ParseException($"<ScrollList itemTemplate='{joined}'>: '{twice}' is listed twice — list each row template once.");
+            if (names.Length > 1 && _table != null)
+                throw new ParseException(
+                    $"<ScrollList itemTemplate='{joined}'>: a table takes one row template — its columns line up the cells " +
+                    "of that one template's rows.");
+            var factories = new Func<RectTransform, IControl>[names.Length];
+            for (var i = 0; i < names.Length; i++) factories[i] = ResolveFactory(names[i]);
+            return new RowTemplates(names, factories);
+        }
+
         private Func<RectTransform, IControl> ResolveFactory(string tag)
         {
             if (string.IsNullOrEmpty(tag)) return null;
@@ -1738,6 +1782,42 @@ namespace PromptUGUI.Controls
             Func<T, TKey> key) =>
             BindItems<T, IControl, TKey>(source, bind, key);
 
+        /// <summary>
+        /// Like <see cref="BindItems{T,TSlot}(Observable{IReadOnlyList{T}}, Action{TSlot,T})"/>, with a row template per item
+        /// (spec 2026-12-16-virtual-list-rows §3.1): <paramref name="template"/> returns one of the names <c>itemTemplate</c>
+        /// lists, or null for the first. A row only ever shows items of the template it was built from. A name the list does
+        /// not list rejects the whole push (logged through R3; the list keeps showing the previous one).
+        /// </summary>
+        public IDisposable BindItems<T, TSlot>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<TSlot, T> bind)
+            where TSlot : class, IControl =>
+            Subscribe(source, new PositionalBinding<T, TSlot>(bind, template ?? throw new ArgumentNullException(nameof(template))));
+
+        public IDisposable BindItems<T>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<IControl, T> bind) =>
+            BindItems<T, IControl>(source, template, bind);
+
+        /// <summary>Keyed, with a row template per item: rows follow their items by <paramref name="key"/> while the item keeps its template.</summary>
+        public IDisposable BindItems<T, TSlot, TKey>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<TSlot, T> bind,
+            Func<T, TKey> key)
+            where TSlot : class, IControl =>
+            Subscribe(source, new KeyedBinding<T, TSlot, TKey>(bind, key ?? throw new ArgumentNullException(nameof(key)),
+                                                              template ?? throw new ArgumentNullException(nameof(template))));
+
+        public IDisposable BindItems<T, TKey>(
+            Observable<IReadOnlyList<T>> source,
+            Func<T, string> template,
+            Action<IControl, T> bind,
+            Func<T, TKey> key) =>
+            BindItems<T, IControl, TKey>(source, template, bind, key);
+
         private IDisposable Subscribe<T, TSlot>(Observable<IReadOnlyList<T>> source, ItemBinding<T, TSlot> binding)
             where TSlot : class, IControl =>
             source.Subscribe(items => OnPush(binding, items ?? Array.Empty<T>()));
@@ -1754,7 +1834,7 @@ namespace PromptUGUI.Controls
                 _queuedPush = () => OnPush(binding, items);
                 return;
             }
-            if (_factory == null)
+            if (_templates == null)
                 throw new InvalidOperationException(
                     "ScrollList.itemTemplate must be set before BindItems is called");
 
@@ -1763,7 +1843,7 @@ namespace PromptUGUI.Controls
             // A list that sorts shows the push in its sort; the host's order is kept for the next sort change (§5.7).
             if (_sorter != null) items = SortPush(binding, items);
             // Validation (null / duplicate key) throws here, before anything about the list has changed.
-            binding.Accept(items, _binding, _itemCount, ref _remap);
+            binding.Accept(items, _binding, _itemCount, ref _remap, _templates);
             // Without keys row i may show another item after this push: no hold in the list may go on and confirm it
             // (spec 2026-12-13-btn-hold HOLD-D9). With keys, a row that keeps its item keeps its hold; one that loses it is
             // told in LoseAnchors.
@@ -1835,20 +1915,18 @@ namespace PromptUGUI.Controls
             for (var j = 0; j < count; j++)
             {
                 var from = full ? -1 : _remap[j];
+                var kind = binding.KindOf(j);
                 IControl row = null;
+                // A row is reused only for an item of the template it was built from (spec 2026-12-16-virtual-list-rows §3.1).
                 if (from >= 0 && from < _prevSlots.Count && _prevSlots[from] != null
-                    && _prevSlots[from].GameObject != null)
+                    && _prevSlots[from].GameObject != null && KindOfRow(_prevSlots[from]) == kind)
                 {
                     row = _prevSlots[from];
                     _prevSlots[from] = null;
                     if (row is Control c) c.ReleaseSubscriptions();
                 }
                 // 新行（含被外部销毁的行重建）追加在 Content 末尾，下面按数据序钉回兄弟位。
-                if (row == null)
-                {
-                    row = _factory(_content);
-                    _table?.PrepareRow(row);
-                }
+                row ??= BuildRow(kind);
                 _slots.Add(row);
             }
             foreach (var old in _prevSlots)
@@ -1870,9 +1948,216 @@ namespace PromptUGUI.Controls
                 _table?.SyncRow(_slots[j]);
                 if (!binding.TryBind(_slots[j], j))
                     throw new InvalidCastException(
-                        $"itemTemplate='{_itemTemplate}' instantiated {_slots[j].GetType().Name}, " +
+                        $"itemTemplate='{_templates.NameOf(KindOfRow(_slots[j]))}' instantiated {_slots[j].GetType().Name}, " +
                         $"but BindItems expected {binding.SlotType.Name}");
             }
+        }
+
+        /// <summary>Builds a row from row template <paramref name="kind"/> at the end of Content.</summary>
+        private IControl BuildRow(int kind)
+        {
+            var made = _templates.FactoryOf(kind)(_content);
+            if (_templates.Count > 1 && made != null) _rowKind[made] = kind;
+            // A virtual column's row keeps its preferred height on its own (spec 2026-12-16-virtual-list-rows §3.2).
+            if (_virtual && !_virtualGrid && made != null)
+            {
+                var host = HostOf(made);
+                if (host != null) host.gameObject.AddComponent<VirtualRowFitter>().Owner = this;
+            }
+            _table?.PrepareRow(made);
+            return made;
+        }
+
+        /// <summary>The row template <paramref name="row"/> was built from.</summary>
+        private int KindOfRow(IControl row) =>
+            _rowKind.Count > 0 && row != null && _rowKind.TryGetValue(row, out var kind) ? kind : 0;
+
+        /// <summary>The row template item <paramref name="index"/> of the last accepted push is shown with.</summary>
+        private int KindOfItem(int index) => _binding != null && index < _binding.Count ? _binding.KindOf(index) : 0;
+
+        /// <summary>A virtual column estimates each unknown item from its own template's rows (spec 2026-12-16 §3.1).</summary>
+        private void ApplyModelKinds(int count)
+        {
+            if (_virtualGrid || _templates == null || _templates.Count < 2) return;
+            for (var j = 0; j < count; j++) _model.SetKind(j, KindOfItem(j));
+        }
+
+        // ───── rows lay out on their own (spec 2026-12-16-virtual-list-rows §3.2) ─────
+
+        /// <summary>
+        /// A windowing list places its rows itself: Content's group and fitter are off, so each row is its own layout root —
+        /// a change inside one lays out that row alone — and a sync lays out only the rows it has just bound.
+        /// </summary>
+        internal bool RowsLayOutThemselves => Windowing;
+
+        // The rows the current sync bound: laid out in full by the next placing pass; the others only move.
+        private readonly HashSet<IControl> _freshRows = new();
+        private readonly List<float> _widths = new();
+        // Our own placing pass is running: a row fitter reporting from inside it reports to us.
+        private bool _placingRows;
+        private RowsPlacing _rowsPlacing;
+
+        /// <summary>
+        /// Content's group and fitter are on for a list that lays its rows out through uGUI, off while the rows lay out on
+        /// their own. The group stays on Content either way: a row root still sees a layout-group parent (a disabled one counts,
+        /// as in the pool), and its four layout methods are how the list places the rows.
+        /// </summary>
+        private void SyncContentDrive()
+        {
+            if (_layoutGroup == null || _content == null) return;
+            var self = RowsLayOutThemselves;
+            // The fitter first: the group's OnDisable marks Content for a rebuild, which an enabled fitter would make real.
+            var fitter = _content.GetComponent<ContentSizeFitter>();
+            if (fitter != null && fitter.enabled == self) fitter.enabled = !self;
+            if (_layoutGroup.enabled == self) _layoutGroup.enabled = !self;
+        }
+
+        /// <summary>
+        /// Places the rows with Content's group, without letting uGUI walk into them: across (each row's width), a full
+        /// layout of the rows just bound and of those whose width changed — a row fitter sets each to its preferred height —
+        /// then down (positions), and Content's height from the group's. <paramref name="everyRow"/> lays out every row (a
+        /// remeasure after a resize or a ReSolve).
+        /// </summary>
+        internal void LayOutRows(bool everyRow)
+        {
+            var group = _layoutGroup;
+            if (group == null || _content == null)
+            {
+                _freshRows.Clear();
+                return;
+            }
+            var wasPlacing = _placingRows;
+            _placingRows = true;
+            try
+            {
+                var grid = group is GridLayoutGroup;
+                PlaceAcross(group);
+                // A grid's cells are cellSize: give them their height before their own layout fills it.
+                if (grid) PlaceDown(group);
+                var laidOut = false;
+                for (var j = 0; j < _slots.Count; j++)
+                {
+                    var host = HostOf(_slots[j]);
+                    if (host == null || !host.gameObject.activeInHierarchy) continue;
+                    if (!everyRow && !_freshRows.Contains(_slots[j]) && !WidthChanged(j, host)) continue;
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(host);
+                    laidOut = true;
+                }
+                // A row laid out for the first time may want to be wider than the column (its min width): across once more.
+                if (laidOut && !grid && PlaceAcross(group))
+                {
+                    for (var j = 0; j < _slots.Count; j++)
+                    {
+                        var host = HostOf(_slots[j]);
+                        if (host != null && host.gameObject.activeInHierarchy && WidthChanged(j, host))
+                            LayoutRebuilder.ForceRebuildLayoutImmediate(host);
+                    }
+                }
+                if (!grid) PlaceDown(group);
+            }
+            finally
+            {
+                _placingRows = wasPlacing;
+                _freshRows.Clear();
+            }
+        }
+
+        // Across: each row's width and x. Records the widths it found first; true when any row's width changed.
+        private bool PlaceAcross(LayoutGroup group)
+        {
+            _widths.Clear();
+            for (var j = 0; j < _slots.Count; j++)
+            {
+                var host = HostOf(_slots[j]);
+                _widths.Add(host != null ? host.rect.width : 0f);
+            }
+            group.CalculateLayoutInputHorizontal();
+            group.SetLayoutHorizontal();
+            for (var j = 0; j < _slots.Count; j++)
+            {
+                var host = HostOf(_slots[j]);
+                if (host != null && WidthChanged(j, host)) return true;
+            }
+            return false;
+        }
+
+        // Down: Content's height, then each row's place in it.
+        private void PlaceDown(LayoutGroup group)
+        {
+            group.CalculateLayoutInputVertical();
+            // Content takes the group's height first — as the ContentSizeFitter did, a self controller laid out before the
+            // group: the group shares out Content's own height, and any other value would stretch or squash the rows.
+            var height = Mathf.Max(group.minHeight, group.preferredHeight);
+            if (Mathf.Abs(_content.rect.height - height) > 0.001f)
+                _content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            group.SetLayoutVertical();
+        }
+
+        private bool WidthChanged(int slot, RectTransform host) =>
+            slot < _widths.Count && Mathf.Abs(host.rect.width - _widths[slot]) > 0.001f;
+
+        /// <summary>A row fitter gave its row a new height while uGUI laid the row out on its own.</summary>
+        internal void OnRowResized()
+        {
+            if (_placingRows || _inSync || _disposed || !RowsLayOutThemselves) return;
+            _remeasure = true;   // the model catches up at the next tick, as it did when Content was laid out whole
+            RequestRowsLayout();
+        }
+
+        /// <summary>A row was shown or hidden on its own (not with the list, not into the pool).</summary>
+        internal void OnRowShownOrHidden(Transform row)
+        {
+            if (_placingRows || _inSync || _disposed || !RowsLayOutThemselves) return;
+            if (row == null || row.parent != _content || !_content.gameObject.activeInHierarchy) return;
+            _remeasure = true;
+            RequestRowsLayout();
+        }
+
+        /// <summary>
+        /// Places the rows again at the end of the next canvas update's layout — after uGUI has laid out whichever rows were
+        /// dirty — so the rows after a row that changed height follow it in the same frame. Asking twice is one placing.
+        /// </summary>
+        private void RequestRowsLayout()
+        {
+            _rowsPlacing ??= new RowsPlacing(this);
+            CanvasUpdateRegistry.RegisterCanvasElementForLayoutRebuild(_rowsPlacing);
+        }
+
+        /// <summary>Lays <paramref name="parent"/>'s children out now: through its list when that list's rows lay out on their own.</summary>
+        internal static void RelayoutFlow(RectTransform parent)
+        {
+            if (parent == null) return;
+            if (parent.TryGetComponent<ScrollListContentMarker>(out var marker) && marker.Owner != null
+                && marker.Owner.RowsLayOutThemselves && !marker.Owner._disposed)
+            {
+                marker.Owner.LayOutRows(everyRow: false);
+                return;
+            }
+            LayoutRebuilder.ForceRebuildLayoutImmediate(parent);
+        }
+
+        /// <summary>The list's place in the canvas update's layout queue: it acts at PostLayout, after every row's own layout.</summary>
+        private sealed class RowsPlacing : ICanvasElement
+        {
+            private readonly ScrollList _list;
+
+            internal RowsPlacing(ScrollList list) => _list = list;
+
+            public Transform transform => _list._content;
+
+            public void Rebuild(CanvasUpdate executing)
+            {
+                if (executing != CanvasUpdate.PostLayout) return;
+                if (_list._disposed || _list._inSync || !_list.RowsLayOutThemselves) return;
+                if (_list._content == null || !_list._content.gameObject.activeInHierarchy) return;
+                _list.LayOutRows(everyRow: false);
+            }
+
+            public void LayoutComplete() { }
+
+            public void GraphicUpdateComplete() { }
+
+            public bool IsDestroyed() => _list._disposed || _list._content == null;
         }
 
         // ───── virtual mode (spec 2026-09-29-scrolllist-virtualization §5) ─────
@@ -1939,6 +2224,7 @@ namespace PromptUGUI.Controls
             DragSession.BeforeStructureChange(_content);
             DropPin();
             SyncViewportLink();   // windowing from the first push on
+            SyncContentDrive();   // and the rows lay out on their own
             Anchor anchor;
             if (!_bound || _slotsTemplate != _itemTemplate)
             {
@@ -1959,6 +2245,7 @@ namespace PromptUGUI.Controls
                 RemapRealized(count);
                 anchor = RemapAnchor(anchor, count);
             }
+            ApplyModelKinds(count);
             _slotsTemplate = _itemTemplate;
             _pendingAnchor = null;
 
@@ -2093,6 +2380,13 @@ namespace PromptUGUI.Controls
                     ClearSlots();
                     _model.InvalidateAll();
                     _slotsTemplate = _itemTemplate;
+                    // Each item's template is read again against the new list; there is no push to reject (spec §3.1).
+                    var unlisted = _binding?.ResolveKinds(_templates);
+                    if (unlisted != null)
+                        WarnOnce("row-template",
+                            $"BindItems template: an item asks for '{unlisted}', which itemTemplate does not list now " +
+                            $"({_templates?.Describe()}) — it is shown with the first template.");
+                    ApplyModelKinds(_virtualGrid ? 0 : _model.Count);
                     bindAll = true;
                 }
                 var view = _viewport.rect.height;
@@ -2142,7 +2436,7 @@ namespace PromptUGUI.Controls
             {
                 ParkAll();
                 group.Leading = group.Trailing = 0f;
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: false);
                 return;
             }
             if (!_model.HasEstimate)
@@ -2152,7 +2446,7 @@ namespace PromptUGUI.Controls
                 Reconcile(seed, seed, bindAll: true);
                 group.Leading = _model.ExtentBefore(seed);
                 group.Trailing = _model.ExtentAfter(seed);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: remeasure);
                 MeasureWindow();
             }
             var realizedFirst = _slotIndex.Count > 0 ? _slotIndex[0] : -1;
@@ -2176,7 +2470,8 @@ namespace PromptUGUI.Controls
                 if (realize) Reconcile(first, last, bindAll);
                 group.Leading = leading;
                 group.Trailing = trailing;
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                // Only the rows just bound (or resized across) are laid out; the others only move (spec 2026-12-16 §3.2).
+                LayOutRows(everyRow: remeasure);
                 if (realize || remeasure) MeasureWindow();
                 realizedFirst = first;
                 realizedLast = last;
@@ -2199,7 +2494,7 @@ namespace PromptUGUI.Controls
             {
                 ParkAll();
                 group.SetWindow(0, 0);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                LayOutRows(everyRow: false);
                 return;
             }
             var s = ResolveScroll(anchor, view, isPush);
@@ -2217,7 +2512,7 @@ namespace PromptUGUI.Controls
                 WarnHiddenCells();
             }
             group.SetWindow(first, _grid.Count);
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+            LayOutRows(everyRow: false);
         }
 
         /// <summary>
@@ -2330,7 +2625,9 @@ namespace PromptUGUI.Controls
             {
                 var index = _slotIndex[k];
                 var row = _slots[k];
-                if (index >= first && index <= last && !_keep.ContainsKey(index)) _keep[index] = row;
+                // After a push an item may ask for another template than its row's (spec 2026-12-16 §3.1): that row leaves.
+                if (index >= first && index <= last && !_keep.ContainsKey(index)
+                    && (!bindAll || KindOfRow(row) == KindOfItem(index))) _keep[index] = row;
                 // The dragged row is neither handed over nor parked: it waits out of the window (spec 2026-12-12 §5.1).
                 else if (ReferenceEquals(row, _pinRow) && HostOf(row) != null) PinOut(row);
                 else _leaving.Add(row);
@@ -2352,7 +2649,7 @@ namespace PromptUGUI.Controls
                 }
                 else
                 {
-                    row = TakeRow();
+                    row = TakeRow(KindOfItem(index));
                     _toBind.Add(_nextSlots.Count);
                 }
                 _nextSlots.Add(row);
@@ -2374,6 +2671,8 @@ namespace PromptUGUI.Controls
             }
             foreach (var j in _toBind)
             {
+                // Bound now: laid out in full by the sync's placing pass (spec 2026-12-16-virtual-list-rows §3.2).
+                _freshRows.Add(_slots[j]);
                 try
                 {
                     if (_virtualGrid) FitCell(HostOf(_slots[j]));
@@ -2389,27 +2688,34 @@ namespace PromptUGUI.Controls
             }
         }
 
-        private IControl TakeRow()
+        /// <summary>A row of row template <paramref name="kind"/>: one leaving the window, else a parked one, else a new one.</summary>
+        private IControl TakeRow(int kind)
         {
-            if (_leaving.Count > 0)
+            for (var i = _leaving.Count - 1; i >= 0; i--)
             {
-                var row = _leaving[_leaving.Count - 1];
-                _leaving.RemoveAt(_leaving.Count - 1);
+                var row = _leaving[i];
+                if (KindOfRow(row) != kind) continue;
+                _leaving.RemoveAt(i);
                 LoseAnchors(HostOf(row));   // handed to another item
                 return row;
             }
-            while (_parked.Count > 0)
+            for (var i = _parked.Count - 1; i >= 0; i--)
             {
-                var row = _parked[_parked.Count - 1];
-                _parked.RemoveAt(_parked.Count - 1);
+                var row = _parked[i];
                 var host = HostOf(row);
-                if (host == null) continue;   // destroyed from outside while parked
+                if (host == null)
+                {
+                    // destroyed from outside while parked
+                    _parked.RemoveAt(i);
+                    _rowKind.Remove(row);
+                    continue;
+                }
+                if (KindOfRow(row) != kind) continue;
+                _parked.RemoveAt(i);
                 host.SetParent(_content, worldPositionStays: false);
                 return row;
             }
-            var made = _factory(_content);
-            _table?.PrepareRow(made);
-            return made;
+            return BuildRow(kind);
         }
 
         private void BindRow(IControl row, int index)
@@ -2420,7 +2726,7 @@ namespace PromptUGUI.Controls
             if (row is Control c) c.ReleaseSubscriptions();
             if (!_binding.TryBind(row, index))
                 throw new InvalidCastException(
-                    $"itemTemplate='{_itemTemplate}' instantiated {row.GetType().Name}, " +
+                    $"itemTemplate='{_templates.NameOf(KindOfRow(row))}' instantiated {row.GetType().Name}, " +
                     $"but BindItems expected {_binding.SlotType.Name}");
         }
 
@@ -2464,7 +2770,11 @@ namespace PromptUGUI.Controls
 
         private void ReleaseParked()
         {
-            foreach (var row in _parked) row.Dispose();
+            foreach (var row in _parked)
+            {
+                _rowKind.Remove(row);
+                row.Dispose();
+            }
             _parked.Clear();
         }
 
@@ -2505,6 +2815,7 @@ namespace PromptUGUI.Controls
         /// </summary>
         private void Retire(IControl row)
         {
+            if (row != null) _rowKind.Remove(row);
             var host = HostOf(row);
             if (host != null)
             {
@@ -2563,6 +2874,7 @@ namespace PromptUGUI.Controls
             _slotIndex.Clear();
             foreach (var p in _parked) p.Dispose();
             _parked.Clear();
+            _rowKind.Clear();
             // An adopted bar is a Screen-owned node and is disposed with the rest of _nodeMap; the
             // default one is ours.
             if (_ownsBar) _bar?.Dispose();

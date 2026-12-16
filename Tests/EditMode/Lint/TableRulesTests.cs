@@ -93,6 +93,11 @@ namespace PromptUGUI.Tests.EditMode.Lint
         public void A_table_with_an_item_template_is_fine()
             => Assert.IsFalse(Has(Walk(Table()), TableRules.TemplateCode));
 
+        [Test]
+        public void A_table_takes_one_row_template()
+            => Assert.IsTrue(Has(Walk("<ScrollList id='l' height='200' itemTemplate='RowA RowB'>" + Columns + "</ScrollList>"),
+                                 TableRules.TemplateCode));
+
         // ── COLUMN ──
 
         [TestCase("<Column width='60'/>", "cell")]
