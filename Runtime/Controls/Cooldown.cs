@@ -241,6 +241,8 @@ namespace PromptUGUI.Controls
             set => LabelColorApplier.Apply(_label, value);
         }
 
+        internal override void ApplyLocaleFont() => ApplyFont();
+
         private void ApplyFont() => FontApplier.Apply(_label, _fontType);
 
         private void StopClock()
@@ -592,14 +594,14 @@ namespace PromptUGUI.Controls
             _label.text = "";
             _label.gameObject.SetActive(false);
             ApplyFont();
-            UI.Locale.Changed += ApplyFont;
+            Internal.LocaleFonts.Add(this);
         }
 
         public override void Dispose()
         {
             _disposed = true;
             StopClock();
-            UI.Locale.Changed -= ApplyFont;
+            Internal.LocaleFonts.Remove(this);
             _ready.Dispose();
             _cooling.Dispose();
             base.Dispose();

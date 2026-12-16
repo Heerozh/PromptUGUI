@@ -119,7 +119,7 @@ namespace PromptUGUI.Controls
                 ShowCheck(v, instant: false);
                 NotifyCheckedShows();
             });
-            PromptUGUI.Application.UI.Locale.Changed += ApplyFont;
+            Internal.LocaleFonts.Add(this);
         }
 
         /// <summary>
@@ -140,6 +140,8 @@ namespace PromptUGUI.Controls
                 .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                 .Bind(_checkGroup, static (a, g) => { if (g) g.alpha = a; });
         }
+
+        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {
@@ -390,7 +392,7 @@ namespace PromptUGUI.Controls
 
         public override void Dispose()
         {
-            PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
+            Internal.LocaleFonts.Remove(this);
             if (_checkFade.IsActive()) _checkFade.TryCancel();
             _changed.Dispose();
             base.Dispose();

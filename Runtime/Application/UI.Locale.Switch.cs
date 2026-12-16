@@ -161,7 +161,12 @@ namespace PromptUGUI.Application
                     VariantStore.Set(old, false, locale, true);
                     store.UnloadLocale(old);
                 }
-                try { Changed?.Invoke(); }
+                try
+                {
+                    // The controls' fonts first, so a host handler already finds the text in the new locale's font.
+                    Controls.Internal.LocaleFonts.ApplyAll();
+                    Changed?.Invoke();
+                }
                 finally { LoadLateCatalogs(bundle); }
             }
 
@@ -172,6 +177,7 @@ namespace PromptUGUI.Application
                 Current = null;
                 VariantStore.Set(old, false);
                 TranslationStore.Instance.UnloadLocale(old);
+                Controls.Internal.LocaleFonts.ApplyAll();
                 Changed?.Invoke();
             }
 

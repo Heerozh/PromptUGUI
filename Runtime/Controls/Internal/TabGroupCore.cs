@@ -304,31 +304,17 @@ namespace PromptUGUI.Controls.Internal
         }
 
         /// <summary>
-        /// Takes a row out of the item host, then disposes every control in it. Out first: in Play
-        /// mode <c>Destroy</c> waits for the end of the frame, and until then the row would still be
-        /// laid out, still be clickable, and still be measured by a <see cref="TabMenu"/> sizing its
-        /// popup straight after the rebuild.
+        /// Takes a row out of the item host, then disposes it — and with it every control in it, each
+        /// running its own Dispose (a Tab leaves the locale-font set, an Animation stops its motions).
+        /// Out first: in Play mode <c>Destroy</c> waits for the end of the frame, and until then the row
+        /// would still be laid out, still be clickable, and still be measured by a <see cref="TabMenu"/>
+        /// sizing its popup straight after the rebuild.
         /// </summary>
         private void Retire(IControl row)
         {
             var host = HostOf(row);
             if (host != null) host.SetParent(EnsurePool(), worldPositionStays: false);
-            DisposeTree(row);
-        }
-
-        /// <summary>
-        /// Disposes a row's controls deepest first, the root last. The root's own Dispose already
-        /// releases every <c>.AddTo(control)</c> bag below it and destroys the whole GameObject
-        /// subtree, but only the controls' own Dispose unhooks what they hold outside it (a Tab's
-        /// <c>Locale.Changed</c> handler, an Animation's running motions). A static row's controls
-        /// are disposed again when the Screen closes — Dispose is safe to repeat, as for every
-        /// static card a BindItems replaces.
-        /// </summary>
-        private static void DisposeTree(IControl node)
-        {
-            if (node is Control ctrl)
-                for (var i = ctrl.Children.Count - 1; i >= 0; i--) DisposeTree(ctrl.Children[i]);
-            node.Dispose();
+            row.Dispose();
         }
 
         private RectTransform EnsurePool()
