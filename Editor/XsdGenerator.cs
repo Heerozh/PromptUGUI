@@ -84,6 +84,7 @@ namespace PromptUGUI.Editor
                 WriteParam(writer);
                 WriteSlot(writer);
                 WriteHeader(writer);
+                WritePreview(writer);
                 WriteVariant(writer);
                 WriteAdd(writer);
 
@@ -581,6 +582,24 @@ namespace PromptUGUI.Editor
             w.WriteEndElement();
         }
 
+        // <Preview> — content built only while previewing (spec 2026-12-16 preview-block). Like <Header>: it holds controls
+        // and may stand wherever a control may; it takes no attributes.
+        private static void WritePreview(XmlWriter w)
+        {
+            w.WriteStartElement("xs", "element", null);
+            w.WriteAttributeString("name", "Preview");
+            w.WriteStartElement("xs", "complexType", null);
+            w.WriteStartElement("xs", "choice", null);
+            w.WriteAttributeString("maxOccurs", "unbounded");
+            w.WriteAttributeString("minOccurs", "0");
+            w.WriteStartElement("xs", "group", null);
+            w.WriteAttributeString("ref", "controlGroup");
+            w.WriteEndElement();
+            w.WriteEndElement();
+            w.WriteEndElement();
+            w.WriteEndElement();
+        }
+
         private static void WriteVariant(XmlWriter w)
         {
             w.WriteStartElement("xs", "element", null);
@@ -700,7 +719,7 @@ namespace PromptUGUI.Editor
         }
 
         private static readonly string[] first = new[] {
-                "Frame","Image","Icon","Text","VStack","HStack","Grid","Btn","Slot","Header"
+                "Frame","Image","Icon","Text","VStack","HStack","Grid","Btn","Slot","Header","Preview"
             };
 
         private static void WriteControlGroup(XmlWriter w, string[] customTags)

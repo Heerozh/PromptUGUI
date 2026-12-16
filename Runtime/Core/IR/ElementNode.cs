@@ -97,6 +97,14 @@ namespace PromptUGUI.IR
         public bool IsTemplateInstanceRoot { get; set; }
 
         /// <summary>
+        /// Written inside a <c>&lt;Preview&gt;</c> block: built only while previewing (<c>UI.ShowPreviewContent</c>), never in
+        /// the game. The block itself is not a node — the parser splices its children into the parent in place and flags
+        /// them, so every rule that looks at direct children still sees them where they were written. Only the spliced
+        /// nodes carry the flag; their subtrees go with them. Carried through every expansion copy.
+        /// </summary>
+        public bool PreviewOnly { get; set; }
+
+        /// <summary>
         /// The author's XML comments written directly above this element — own-line comments with nothing
         /// but other comments between them and the tag — one entry per non-empty trimmed line, in source
         /// order; null when there are none. Filled by the parser and carried through every expansion copy

@@ -22,6 +22,16 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Preview_is_declared_and_listed_among_the_controls()
+        {
+            // Spec 2026-12-16 preview-block §3.4: a structural element like <Header> — it holds controls and may stand
+            // wherever a control may.
+            var xsd = XsdGenerator.Generate(new ControlRegistry());
+            StringAssert.Contains("<xs:element name=\"Preview\">", xsd);
+            StringAssert.Contains("<xs:element ref=\"Preview\" />", xsd);
+        }
+
+        [Test]
         public void Registered_TabMenu_reaches_the_schema_with_its_attributes()
         {
             // Reflected, unlike Frame's hand-written list — this guards the registration, so a

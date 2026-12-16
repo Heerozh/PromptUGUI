@@ -39,7 +39,7 @@ Hundreds of rows or more, or a list that keeps growing: chat, logs, feeds, leade
 | `virtualize` | bool | `false` | Build only the rows near the viewport. **Decided once, when the list is built** (it picks Content's layout group): a variant or a theme cannot switch it. |
 | `stickToEnd` | bool | `false` | While the viewport is at the end, pushes and size changes keep it there, and the first push opens at the end. Works on plain lists too; variant-switchable. |
 
-Everything else works as on a plain list: `spacing`, `padding`, `mask`, `frame`, procedural surfaces, the `<Scrollbar>` part. Until the first `BindItems` the list is an ordinary one — static placeholder children render (in UI Preview too) and the first push destroys them, as usual.
+Everything else works as on a plain list: `spacing`, `padding`, `mask`, `frame`, procedural surfaces, the `<Scrollbar>` part. Until the first `BindItems` the list is an ordinary one — static placeholder children render (in UI Preview too) and the first push destroys them, as usual. Wrap placeholders in `<Preview>` (main `SKILL.md`, **Preview-only content**) and the game never builds them.
 
 **A vertical list — one column or a grid.** `virtualize` works with `columns` (see **Grids**), but not with `direction="horizontal"`, `reorder` or `reuseItems="false"`, and not with a height that grows with the rows — `height="hug"` / `clamp(min, hug, _)` let the viewport show every row, so every row would be built (a capped `clamp(_, hug, N)` is fine). Whether a virtual list is a grid or one column is decided when it is built, like `virtualize` itself. The runtime warns once and falls back; the CLI reports each as an error:
 
@@ -81,7 +81,7 @@ The plain-list contract holds as is — write every property unconditionally, su
             columns="4" columns.portrait="6" cellSize="60x80" cellSize.portrait="52x72"
             spacing="4" padding="4,0">
   <Scrollbar overlay="true"/>
-  <Card name="Placeholder"/>   <!-- preview only: the first push destroys it -->
+  <Preview><Card name="Placeholder"/></Preview>   <!-- UI Preview only: never built in the game -->
 </ScrollList>
 ```
 

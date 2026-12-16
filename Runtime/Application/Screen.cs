@@ -1086,7 +1086,7 @@ namespace PromptUGUI.Application
             var segs = idPath.Split('/');
             if (!_byId.TryGetValue(segs[0], out var current))
                 throw new KeyNotFoundException(
-                    $"id '{segs[0]}' not found in screen '{Name}'");
+                    $"id '{segs[0]}' not found in screen '{Name}'{PreviewHint(segs[0])}");
             for (var i = 1; i < segs.Length; i++)
             {
                 var seg = segs[i];
@@ -1096,6 +1096,34 @@ namespace PromptUGUI.Application
                 current = next;
             }
             return current;
+        }
+
+        /// <summary>
+        /// Only on the failure path of <see cref="Get(string)"/>: an id the markup declares inside a <c>&lt;Preview&gt;</c>
+        /// block is not built in the game, and the message says so (spec 2026-12-16 preview-block §3.3). Template
+        /// instances are not entered — their ids have a scope of their own and are not looked up here anyway.
+        /// </summary>
+        private string PreviewHint(string id)
+        {
+            if (UI.ShowPreviewContent || Def == null) return "";
+            var declared = DeclaredInPreview(Def.Root, id, false);
+            foreach (var block in Def.Variants)
+                foreach (var add in block.Adds)
+                    foreach (var child in add.Children)
+                        declared = declared || DeclaredInPreview(child, id, false);
+            return declared
+                ? " — it is inside a <Preview> block, which is built only while previewing (UI.ShowPreviewContent)"
+                : "";
+        }
+
+        private static bool DeclaredInPreview(ElementNode node, string id, bool inPreview)
+        {
+            inPreview |= node.PreviewOnly;
+            if (inPreview && node.Id == id) return true;
+            if (node.IsTemplateInstanceRoot) return false;
+            foreach (var c in node.Children)
+                if (DeclaredInPreview(c, id, inPreview)) return true;
+            return false;
         }
 
         /// <summary>Non-throwing single-segment id lookup. Returns <c>true</c> and the live

@@ -367,13 +367,17 @@ namespace PromptUGUI.Parser
                 }
                 else
                 {
-                    rootNode.Children.Add(ParseElement(child_el, idsInScreen));
+                    ParseChild(child_el, rootNode.Children, idsInScreen);
                 }
             }
             // <FocusCursor> 是 Screen 级声明，不进控件树（否则会被当未知控件实例化报错）。抽到 ScreenDef。
             for (int i = rootNode.Children.Count - 1; i >= 0; i--)
             {
                 if (rootNode.Children[i].Tag != "FocusCursor") continue;
+                if (rootNode.Children[i].PreviewOnly)
+                    throw new ParseException(
+                        $"<Screen name='{name}'>: <FocusCursor> cannot be inside a <{PreviewTag}> block — it is a "
+                        + "Screen-level declaration, not content.");
                 if (screen.FocusCursor == null) screen.FocusCursor = rootNode.Children[i];
                 rootNode.Children.RemoveAt(i);
             }
@@ -387,6 +391,10 @@ namespace PromptUGUI.Parser
                 throw new ParseException("<Template> requires name attribute");
             if (doc.Templates.ContainsKey(name))
                 throw new ParseException($"Duplicate <Template name='{name}'>");
+            if (name == PreviewTag)
+                throw new ParseException(
+                    $"<Template name='{PreviewTag}'>: '{PreviewTag}' is a reserved element (content built only while "
+                    + "previewing), so this template could never be invoked — give it another name.");
 
             var tpl = new TemplateDef(name);
             var paramNames = new System.Collections.Generic.HashSet<string>();
@@ -436,6 +444,10 @@ namespace PromptUGUI.Parser
                     if (sawBody)
                         throw new ParseException(
                             $"<Template name='{name}'> must have exactly one root element");
+                    if (ce.Name == PreviewTag)
+                        throw new ParseException(
+                            $"<Template name='{name}'>: <{PreviewTag}> cannot be a template's root — the whole template "
+                            + "would exist only while previewing. Wrap the invocation in <Preview> instead.");
                     sawBody = true;
                     var tplIds = new System.Collections.Generic.HashSet<string>();
                     body = ParseElement(ce, tplIds);
@@ -625,7 +637,7 @@ namespace PromptUGUI.Parser
 
                 foreach (XmlNode ac in ce.ChildNodes)
                     if (ac is XmlElement ace)
-                        add.Children.Add(ParseElement(ace, idsInScreen));
+                        ParseChild(ace, add.Children, idsInScreen);
 
                 if (add.Children.Count == 0)
                     throw new ParseException(
@@ -639,6 +651,43 @@ namespace PromptUGUI.Parser
                     $"<Variant when='{when}'>: must contain at least one <Add>");
 
             screen.Variants.Add(block);
+        }
+
+        /// <summary>The structural element whose content is built only while previewing (spec 2026-12-16 preview-block).</summary>
+        internal const string PreviewTag = "Preview";
+
+        /// <summary>
+        /// Parses one child element into <paramref name="into"/>. A <c>&lt;Preview&gt;</c> block is not a node: its
+        /// children take its place among their siblings, flagged <see cref="ElementNode.PreviewOnly"/>, so every rule
+        /// about direct children sees them where they were written (spec 2026-12-16 preview-block §3.1).
+        /// </summary>
+        private static void ParseChild(XmlElement el, System.Collections.Generic.List<ElementNode> into,
+                                       System.Collections.Generic.HashSet<string> idsInScope)
+        {
+            if (el.Name != PreviewTag)
+            {
+                into.Add(ParseElement(el, idsInScope));
+                return;
+            }
+
+            if (el.Attributes.Count > 0)
+                throw new ParseException(
+                    $"<{PreviewTag}> takes no attributes — it only marks content that UI Preview builds and the game "
+                    + "does not. Put the attributes on the elements inside it.");
+            foreach (XmlNode c in el.ChildNodes)
+            {
+                if ((c is XmlText text && !string.IsNullOrWhiteSpace(text.Value))
+                    || (c is XmlCDataSection cdata && !string.IsNullOrWhiteSpace(cdata.Value)))
+                    throw new ParseException(
+                        $"<{PreviewTag}> holds elements, not text — wrap the sample text in a <Text>.");
+            }
+            foreach (XmlNode c in el.ChildNodes)
+            {
+                if (c is not XmlElement child) continue;
+                var first = into.Count;
+                ParseChild(child, into, idsInScope);
+                for (var i = first; i < into.Count; i++) into[i].PreviewOnly = true;
+            }
         }
 
         private static ElementNode ParseElement(XmlElement el,
@@ -749,7 +798,7 @@ namespace PromptUGUI.Parser
 
             foreach (XmlNode c in el.ChildNodes)
                 if (c is XmlElement child_el)
-                    node.Children.Add(ParseElement(child_el, idsInScope));
+                    ParseChild(child_el, node.Children, idsInScope);
 
             // <Icon> 校验：name 必填、必须匹配 ns:icon 形式（含 Variant 覆盖）。
             // Template Param 占位符 (`{{x}}`) 在 TemplateExpander 之后才替换；parse

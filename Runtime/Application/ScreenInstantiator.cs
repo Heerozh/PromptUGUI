@@ -297,6 +297,8 @@ namespace PromptUGUI.Application
                                            List<ElementNode> applyOrder = null,
                                            HeldInactive held = null)
         {
+            if (SkipsPreview(node)) return;
+
             // Runtime lint runs once per node (spec 2026-11-30 template-instance-build-cost §3.3): every instance of a
             // template is built from the same expanded nodes and gets the same answers. Only the layout-group rule
             // depends on where the node is put, so it is recorded per kind of parent.
@@ -441,6 +443,9 @@ namespace PromptUGUI.Application
             var lintChildren = (node.RuntimeLint & RuntimeLintPass.Children) == 0;
             foreach (var c in node.Children)
             {
+                // Before the special cases below: some of them build a child's children without passing the child
+                // itself through InstantiateRecursive (<Header>).
+                if (SkipsPreview(c)) continue;
                 // <Header> is not a control: it names which children make up the header bar. Its
                 // subtree goes to the bar's own host (free-positioning — the bar is not the body
                 // column), and the <Header> node itself never becomes a GameObject.
@@ -655,12 +660,20 @@ namespace PromptUGUI.Application
         private static bool Declares(ElementNode node, string attr)
             => node.Attributes.ContainsKey(attr) || node.VariantOverrides.ContainsKey(attr);
 
+        /// <summary>Whether a child with this tag will be built — preview content the game skips does not count.</summary>
         private static bool HasChild(ElementNode node, string tag)
         {
             foreach (var c in node.Children)
-                if (c.Tag == tag) return true;
+                if (c.Tag == tag && !SkipsPreview(c)) return true;
             return false;
         }
+
+        /// <summary>
+        /// Content written inside a <c>&lt;Preview&gt;</c> block is built only while <see cref="UI.ShowPreviewContent"/> is
+        /// on (spec 2026-12-16 preview-block §3.2). Every build path — a Screen, a runtime subtree, an Add block — comes
+        /// through <see cref="InstantiateRecursive"/>, so this is the one place it is decided.
+        /// </summary>
+        private static bool SkipsPreview(ElementNode node) => node.PreviewOnly && !UI.ShowPreviewContent;
 
         private static void BindFields(Control control, GameObject prefabRoot)
         {
