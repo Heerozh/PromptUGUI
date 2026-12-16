@@ -66,7 +66,7 @@ namespace PromptUGUI.Controls
             _btn.SfxSink = this;
             _btn.onClick.AddListener(() => _click.OnNext(Unit.Default));
             _stateSpriteSub = _btn.OnState.Subscribe(ApplyStateSprite);
-            Internal.LocaleFonts.Add(this);
+            PromptUGUI.Application.UI.Locale.Changed += ApplyFont;
         }
 
         /// <summary>
@@ -174,8 +174,6 @@ namespace PromptUGUI.Controls
             ApplyFont();
             return _autoLabel;
         }
-
-        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {
@@ -679,7 +677,7 @@ namespace PromptUGUI.Controls
 
         public override void Dispose()
         {
-            Internal.LocaleFonts.Remove(this);
+            PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             _stateSpriteSub?.Dispose();
             _hold?.TearDown();
             _click.Dispose();

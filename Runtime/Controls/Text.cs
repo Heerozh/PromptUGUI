@@ -49,12 +49,12 @@ namespace PromptUGUI.Controls
             // something subscribes to its links.
             _raycast = new RaycastIntent(_tmp, this, LinkContradiction);
             ApplyFont();
-            Internal.LocaleFonts.Add(this);
+            PromptUGUI.Application.UI.Locale.Changed += ApplyFont;
         }
 
         public override void Dispose()
         {
-            Internal.LocaleFonts.Remove(this);
+            PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             _linkClicked?.Dispose();
             base.Dispose();
         }
@@ -81,8 +81,6 @@ namespace PromptUGUI.Controls
                 return _linkClicked;
             }
         }
-
-        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {

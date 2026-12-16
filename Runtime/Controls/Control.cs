@@ -261,13 +261,6 @@ namespace PromptUGUI.Controls
         /// </summary>
         internal virtual string PeekRuntimeState() => null;
 
-        /// <summary>
-        /// Applies the current locale's font to the text this control draws. A control that draws text joins
-        /// <see cref="Internal.LocaleFonts"/> when it is attached and leaves it in <see cref="Dispose"/>; a locale
-        /// switch calls this on every member.
-        /// </summary>
-        internal virtual void ApplyLocaleFont() { }
-
         internal void AddChild(IControl child)
         {
             _children.Add(child);
@@ -1300,58 +1293,16 @@ namespace PromptUGUI.Controls
                 if (c is Control cc) cc.ReleaseSubscriptions();
         }
 
-        // Dispose has run its base part. What tells a cascade, a closing Screen and a list not to dispose a control twice.
-        private bool _disposed;
-
-        // Set by the ancestor whose Dispose is reaching this one (DisposeChildren). Its ReleaseSubscriptions already
-        // covered this subtree; its host — when ours sits under it — is destroyed with everything under it.
-        private bool _inCascade;
-        private Transform _destroyedWith;
-
-        internal bool IsDisposed => _disposed;
-
-        /// <summary>
-        /// Releases this control and every control under it, then destroys its GameObject. Each control under it
-        /// runs its own <see cref="Dispose"/> once — a list row retired, the placeholders a first push replaces, an
-        /// instance disposed through its root and a closing Screen all go through here, so what a control releases in
-        /// its override (its slot in <see cref="Internal.LocaleFonts"/>, its subjects, its clocks) is released with
-        /// whatever disposed its ancestor. An override runs its own cleanup first and calls this last.
-        /// </summary>
         public virtual void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            // 先退订（自身 + 子树）——teardown 可能读 GO；避免往半销毁 GO fire。An ancestor reaching this one in a
-            // cascade has already done it for the whole subtree.
-            if (!_inCascade) ReleaseSubscriptions();
+            // 先退订（自身 + 子树）——teardown 可能读 GO；避免往半销毁 GO fire。
+            ReleaseSubscriptions();
             _drop?.Dispose();
             _drop = null;
-            var host = HostGameObject;
-            DisposeChildren(host != null ? host.transform : null);
-            if (host == null) return;
-            // Inside the host of the ancestor that disposed us: its destroy takes ours with it. A control moved out from
-            // under it (a popup panel parked on the root canvas) destroys its own.
-            if (_destroyedWith != null && host.transform.IsChildOf(_destroyedWith)) return;
+            if (HostGameObject == null) return;
             // 与 Screen.Close 一致：EditMode 用 DestroyImmediate。
-            if (UnityEngine.Application.isPlaying) Object.Destroy(host);
-            else Object.DestroyImmediate(host);
-        }
-
-        // Every child runs its own Dispose — once, and before our host goes, so it still finds its GameObject. One that
-        // throws is reported and the rest still go: a teardown must not leave half a subtree behind.
-        private void DisposeChildren(Transform host)
-        {
-            for (var i = 0; i < _children.Count; i++)
-            {
-                if (_children[i] is not Control child || child._disposed) continue;
-                child._inCascade = true;
-                child._destroyedWith = host;
-                try { child.Dispose(); }
-                catch (System.Exception e)
-                {
-                    Application.UILog.Error(child, $"[PromptUGUI] {child.GetType().Name}.Dispose threw: {e}");
-                }
-            }
+            if (UnityEngine.Application.isPlaying) Object.Destroy(HostGameObject);
+            else Object.DestroyImmediate(HostGameObject);
         }
     }
 }

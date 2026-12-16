@@ -133,13 +133,11 @@ namespace PromptUGUI.Controls
             _input.enabled = true;
 
             ApplyFont();
-            Internal.LocaleFonts.Add(this);
+            PromptUGUI.Application.UI.Locale.Changed += ApplyFont;
 
             _navGate = GameObject.AddComponent<Internal.InputFieldNavGate>();
             _navGate.Init(_input);
         }
-
-        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {
@@ -708,7 +706,7 @@ namespace PromptUGUI.Controls
         public override void Dispose()
         {
             s_editing.Remove(this);
-            Internal.LocaleFonts.Remove(this);
+            PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             // Remove TMP UnityEvent listeners before disposing R3 subjects so that TMP
             // callbacks firing during object destruction (e.g. DeactivateInputField in
             // OnDestroy) can't call OnNext on a disposed subject.

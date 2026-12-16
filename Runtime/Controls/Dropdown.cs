@@ -166,10 +166,8 @@ namespace PromptUGUI.Controls
                 _selected.OnNext(i);
             });
             ApplyFont();
-            Internal.LocaleFonts.Add(this);
+            PromptUGUI.Application.UI.Locale.Changed += ApplyFont;
         }
-
-        internal override void ApplyLocaleFont() => ApplyFont();
 
         private void ApplyFont()
         {
@@ -420,7 +418,7 @@ namespace PromptUGUI.Controls
         public override void Dispose()
         {
             if (_ownsBar) _bar?.Dispose();
-            Internal.LocaleFonts.Remove(this);
+            PromptUGUI.Application.UI.Locale.Changed -= ApplyFont;
             _selected.Dispose();
             base.Dispose();
         }

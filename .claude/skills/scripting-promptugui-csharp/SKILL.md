@@ -470,8 +470,7 @@ list.BindItems(items, (slot, item) => {
 ```
 
 `.AddTo(control)` works on any `IControl` (mirrors `.AddTo(screen)`). Disposing a
-control disposes its tracked subscriptions, recursively including child controls, and
-runs every inner control's own `Dispose` once;
+control disposes its tracked subscriptions, recursively including child controls;
 a `<ScrollList>` row that is **recycled** for the next push (see **List / option
 push**) has its bag released right before its `bind` runs again, so the previous
 push's subscriptions never outlive the data they were bound to.
@@ -1304,11 +1303,10 @@ plate.Dispose();                                                              //
   `<Collapsible>`'s body — not necessarily on its own `RectTransform`. A `RectTransform` parent is
   used verbatim.
 - **Destroy with `root.Dispose()`**, never `Object.Destroy(root.GameObject)`. `Dispose` releases
-  every subscription tracked with `.AddTo(root)` / `.AddTo(child)`, runs the `Dispose` of every
-  control inside the instance (each once), and then destroys the (wrapper-aware) GameObject. A bare
-  `Destroy` is tolerated — the Screen forgets the instance lazily — but those subscriptions leak
-  until the Screen closes. Instances still alive at `Close` are disposed by the Screen; there is no
-  `Screen.Destroy(instance)` API.
+  every subscription tracked with `.AddTo(root)` / `.AddTo(child)` and then destroys the (wrapper-
+  aware) GameObject. A bare `Destroy` is tolerated — the Screen forgets the instance lazily — but
+  those subscriptions leak until the Screen closes. Instances still alive at `Close` are disposed by
+  the Screen; there is no `Screen.Destroy(instance)` API.
 - **After a hot reload, instantiate again** — the Screen was rebuilt, the instances are gone (same
   rule as re-calling `BindItems`).
 
@@ -1611,7 +1609,6 @@ UI.Registry.Register<MyControl>("MyControl", optionalPrefab: null);
 - `[UIAttr(IsSprite = true)]` marks an attribute whose value is a sprite reference resolved via `UI.ResolveSprite` (or `UI.SpriteResolver` for atlas-only `ns:name` lookups). The Editor "Sync Sprite Sets" feature reads this flag to discover which attribute names per tag carry sprite refs, so the atlas auto-packs sprites referenced via non-`sprite` attribute names too (e.g. `<Progress fill='ui:foo' bg='ui:bar' frame='ui:baz' mask='ui:qux'/>`). Custom controls whose setter calls `UI.ResolveSprite` should set the flag; without it, only the conventional attribute name `sprite` is scanned and you'll see "missing sprite" warnings at sync time.
 - `[Bind]` on a field auto-wires a child component from a Prefab by child name. Useful when the control has a non-trivial Prefab structure.
 - **Controls are built and applied inactive.** In a Screen being opened, an `itemTemplate` row, a `Screen.Instantiate` subtree and every other subtree built at runtime, `OnAttached`, the `[UIAttr]` setters and the apply hooks run while the element is not in the active hierarchy; the Screen or subtree is activated once, when it is complete, so the components you add get their `Awake` / `OnEnable` after every attribute has been applied. (A later re-apply — a Variant, theme or locale change, a window resize — runs on the live tree.) Layout queries (`LayoutUtility.GetPreferredSize`, a layout group's preferred size) answer 0 in these hooks: measure once the Screen or subtree is live — after `UI.Open` / `Instantiate` has returned. Don't rely on `Awake` having run or on `activeInHierarchy` in these hooks, don't start coroutines there, and find ancestors inside the element with `GetComponentInParent<T>(true)`.
-- **`Dispose` reaches every control under the one disposed.** A Screen closing, a list retiring or replacing a row, a first `BindItems` push clearing the placeholders and `root.Dispose()` on an instance all run your override exactly once. The GameObject still exists when it runs and goes right after. Release there what the control holds outside its subtree (a static event, a registry, a clock), then call `base.Dispose()` last. A `Dispose` that throws is logged and the rest of the subtree is still disposed.
 - **Sound cues:** call `RaiseSfxCue("press")` (protected) from the control's own **user-input** handler. It is resolved against the element's `sfx=` like a built-in (`<VirtualJoystick sfx="press:thump">`); the kind is the registered tag in lower case (`virtualjoystick.press`). Never call it from code paths, attribute setters or initial state.
 - `<Toggle>` / `<Slider>` / `<Dropdown>` / `<ScrollList>` / `<TabMenu>` are reference implementations, and **every built-in control is `sealed`** — you cannot subclass them. Two options, in order:
   1. **Re-skin from XML.** Each inner layer has a `<layer>` (sprite) / `<layer>Color` attribute pair: `<Slider fill= fillColor= handle= handleColor=>`, `<Toggle checkmark= checkmarkColor=>`, `<Dropdown arrow= arrowColor= itemColor= itemTextColor= checkmark*>`, `<TabMenu arrow= arrowColor=>`, `<Progress fill= bg= frame= mask=>`; the scrollbar of a `<ScrollList>` / `<Dropdown>` is a `<Scrollbar>` child element (`sprite= color= handle= handleColor=` plus the full `<Frame>` shape set on the track and `handle*` shapes on the handle — see authoring-promptugui-xml `reference/controls-scrollbar.md`). `""` clears a sprite, giving a flat colour-only layer. This covers pixel borders, flat/glass looks and per-theme recolouring without any C#.

@@ -355,7 +355,6 @@ namespace PromptUGUI.Application
                 if (Current != null) VariantStore.Set(Current, false);
                 Current = null;
                 Changed = null;
-                Controls.Internal.LocaleFonts.ResetForTests();
             }
         }
 
