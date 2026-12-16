@@ -185,6 +185,9 @@ namespace PromptUGUI.Editor.I18n
             List<string> parentSiblings, string localePartition, CallSiteScope enclosing,
             IReadOnlyDictionary<string, ElementNode> callSiteNodes)
         {
+            // Preview content never ships: its sample texts are not for translators (spec 2026-12-16 preview-block §3.4).
+            if (node.PreviewOnly) yield break;
+
             // Entering an instance root adds its call site(s) BEFORE its own text is harvested: a template
             // body may be nothing but <Btn>{{label}}</Btn>, and that label is the call site's argument.
             var scope = node.InvocationComments != null || node.InvocationSite != null
@@ -197,7 +200,7 @@ namespace PromptUGUI.Editor.I18n
             var childSiblings = new List<string>();
             foreach (var c in node.Children)
             {
-                if (!TextHostingTags.Contains(c.Tag) || IsTrFalse(c)) continue;
+                if (c.PreviewOnly || !TextHostingTags.Contains(c.Tag) || IsTrFalse(c)) continue;
                 var sibText = PickMsgid(c);
                 if (!string.IsNullOrEmpty(sibText))
                     childSiblings.Add(sibText);

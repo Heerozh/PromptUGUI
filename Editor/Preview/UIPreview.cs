@@ -314,6 +314,7 @@ namespace PromptUGUI.Editor.Preview
             SessionState.EraseBool(BuiltInKey);
             SessionState.EraseString(PrevStartSceneKey);
             Unsubscribe();
+            PromptUGUI.Application.UI.ShowPreviewContent = false;
         }
 
         // ── injection ──────────────────────────────────────────────────────────────────────────
@@ -334,13 +335,18 @@ namespace PromptUGUI.Editor.Preview
                 Object.DontDestroyOnLoad(go);
                 host = go.AddComponent<UIPreviewHost>();
             }
+            // The point of previewing: <Preview> blocks are built for this session (spec 2026-12-16 preview-block §3.2).
+            // Before Attach, which may reopen the remembered file at once.
+            PromptUGUI.Application.UI.ShowPreviewContent = true;
             Overlay = new UIPreviewOverlay();
             Overlay.Attach(host);
         }
 
         internal static void OnOverlayDestroyed(UIPreviewOverlay overlay)
         {
-            if (Overlay == overlay) Overlay = null;
+            if (Overlay != overlay) return;
+            Overlay = null;
+            PromptUGUI.Application.UI.ShowPreviewContent = false;
         }
     }
 }

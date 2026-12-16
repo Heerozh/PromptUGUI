@@ -19,6 +19,14 @@ namespace PromptUGUI.Application
         public static System.Func<string, UnityEngine.Awaitable<string>> SourceResolver { get; set; }
         public static System.Func<string, UnityEngine.Sprite> SpriteResolver { get; set; }
 
+        /// <summary>
+        /// Whether the content of <c>&lt;Preview&gt;</c> blocks is built. Off by default: in the game it does not exist —
+        /// no GameObject, no id, no cost. UI Preview turns it on for its session and the scene document host for its own
+        /// open; entering Play turns it off again. Read when something is built, so changing it leaves open Screens as
+        /// they are.
+        /// </summary>
+        public static bool ShowPreviewContent { get; set; }
+
         // Populated by SpriteResolverHelpers.BuildLookup so resolution-failure
         // diagnostics can tell apart "set never registered" from "set registered
         // but key missing". Empty if the user installed a raw SpriteResolver
@@ -1370,6 +1378,7 @@ namespace PromptUGUI.Application
         internal static void ResetForTests()
         {
             _loadGeneration++;
+            ShowPreviewContent = false;
             Screen.ApplyOnActiveTreeForTests = false;
             Locale.ResetForTestsInternal();
             Orientation.ResetForTestsInternal();
@@ -1472,6 +1481,8 @@ namespace PromptUGUI.Application
         {
             UnloadAll();
             ClearRuntimeRegistrations();
+            // A UI Preview session turns it on for itself; an ordinary Play must not inherit it.
+            ShowPreviewContent = false;
         }
 
         // Symmetric cleanup on play exit. Without this, Screens whose GameObjects

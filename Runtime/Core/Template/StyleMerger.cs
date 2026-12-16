@@ -236,6 +236,7 @@ namespace PromptUGUI.Template
                 TextContent = src.TextContent,
                 TextContentRaw = src.TextContentRaw,
                 IsTemplateInstanceRoot = src.IsTemplateInstanceRoot,
+                PreviewOnly = src.PreviewOnly,
                 InvocationAttrNames = src.InvocationAttrNames,
                 LeadingComments = src.LeadingComments,
                 InvocationComments = src.InvocationComments,

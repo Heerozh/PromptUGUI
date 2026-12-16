@@ -55,7 +55,7 @@ mcp__UnityMCP__read_console(action="get", types=["error","warning"])
 
 ### 4. See it: UI Preview (Play mode, straight from disk)
 
-`Tools › PromptUGUI › UI Preview` (F8) plays a small built-in scene (or the one chosen under Project Settings › PromptUGUI › UI Preview) and overlays a browser of every project `.ui.xml`. It reads files from **disk**, `UnloadAll`s before each load and lets the library hot-reload on save, so a layout can be checked in both orientations without a build, a scene or Addressables packing. The host's `[RuntimeInitializeOnLoadMethod]` boot runs there too; the panel's header says what it did not provide (sprite resolver, theme, common libraries). Drive it from `execute_code` — every call is a public static on `PromptUGUI.Editor.Preview.UIPreview`, no reflection:
+`Tools › PromptUGUI › UI Preview` (F8) plays a small built-in scene (or the one chosen under Project Settings › PromptUGUI › UI Preview) and overlays a browser of every project `.ui.xml`. It reads files from **disk**, `UnloadAll`s before each load and lets the library hot-reload on save, so a layout can be checked in both orientations without a build, a scene or Addressables packing. It builds [`<Preview>`](#preview-only-content-preview) content (sample rows the game never builds). The host's `[RuntimeInitializeOnLoadMethod]` boot runs there too; the panel's header says what it did not provide (sprite resolver, theme, common libraries). Drive it from `execute_code` — every call is a public static on `PromptUGUI.Editor.Preview.UIPreview`, no reflection:
 
 ```csharp
 UIPreview.Launch();                       // Edit mode → Play in the preview scene (false + a warning if already playing / compile errors)
@@ -578,7 +578,7 @@ Only a left click opens it (as on `<Btn>`); options pushed while its list fades 
 
 ScrollRect + Mask。项可以**写在 XML 里**（成为初始 slot）、也可以 C# 侧 `BindItems(...)` 注入，或两者并用。`itemTemplate` 引用 `<Template name=...>` 或注册的 Control 类。不写 size 时按方向给视口默认：纵向 160×200、横向 200×160；网格模式下宽度改按内容算（见 `columns` 行）；实战通常显式写 size。
 
-**Static children.** XML children of a `<ScrollList>` become its Content children — they scroll, they are clipped by the viewport, and they count towards the content size (so `height="hug"` measures them). This is what makes a list previewable without running any C#: write the placeholder cards and see them. The first `BindItems` call destroys them and takes over, exactly like `<Carousel>`; after that a `screen.Get` handle to a placeholder points at a destroyed GameObject. `itemTemplate` is therefore only required **before `BindItems`** — a purely static list can omit it.
+**Static children.** XML children of a `<ScrollList>` become its Content children — they scroll, they are clipped by the viewport, and they count towards the content size (so `height="hug"` measures them). This is what makes a list previewable without running any C#: write the placeholder cards and see them. The first `BindItems` call destroys them and takes over, exactly like `<Carousel>`; after that a `screen.Get` handle to a placeholder points at a destroyed GameObject. `itemTemplate` is therefore only required **before `BindItems`** — a purely static list can omit it. **Wrap sample rows that C# always replaces in [`<Preview>`](#preview-only-content-preview)**: UI Preview still shows them, the game never builds them (a row of a rich template can cost hundreds of GameObjects, built at open and destroyed by the first push).
 
 Children of a list are layout-group children: `anchor` / `margin` are dropped (`PUI-LAYOUT-ANCHOR` / `PUI-LAYOUT-MARGIN`), `width="stretch"` is fine, `flow="false"` opts out. In **grid mode** a child must not write `size` / `width` / `height` either — `cellSize` on the parent is what sizes a cell (`PUI-GRID-CHILD-SIZE`).
 
@@ -618,14 +618,15 @@ column survives the overflow, and a narrower cell in portrait:
   columns="4" cellSize="66x100" cellSize.portrait="67x100" spacing="4"
   sprite="none" color="#0000" itemTemplate="BuildSlot">
   <Scrollbar thickness="6" overlay="true" sprite=""/>
-  <BuildSlot id="slot1" index="1" icon="Building:MetalExtractor" name="Refinery" level="Lv.5"/>
-  <BuildSlot id="slot2" index="2" icon="Building:SolarPlant" name="Solar Plant" level="Lv.2"/>
+  <Preview>
+    <BuildSlot index="1" icon="Building:MetalExtractor" name="Refinery" level="Lv.5"/>
+    <BuildSlot index="2" icon="Building:SolarPlant" name="Solar Plant" level="Lv.2"/>
+  </Preview>
 </ScrollList>
 ```
 
-The placeholders render in UIPreview; at runtime
-`screen.Get<ScrollList>("slots").BindItems(slots, (slot, data) => …)` replaces them with real data
-laid out in the same grid.
+The placeholders render in UI Preview and are never built in the game; there
+`screen.Get<ScrollList>("slots").BindItems(slots, (slot, data) => …)` fills the grid with real data.
 
 A priority list the user sorts by hand — drag from the grip, rows make room live, the row settles on release:
 
@@ -1560,6 +1561,28 @@ For inserting elements per variant (no `Remove`, no `Replace` — use `hidden.va
 
 Trying to write `id.mobile="..."` or `default.mobile="..."` is a parse error.
 
+## Preview-only content (`<Preview>`)
+
+Content wrapped in `<Preview>` is built only while previewing — in UI Preview and in a scene's `PromptUGUIDocumentHost` — and **never in the game**: no GameObject, no id, no cost. Use it for what exists only to make a layout visible without C#: sample rows of a list that `BindItems` fills, a sample card, sample text of a label code always sets.
+
+```xml
+<ScrollList id="mails" anchor="stretch" itemTemplate="MailRow" virtualize="true">
+  <Scrollbar overlay="true"/>
+  <Preview>
+    <MailRow title="Welcome" unread="true"/>
+    <MailRow title="Weekly report"/>
+  </Preview>
+</ScrollList>
+```
+
+- **It is not a node.** Its children stand where the block is, as children of its parent: `<Scrollbar>` / `<Column>` / `<Header>` / `<Tab>` rules see them as direct children, and while previewing the hierarchy is exactly the one written without the block.
+- **No attributes, no text** — only elements. Allowed wherever a child element is: under `<Screen>`, inside any control, inside `<Add>`, inside a template body (below its root), and nested. Not as a template's root (wrap the invocation instead), not at the top level, and no `<Template name="Preview">`. `<FocusCursor>` cannot be inside it.
+- **Templates and slots**: an invocation wrapped in `<Preview>` makes the whole instance preview content; `<Preview><Slot/></Preview>` makes whatever fills the slot preview content.
+- **Nothing outside may depend on it.** In the game its ids do not exist: `Get` throws `KeyNotFoundException` — the message says the id is inside a `<Preview>` block — and an explicit navigation direction that names it falls back to geometric navigation. Never point `bind=`, `into=`, `reorderHandle`, a navigation target or C# at an id inside it.
+- Ids inside share the scope of their siblings (duplicates are still errors).
+- **The lint still checks it** (both passes); the i18n extractor skips it — sample text is not for translators. Sprites and icons it names are still collected (the preview draws them).
+- Decided when a node is built (C# `UI.ShowPreviewContent`, see scripting-promptugui-csharp): switching it does not rebuild an open Screen.
+
 ## i18n & Fonts (XML markup)
 
 Source text goes directly inside `<Text>` / `<Btn>` and serves as the msgid for extraction. Translation happens at runtime — see the **scripting-promptugui-csharp** skill for the `UI.Locale.Set` / `UI.Tr` C# calls that switch language, and the **using-promptugui-addressables** skill if your `.po` files ship via Addressables.
@@ -2179,6 +2202,11 @@ VARIANT BLK   <Variant when="name">
                 <Add into="#id|@root" at="start|end|N">...</Add>
               </Variant>
 NEVER VARY    id, tag name, <Param default>
+
+PREVIEW       <ScrollList itemTemplate="Row"><Preview><Row …/><Row …/></Preview></ScrollList>
+                                        built only in UI Preview / the scene document host, never in the game;
+                                        not a node (children stand in its place), no attributes, no text;
+                                        nothing outside may refer to an id inside it
 
 IMPORT        <Import src="path/File.ui" [as="ns"]/>   Resources: src keeps .ui, relative to resolver root
 USE           <ns.TagName/>             (when prefixed)

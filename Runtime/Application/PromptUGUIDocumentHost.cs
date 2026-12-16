@@ -72,6 +72,10 @@ namespace PromptUGUI.Application
             ApplyGlobalStateBeforeOpen(doc, target);
 
             Screen screen;
+            // A design-time preview: <Preview> blocks are built for this open (spec 2026-12-16 preview-block §3.2). The
+            // switch is put back right after, so a host left in a scene never turns it on for the game around it.
+            var showedPreview = UI.ShowPreviewContent;
+            UI.ShowPreviewContent = true;
             try
             {
                 // A scene-embedded document is no navigation: it opens with the scene (EditMode included) and goes
@@ -83,6 +87,10 @@ namespace PromptUGUI.Application
                 Debug.LogError(
                     $"[PromptUGUI Preview] Open '{target}' failed: {e.Message}", this);
                 return;
+            }
+            finally
+            {
+                UI.ShowPreviewContent = showedPreview;
             }
 
             _spawnedRoot = screen.RootGameObject;

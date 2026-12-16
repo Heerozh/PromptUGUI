@@ -351,6 +351,8 @@ Two consequences for the exiting kind:
 
 Note: when a Template invocation carries `id="bagPanel"`, that id is **transferred to the template body's single root element** automatically — `screen.Get<TitledPanel>("bagPanel")` returns the root. Use the path form (`"bagPanel/close"`) only when reaching into an element that has its own id **inside** the template body. XML's `@id` takes the same path (`on="click@bagPanel/close"`), with its first segment found nearest-scope-first.
 
+**Ids inside a `<Preview>` block do not exist in the game.** Content the XML wraps in `<Preview>` (sample rows, sample cards) is built only while `UI.ShowPreviewContent` is true — UI Preview turns it on for its session, `PromptUGUIDocumentHost` for its own open, entering Play turns it off. Otherwise `Get` on such an id throws `KeyNotFoundException`, and the message says the id is inside a `<Preview>` block. Fill a list with `BindItems` rather than reaching for its samples. The switch is read when something is built: setting it does not rebuild an open Screen. Leave it alone in game code; an Editor tool of your own that previews screens can set it.
+
 Note: inside a template body always write a **literal** id (e.g. `id="close"`) — never parameterize it as `id="{{param}}"`. The `{{...}}` substitution only touches attribute values and text content; it **never** applies to `id`, so a parameterized id stays the literal string. You don't need it: each invocation has its **own id scope**, so the same `id="close"` across many instances never collides — disambiguate from C# with the `instanceId/close` path above.
 
 ## Events & subscriptions
@@ -1799,6 +1801,8 @@ NAV            UI.UseGamepadNavigation()                       enable gamepad/ke
                XML: focus="true" nav="none" navUp/navDown/navLeft/navRight="id"   → reference/navigation.md
 
 VARIANT        UI.Variants.Set("name", true|false)            re-applies, no rebuild
+PREVIEW        UI.ShowPreviewContent                          build <Preview> content? false in the game (default; reset on
+                                                               entering Play); UI Preview / document host turn it on
 ORIENTATION    UI.Orientation.IsPortrait                      auto-tracked: portrait / landscape variants
                UI.Orientation.Set(bool)                       manual override
                UI.Orientation.AutoTrack = false               disable global tracker

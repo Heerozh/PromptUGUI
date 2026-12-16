@@ -280,6 +280,7 @@ namespace PromptUGUI.Template
                 TextContent = merged.TextContent,
                 TextContentRaw = merged.TextContentRaw ?? merged.TextContent,
                 IsTemplateInstanceRoot = merged.IsTemplateInstanceRoot,
+                PreviewOnly = merged.PreviewOnly,
                 LeadingComments = merged.LeadingComments,
                 InvocationComments = merged.InvocationComments,
                 InvocationSite = merged.InvocationSite,
@@ -358,6 +359,9 @@ namespace PromptUGUI.Template
                 var instanceRoot = ExpandNode(tpl.Body, args, slotContent, templates, styles, visiting) ?? throw new TemplateException(
                         $"<{tpl.Name}>: template body root was excluded by if; not allowed");
                 instanceRoot.IsTemplateInstanceRoot = true;
+                // An invocation written inside <Preview> makes the whole instance preview content (a body that is
+                // preview content already stays so).
+                if (invocation.PreviewOnly) instanceRoot.PreviewOnly = true;
                 // A body root that is itself an invocation was stamped by the inner call already, and
                 // this node is the same one: the outer call site goes after it (innermost first).
                 instanceRoot.InvocationComments =
@@ -437,6 +441,7 @@ namespace PromptUGUI.Template
                 Id = prepared.Id,
                 TextContent = Substitution.Apply(prepared.TextContent, args),
                 TextContentRaw = src.TextContentRaw ?? src.TextContent,
+                PreviewOnly = prepared.PreviewOnly,
                 LeadingComments = prepared.LeadingComments,
                 InvocationComments = prepared.InvocationComments,
                 InvocationSite = prepared.InvocationSite,
@@ -457,7 +462,12 @@ namespace PromptUGUI.Template
                 {
                     if (slotContent != null)
                         foreach (var sc in slotContent)
-                            dst.Children.Add(DeepClone(sc));
+                        {
+                            var clone = DeepClone(sc);
+                            // <Preview><Slot/></Preview>: whatever fills the slot is preview content.
+                            if (c.PreviewOnly) clone.PreviewOnly = true;
+                            dst.Children.Add(clone);
+                        }
                     continue;
                 }
                 var ec = ExpandNode(c, args, slotContent, templates, styles, visiting);
@@ -477,6 +487,7 @@ namespace PromptUGUI.Template
                 StyleAttrNames = src.StyleAttrNames,
                 Id = src.Id,
                 TextContent = src.TextContent,
+                PreviewOnly = src.PreviewOnly,
                 LeadingComments = src.LeadingComments,
                 InvocationComments = src.InvocationComments,
                 InvocationSite = src.InvocationSite,
@@ -517,6 +528,7 @@ namespace PromptUGUI.Template
                 TextContent = src.TextContent,
                 TextContentRaw = src.TextContentRaw ?? src.TextContent,
                 IsTemplateInstanceRoot = src.IsTemplateInstanceRoot,
+                PreviewOnly = src.PreviewOnly,
                 InvocationAttrNames = src.InvocationAttrNames,
                 LeadingComments = src.LeadingComments,
                 InvocationComments = src.InvocationComments,

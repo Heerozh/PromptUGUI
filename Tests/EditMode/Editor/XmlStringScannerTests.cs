@@ -21,6 +21,17 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Scan_SkipsPreviewContent()
+        {
+            // Spec 2026-12-16 preview-block §3.4: preview content never ships, so its sample texts are not translated.
+            var xml = "<PromptUGUI version='1'><Screen name='Main'><VStack>" +
+                      "<Text>邮件</Text><Preview><Text>示例邮件标题</Text><Btn>示例按钮</Btn></Preview>" +
+                      "</VStack></Screen></PromptUGUI>";
+            var msgids = XmlStringScanner.Scan(xml, "screens/Main").Select(e => e.Msgid).ToList();
+            CollectionAssert.AreEqual(new[] { "邮件" }, msgids);
+        }
+
+        [Test]
         public void Scan_BtnContent_ExtractsMsgid()
         {
             var xml = "<PromptUGUI version='1'><Screen name='X'>" +
