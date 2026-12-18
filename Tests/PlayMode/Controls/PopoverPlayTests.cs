@@ -256,7 +256,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         {
             base.Setup();
             UI.ResetForTests();
-            foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+            foreach (var es in SceneObjects.Active<EventSystem>())
                 Object.DestroyImmediate(es.gameObject);
             new GameObject("EventSystem", typeof(EventSystem),
                            typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
@@ -268,7 +268,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         public override void TearDown()
         {
             UI.ResetForTests();
-            foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+            foreach (var es in SceneObjects.Active<EventSystem>())
                 Object.DestroyImmediate(es.gameObject);
             base.TearDown();
         }

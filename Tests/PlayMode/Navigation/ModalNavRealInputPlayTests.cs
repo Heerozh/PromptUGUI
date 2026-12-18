@@ -54,7 +54,7 @@ namespace PromptUGUI.Tests.PlayMode.Navigation
 
         private static void DestroyAllEventSystems()
         {
-            foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+            foreach (var es in SceneObjects.Active<EventSystem>())
                 Object.DestroyImmediate(es.gameObject);
         }
 

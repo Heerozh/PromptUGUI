@@ -136,7 +136,9 @@ namespace PromptUGUI.Tests.PlayMode
             AssetDatabase.CreateAsset(atlas, atlasPath);
             var spriteObjects = new UnityEngine.Object[sprites.Count];
             for (var i = 0; i < sprites.Count; i++) spriteObjects[i] = sprites[i];
+#pragma warning disable CS0618   // filling a V1 atlas, obsolete in Unity 7
             atlas.Add(spriteObjects);
+#pragma warning restore CS0618
             EditorUtility.SetDirty(atlas);
             UnityEditor.U2D.SpriteAtlasUtility.PackAtlases(
                 new[] { atlas }, EditorUserBuildSettings.activeBuildTarget);

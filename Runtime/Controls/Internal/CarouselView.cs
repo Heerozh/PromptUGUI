@@ -218,12 +218,22 @@ namespace PromptUGUI.Controls.Internal
             _gapPrefixValid = false;
             _gridValid = false;
         }
-        // 视口 RectMask2D 的水平边缘羽化(softness.x)：靠近视口左右边缘的卡片像素渐隐——
-        // 空间淡出(融进背景)，区别于 edgeAlpha 的整卡变暗。y 保持 0(只左右淡，不切顶底)。
+        // 视口 RectMask2D 的水平边缘羽化：靠近视口左右边缘的卡片像素渐隐——
+        // 空间淡出(融进背景)，区别于 edgeAlpha 的整卡变暗。上下两边保持 0(只左右淡，不切顶底)。
+        // Unity 7 的 uGUI 把按轴的 softness(Vector2Int)换成了按边的 edgeSoftness(x 左 y 下 z 右 w 上)，
+        // 旧属性标为过时；更早的版本只有 softness。
         public void SetSoftness(int v)
         {
             if (_mask == null) return;
-            _mask.softness = new Vector2Int(Mathf.Max(0, v), _mask.softness.y);
+            v = Mathf.Max(0, v);
+#if UNITY_7000_0_OR_NEWER
+            var edges = _mask.edgeSoftness;
+            edges.x = v;
+            edges.z = v;
+            _mask.edgeSoftness = edges;
+#else
+            _mask.softness = new Vector2Int(v, _mask.softness.y);
+#endif
         }
 
         // —— 卡片管理 ——

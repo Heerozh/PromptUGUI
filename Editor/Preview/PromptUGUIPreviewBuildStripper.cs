@@ -13,7 +13,14 @@ namespace PromptUGUI.Editor.Preview
     /// avoids the "missing serialized field" warnings from the empty MonoBehaviour
     /// shell trying to deserialize editor-only fields in a Player build.
     /// </summary>
+    // Unity 7 deprecates IProcessSceneWithReport in favour of AssetPostprocessor.OnProcessScene.
+    // That callback runs on the scene import path and tells why a scene is loaded through
+    // SceneImportContext.loadingReason instead of handing over a BuildReport, so moving to it means
+    // finding another way to strip only during a build (the report == null check below), and testing
+    // it. Until then the interface stays; it still works in Unity 7 and isn't deprecated before it.
+#pragma warning disable CS0618
     internal sealed class PromptUGUIPreviewBuildStripper : IProcessSceneWithReport
+#pragma warning restore CS0618
     {
         public int callbackOrder => 0;
 

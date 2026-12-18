@@ -726,12 +726,16 @@ namespace PromptUGUI.Editor
 
         private static bool UpdateAtlasV1(SpriteAtlas atlas, Sprite[] desired)
         {
+            // Unity 7 marks the V1 atlas API obsolete. It still works there, and a project that
+            // keeps V1 atlases needs this path until Unity removes them.
+#pragma warning disable CS0618
             var current = atlas.GetPackables();
             if (PackablesEqual(current, desired)) return false;
             atlas.Remove(current);
             var asObjects = new UnityEngine.Object[desired.Length];
             for (var i = 0; i < desired.Length; i++) asObjects[i] = desired[i];
             atlas.Add(asObjects);
+#pragma warning restore CS0618
             EditorUtility.SetDirty(atlas);
             SpriteAtlasUtility.PackAtlases(
                 new[] { atlas },
@@ -1162,7 +1166,10 @@ namespace PromptUGUI.Editor
 
             // Read everything first: the V1 object is gone once the file has been renamed.
             // A packable whose asset no longer exists is left behind.
+            // Reading a V1 atlas is what converting it takes, obsolete in Unity 7 or not.
+#pragma warning disable CS0618
             var packables = legacy.GetPackables().Where(o => o != null).ToArray();
+#pragma warning restore CS0618
             var packing = legacy.GetPackingSettings();
             var texture = legacy.GetTextureSettings();
             var includeInBuild = legacy.IsIncludeInBuild();
