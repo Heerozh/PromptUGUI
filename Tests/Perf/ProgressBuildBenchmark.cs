@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using NUnit.Framework;
 using PromptUGUI.Application;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -16,6 +17,7 @@ namespace PromptUGUI.Tests.Perf
     /// <para>Its own assembly, like the other benchmarks: run it by its full name.</para>
     /// </summary>
     [Explicit, Category("Perf")]
+    [NoAutoStaticsCleanup]   // Shapes is a constant table: nothing to reset
     public class ProgressBuildBenchmark
     {
         [SetUp] public void SetUp() => UI.ResetForTests();

@@ -4,6 +4,7 @@ using PromptUGUI.Application;
 using PromptUGUI.Controls;
 using PromptUGUI.Parser;
 using PromptUGUI.Registry;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.TestTools;
 using PromptScreen = PromptUGUI.Application.Screen;
@@ -15,6 +16,7 @@ namespace PromptUGUI.Tests.EditMode.Application
     /// in place, its descendants away from the screen's hierarchy — then, back in place, every node's attributes in DFS
     /// post-order, then the activation.
     /// </summary>
+    [NoAutoStaticsCleanup]   // s_destination is cleared in TearDown
     public class RuntimeSubtreeStructureFirstTests
     {
         private static RectTransform s_destination;

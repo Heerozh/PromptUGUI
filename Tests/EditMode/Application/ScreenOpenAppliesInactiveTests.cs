@@ -52,8 +52,8 @@ namespace PromptUGUI.Tests.EditMode.Application
         [ExecuteAlways]
         public sealed class EnableProbe : MonoBehaviour
         {
-            public Control Owner;
-            public bool? OpeningAtEnable;
+            [System.NonSerialized] public Control Owner;
+            [System.NonSerialized] public bool? OpeningAtEnable;
 
             private void OnEnable()
             {

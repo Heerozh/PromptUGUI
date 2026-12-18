@@ -397,7 +397,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
 
         private sealed class OpenOnPointerDown : MonoBehaviour, IPointerDownHandler
         {
-            public Popover Popover;
+            [System.NonSerialized] public Popover Popover;
 
             public void OnPointerDown(PointerEventData e) => Popover.OpenAt(e.position);
         }
