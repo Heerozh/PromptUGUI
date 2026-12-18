@@ -41,7 +41,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
         {
             Time.timeScale = _savedTimeScale;
             UI.ResetForTests();
-            foreach (var es in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+            foreach (var es in SceneObjects.Active<EventSystem>())
                 Object.Destroy(es.gameObject);
         }
 

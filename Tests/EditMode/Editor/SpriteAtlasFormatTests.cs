@@ -48,7 +48,9 @@ namespace PromptUGUI.Tests.Editor
 
         [TestCase(SpritePackerMode.Disabled, false)]
         [TestCase(SpritePackerMode.BuildTimeOnlyAtlas, false)]
+#pragma warning disable CS0618   // a V1 mode, obsolete in Unity 7; the syncer still has to read it
         [TestCase(SpritePackerMode.AlwaysOnAtlas, false)]
+#pragma warning restore CS0618
         [TestCase(SpritePackerMode.SpriteAtlasV2, true)]
         [TestCase(SpritePackerMode.SpriteAtlasV2Build, true)]
         public void The_atlas_format_follows_the_sprite_packer_mode(SpritePackerMode mode, bool v2)
@@ -180,7 +182,9 @@ namespace PromptUGUI.Tests.Editor
 
             var set = LoadSet("syncv1");
             Assert.AreEqual($"{TestRoot}/syncv1.spriteatlas", AssetDatabase.GetAssetPath(set.Atlas));
+#pragma warning disable CS0618   // reading a V1 atlas, obsolete in Unity 7
             CollectionAssert.AreEqual(new Object[] { sprite }, set.Atlas.GetPackables());
+#pragma warning restore CS0618
             Assert.That(Keys(set), Does.Contain("a"));
         }
 

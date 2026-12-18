@@ -53,7 +53,7 @@ namespace PromptUGUI.Tests.PlayMode.Controls
             c.Start(0.2f);
             var canvas = screen.RootGameObject.GetComponentInParent<Canvas>();
             canvas.gameObject.SetActive(false);
-            Assume.That(Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None),
+            Assume.That(SceneObjects.Active<Canvas>(),
                 Is.Empty, "guard: no active canvas left anywhere");
 
             yield return new WaitForSeconds(0.4f);

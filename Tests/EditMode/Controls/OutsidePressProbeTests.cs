@@ -198,7 +198,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void No_EventSystem_no_probe()
         {
             OutsidePressProbe.HitForTests = null;   // the real raycast, with no EventSystem in the scene
-            foreach (var es in Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsSortMode.None))
+            foreach (var es in SceneObjects.Active<UnityEngine.EventSystems.EventSystem>())
                 Object.DestroyImmediate(es.gameObject);
             var frame = _pop.Core.OpenFrame + 1;
             OutsidePressProbe.PressesForTests = () => new[] { new OutsidePressProbe.Press(Vector2.zero, frame) };

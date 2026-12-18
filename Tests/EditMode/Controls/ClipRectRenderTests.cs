@@ -103,7 +103,12 @@ namespace PromptUGUI.Tests.EditMode.Controls
             canvas.renderMode = RenderMode.ScreenSpaceCamera;
             canvas.worldCamera = _ui;
             canvas.planeDistance = 10f;
-            screen.Get<Frame>("m").GameObject.GetComponent<RectMask2D>().softness = new Vector2Int(softness, 0);
+            var mask = screen.Get<Frame>("m").GameObject.GetComponent<RectMask2D>();
+#if UNITY_7000_0_OR_NEWER
+            mask.edgeSoftness = new Vector4(softness, 0, softness, 0);   // left, bottom, right, top
+#else
+            mask.softness = new Vector2Int(softness, 0);
+#endif
 
             Canvas.ForceUpdateCanvases();
             _ui.Render();

@@ -125,7 +125,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             {
                 GameObject best = null;
                 var bestDepth = -1;
-                foreach (var m in Object.FindObjectsByType<DropTargetMarker>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                foreach (var m in SceneObjects.Active<DropTargetMarker>())
                 {
                     var rt = (RectTransform)m.transform;
                     if (!RectTransformUtility.RectangleContainsScreenPoint(rt, screen, null)) continue;

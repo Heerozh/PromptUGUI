@@ -161,8 +161,16 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var mask = car.GameObject.transform.Find("Viewport")
                 .GetComponent<UnityEngine.UI.RectMask2D>();
             Assert.IsNotNull(mask, "viewport carries the RectMask2D");
+#if UNITY_7000_0_OR_NEWER
+            var edges = mask.edgeSoftness;   // x left, y bottom, z right, w top
+            Assert.AreEqual(120f, edges.x, "softness attr fades the left edge");
+            Assert.AreEqual(120f, edges.z, "softness attr fades the right edge");
+            Assert.AreEqual(0f, edges.y, "bottom edge stays sharp (edges fade left/right only)");
+            Assert.AreEqual(0f, edges.w, "top edge stays sharp (edges fade left/right only)");
+#else
             Assert.AreEqual(120, mask.softness.x, "softness attr drives horizontal edge-fade (softness.x)");
             Assert.AreEqual(0, mask.softness.y, "vertical softness stays 0 (edges fade left/right only)");
+#endif
         }
     }
 }
