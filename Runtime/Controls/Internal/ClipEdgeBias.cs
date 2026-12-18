@@ -19,6 +19,11 @@ namespace PromptUGUI.Controls.Internal
     /// UI/Default source of whichever editor runs the tests: when Unity ports the fix to another stream, that
     /// test names the build to add.</para>
     ///
+    /// <para>Unity 7 (7000.0.0b2 checked) no longer spells the ramp out in UI/Default: it calls UnityUI.cginc's
+    /// <c>UnityGet2DSoftClipping</c>, which draws the same fixed edge with a softness per side
+    /// (<c>RectMask2D.edgeSoftness</c>). The table needs no row for it; UI-Clip.cginc follows the per-side
+    /// softness on its own, from <c>_UIMaskSoftness</c>.</para>
+    ///
     /// <para>A global rather than a material property: it is a fact about the engine, not about a material.
     /// Published before the first scene loads in a player, and on every domain reload in the editor, so that
     /// Edit-mode canvases and render tests draw the same edge as Play mode.</para>

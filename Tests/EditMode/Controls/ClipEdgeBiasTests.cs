@@ -60,7 +60,9 @@ namespace PromptUGUI.Tests.EditMode.Controls
             var text = source.ToString();
             Assume.That(text, Does.Contain("_ClipRect"), "guard: the editor serves UI/Default's source");
 
-            var biased = text.Contains("halfPixelBias");
+            // The fixed edge is spelled out in the pass up to Unity 7, which calls UnityUI.cginc's
+            // UnityGet2DSoftClipping instead: the same edge, worked out side by side (UI-Clip.cginc follows it).
+            var biased = text.Contains("halfPixelBias") || text.Contains("UnityGet2DSoftClipping");
             Assert.AreEqual(biased, ClipEdgeBias.IsHalfPixelBiased(UnityEngine.Application.unityVersion),
                 $"UI/Default in {UnityEngine.Application.unityVersion} {(biased ? "biases" : "does not bias")} " +
                 "its clip edge by half a pixel; ClipEdgeBias's table says otherwise");

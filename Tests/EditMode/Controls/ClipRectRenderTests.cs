@@ -10,7 +10,8 @@ namespace PromptUGUI.Tests.EditMode.Controls
     /// <summary>
     /// The library's own UI shaders clip to a <c>RectMask2D</c> exactly like the running engine's UI/Default:
     /// the same coverage at the clip edge — whichever of Unity's two edges this build draws, see
-    /// <see cref="PromptUGUI.Controls.Internal.ClipEdgeBias"/> — and the mask's <c>softness</c> honoured. One
+    /// <see cref="PromptUGUI.Controls.Internal.ClipEdgeBias"/> — and the mask's softness honoured, side by side
+    /// where Unity 7 gives each side its own. One
     /// mask, one row per shader, every row sampled across the mask's edge and compared with the UI/Default
     /// row. Same explicit <c>Camera.Render()</c> harness as <see cref="CornerFilletRenderTests"/>.
     ///
@@ -85,6 +86,12 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         private PromptUGUI.Application.Screen Render(float maskWidth, int softness, Projection projection,
             string dumpName)
+            => Render(maskWidth, new Vector4(softness, 0, softness, 0), projection, dumpName);
+
+        // sides: the mask's softness on its left, bottom, right and top side. Unity 7 takes one per side
+        // (RectMask2D.edgeSoftness); earlier versions one per axis, read here from left and bottom.
+        private PromptUGUI.Application.Screen Render(float maskWidth, Vector4 sides, Projection projection,
+            string dumpName)
         {
             _ui.orthographic = projection == Projection.PixelOrtho;
             _ui.orthographicSize = Size * 0.5f;
@@ -105,9 +112,9 @@ namespace PromptUGUI.Tests.EditMode.Controls
             canvas.planeDistance = 10f;
             var mask = screen.Get<Frame>("m").GameObject.GetComponent<RectMask2D>();
 #if UNITY_7000_0_OR_NEWER
-            mask.edgeSoftness = new Vector4(softness, 0, softness, 0);   // left, bottom, right, top
+            mask.edgeSoftness = sides;
 #else
-            mask.softness = new Vector2Int(softness, 0);
+            mask.softness = new Vector2Int(Mathf.RoundToInt(sides.x), Mathf.RoundToInt(sides.y));
 #endif
 
             Canvas.ForceUpdateCanvases();
@@ -213,5 +220,21 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
             AssertRowsClipLikeUIDefault(s, reach: 26);
         }
+
+#if UNITY_7000_0_OR_NEWER
+        // Unity 7 gives each side of a mask its own softness. Sampled at the right side, which here is sharp
+        // or narrower than the left one: the per-axis softness Unity 7 still hands older shaders is the wider
+        // side of the two, and would fade it like the left.
+        [TestCase(24, 0, Projection.Perspective)]
+        [TestCase(24, 0, Projection.PixelOrtho)]
+        [TestCase(24, 8, Projection.Perspective)]
+        [TestCase(24, 8, Projection.PixelOrtho)]
+        public void Every_shader_honours_each_sides_own_softness(int left, int right, Projection projection)
+        {
+            var s = Render(101f, new Vector4(left, 0, right, 0), projection,
+                $"cliprect_{projection}_sides_{left}_{right}.png");
+            AssertRowsClipLikeUIDefault(s, reach: 26);
+        }
+#endif
     }
 }
