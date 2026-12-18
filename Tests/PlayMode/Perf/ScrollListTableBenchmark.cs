@@ -176,8 +176,8 @@ namespace PromptUGUI.Tests.PlayMode.Perf
             Canvas.ForceUpdateCanvases();
             round.Down = watch.Elapsed.TotalMilliseconds;
 
-            // The draw calls of a rendered frame with the window in view: the editor's render stats (UnityStats.drawCalls),
-            // read by reflection — this assembly also builds for players, where there are none: -1. 0 = no frame was drawn.
+            // The draw calls of a rendered frame with the window in view: the editor's render stats (UnityStats.drawCalls).
+            // This assembly also builds for players, where there are none: -1. 0 = no frame was drawn.
             yield return new WaitForEndOfFrame();
             yield return new WaitForEndOfFrame();
             round.Batches = EditorBatches();
@@ -186,11 +186,14 @@ namespace PromptUGUI.Tests.PlayMode.Perf
             yield return null;
         }
 
-        private static readonly System.Reflection.PropertyInfo s_batches = System.AppDomain.CurrentDomain.GetAssemblies()
-            .Select(a => a.GetType("UnityEditor.UnityStats")).FirstOrDefault(t => t != null)
-            ?.GetProperty("drawCalls", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-
-        private static long EditorBatches() => s_batches != null ? System.Convert.ToInt64(s_batches.GetValue(null)) : -1;
+        private static long EditorBatches()
+        {
+#if UNITY_EDITOR
+            return UnityEditor.UnityStats.drawCalls;
+#else
+            return -1;
+#endif
+        }
 
         // Only the draw calls of a rendered frame (the rows with buttons): opened, pushed, scrolled sideways a little.
         private static IEnumerator MeasureDrawCalls(string screenName, List<Member> members, long[] result)
