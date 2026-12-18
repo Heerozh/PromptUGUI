@@ -47,6 +47,8 @@ ExportedObj/
 *.unityproj
 *.sln
 *.slnx
+# Unity 7 (MSBuild) also writes X.Analyzers.gen.props next to each asmdef; X.gen.csproj is covered by *.csproj
+*.gen.props
 
 # Lint stub projects: committed so VSCode/dotnet format work out of the box.
 # See .lint/Directory.Build.props for rationale.
