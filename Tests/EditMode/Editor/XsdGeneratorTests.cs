@@ -57,6 +57,7 @@ namespace PromptUGUI.Tests.Editor
             StringAssert.Contains("name=\"holdColor\"", btn);
             StringAssert.Contains("name=\"holdFill\"", btn);
             StringAssert.Contains("name=\"holdShake\"", btn);
+            StringAssert.Contains("name=\"longPress\"", btn);
         }
 
         [Test]

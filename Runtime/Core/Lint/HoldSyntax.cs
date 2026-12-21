@@ -24,6 +24,9 @@ namespace PromptUGUI.Lint
     {
         public const string ValueCode = "PUI-HOLD-VALUE";
 
+        /// <summary>A <c>longPress</c> value outside the <see cref="TryParse"/> grammar (spec 2026-12-22-btn-long-press LP-D1).</summary>
+        public const string LongPressValueCode = "PUI-LONGPRESS-VALUE";
+
         /// <summary>
         /// Parses a <c>hold</c> value. Blank (not written), <c>false</c>, <c>none</c> and any zero duration are
         /// <see cref="HoldValueKind.Off"/>; <c>true</c> is <see cref="HoldValueKind.Default"/>; a duration in the forms

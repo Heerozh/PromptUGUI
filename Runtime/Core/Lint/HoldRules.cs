@@ -12,6 +12,8 @@ namespace PromptUGUI.Lint
     public static class HoldRules
     {
         public const string ValueCode = HoldSyntax.ValueCode;
+        public const string LongPressValueCode = HoldSyntax.LongPressValueCode;
+        public const string LongPressHoldCode = "PUI-LONGPRESS-HOLD";
         public const string FillCode = "PUI-HOLD-FILL";
         public const string InertCode = "PUI-HOLD-INERT";
         public const string DragCode = "PUI-HOLD-DRAG";
@@ -28,9 +30,9 @@ namespace PromptUGUI.Lint
         private static readonly string[] s_onAttrs = { "on", "reverse-on" };
 
         /// <summary>
-        /// The per-node codes: <see cref="ValueCode"/>, <see cref="FillCode"/>, <see cref="InertCode"/> and
-        /// <see cref="DragCode"/> on a <c>&lt;Btn&gt;</c>, <see cref="ShowEdgeCode"/> on a <c>&lt;Show&gt;</c>. None of them
-        /// asks for a <c>hold</c> (D24): code, a class, a theme or a variant may turn it on.
+        /// The per-node codes: <see cref="ValueCode"/>, <see cref="FillCode"/>, <see cref="InertCode"/>, <see cref="DragCode"/>,
+        /// <see cref="LongPressValueCode"/> and <see cref="LongPressHoldCode"/> on a <c>&lt;Btn&gt;</c>, <see cref="ShowEdgeCode"/>
+        /// on a <c>&lt;Show&gt;</c>. None of them asks for a <c>hold</c> (D24): code, a class, a theme or a variant may turn it on.
         /// </summary>
         public static IEnumerable<LintIssue> Check(ElementNode n, StyleAttributeView styles = null)
         {
@@ -49,6 +51,10 @@ namespace PromptUGUI.Lint
             foreach (var (attr, value) in Values(n, styles, "hold"))
                 if (!HoldSyntax.TryParse(value, out _, out _))
                     yield return BadValue(n, attr, value, "is not true / false / none or a duration (0.6 / 0.6s / 600ms)");
+            foreach (var (attr, value) in Values(n, styles, "longPress"))
+                if (!HoldSyntax.TryParse(value, out _, out _))
+                    yield return BadValue(n, attr, value, "is not true / false / none or a duration (0.6 / 0.6s / 600ms)",
+                        LongPressValueCode);
             foreach (var (attr, value) in Values(n, styles, "holdShake"))
                 if (!HoldSyntax.TryParseShake(value, out _))
                     yield return BadValue(n, attr, value, "is not a non-negative number of design pixels");
@@ -61,11 +67,20 @@ namespace PromptUGUI.Lint
                     $"<Btn id='{n.Id}'>: holdColor has no effect next to holdFill — the hold shows on that <Progress>, " +
                     "not on the default fill. Colour the <Progress> instead, or drop one of the two.");
 
-            if (DeclaresHold(n, styles) && DragDropRules.DeclaresSource(n, styles))
+            var hold = Declares(n, styles, "hold");
+            var longPress = Declares(n, styles, "longPress");
+            if (hold && longPress)
+                yield return new LintIssue(LongPressHoldCode, n.Tag, n.Id,
+                    $"<Btn id='{n.Id}'>: hold and longPress on one button — the hold takes every press (it clicks when " +
+                    "full and swallows the release), so the long press never fires. Keep one of the two.");
+            if ((hold || longPress) && DragDropRules.DeclaresSource(n, styles))
+            {
+                var attr = hold ? "hold" : "longPress";
                 yield return new LintIssue(DragCode, n.Tag, n.Id,
-                    $"<Btn id='{n.Id}'>: hold and drag= on one button — a press on it belongs to the hold, so it never " +
-                    "lifts. Put drag= on a node around the button (a press on the button still holds, the rest of the " +
-                    "source lifts), or drop one of them.");
+                    $"<Btn id='{n.Id}'>: {attr} and drag= on one button — a press on it belongs to the {attr}, so it " +
+                    $"never lifts. Put drag= on a node around the button (a press on the button still keeps its {attr}, " +
+                    "the rest of the source lifts), or drop one of them.");
+            }
         }
 
         /// <summary>
@@ -164,15 +179,16 @@ namespace PromptUGUI.Lint
 
         // ───── helpers ─────
 
-        private static LintIssue BadValue(ElementNode n, string attr, string value, string error) =>
-            new LintIssue(ValueCode, n.Tag, n.Id,
+        private static LintIssue BadValue(ElementNode n, string attr, string value, string error,
+            string code = ValueCode) =>
+            new LintIssue(code, n.Tag, n.Id,
                 $"<{n.Tag} id='{n.Id}'>: {attr}=\"{value}\" {error}. At runtime the value is ignored and the previous " +
                 "one kept.");
 
-        // A hold in some configuration: base, a variant or a class.
-        private static bool DeclaresHold(ElementNode n, StyleAttributeView styles)
+        // A hold (or a long press) in some configuration: base, a variant or a class.
+        private static bool Declares(ElementNode n, StyleAttributeView styles, string attr)
         {
-            foreach (var (_, value) in Values(n, styles, "hold"))
+            foreach (var (_, value) in Values(n, styles, attr))
                 if (HoldSyntax.TryParse(value, out var kind, out _) && kind != HoldValueKind.Off) return true;
             return false;
         }

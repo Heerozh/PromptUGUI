@@ -153,6 +153,8 @@ namespace PromptUGUI.Editor
                     ("holdColor", "xs:string", (string)null),
                     ("holdFill", "xs:string", (string)null),
                     ("holdShake", "xs:string", (string)null),
+                    // Long press (spec 2026-12-22-btn-long-press): Btn.LongPressAttr.
+                    ("longPress", "xs:string", (string)null),
                 }, mixedContent: true);
                 // XSD patterns are implicitly anchored to the entire value — no ^/$.
                 // Match runtime parser's check (UIDocumentParser.IsValidIconName):

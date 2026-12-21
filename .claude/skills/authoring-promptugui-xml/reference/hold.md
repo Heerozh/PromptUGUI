@@ -1,4 +1,4 @@
-# `<Btn hold>` — hold to confirm
+# `<Btn hold>` — hold to confirm (and `longPress`)
 
 > Part of the **authoring-promptugui-xml** skill. Main reference: [`../SKILL.md`](../SKILL.md) (the `<Btn>` section). The `holding` / `hold-idle` / `hold-done` / `hold-cancel` / `hold-short` event vocabulary is also listed in [`animations.md`](animations.md), the two `<Show>` states in [`states.md`](states.md), the cues in [`sfx.md`](sfx.md). C# side (`Hold`, `DefaultHold`, `OnHold`, `HoldProgress`, `UI.Navigation.SubmitHeldProbe`): scripting-promptugui-csharp → **Hold to confirm**.
 
@@ -149,6 +149,47 @@ Submit on a focused hold button charges for as long as the key is down; the butt
 | `PUI-HOLD-NO-SOURCE` | a bare `holding` / `hold-idle` / `hold-done` / `hold-cancel` / `hold-short` (`on=` or `reverse-on=`) with no `<Btn>` around it; an `@id` naming something that is not a `<Btn>` | `UI.Open` throws |
 | `PUI-HOLD-SHOW-EDGE` | `<Show on="hold-done">` / `hold-cancel` / `hold-short` | `UI.Open` throws |
 
+## Long press (`longPress`)
+
+`longPress` keeps the button's click and adds a second action behind a long press — a mode switch, a "more options" —
+without taking any room:
+
+```xml
+<Btn id="go" longPress="true">Go</Btn>      <!-- tap = OnClick; hold for the project default = OnLongPress -->
+<Btn id="go" longPress="0.5">Go</Btn>
+```
+
+- **Values** as `hold`: `true` (the same project default, `PromptUGUISettings.holdDuration`), a duration (`0.5` / `0.5s` /
+  `500ms`), or `false` / `none` / `0` for none. Anything else is `PUI-LONGPRESS-VALUE` (warned, previous value kept).
+- **A shorter press is the ordinary click** — `OnClick`, the `btn.click` cue, `deny` on a greyed-out button — exactly as on
+  a plain button.
+- **Held to the end** (the finger or the key still down): the `btn.long-press` cue, then `OnLongPress`. The release that
+  ends it neither clicks nor denies — even if the handler greyed the button out.
+- **Ended early** (slid off, voided by everything in *What voids a hold*): no long press, and the release follows the
+  plain-button rules. A long press released off the button does not swallow the next click.
+- **Nothing shows or sounds while it charges**: no fill, no shake, no charge cue; `OnHold` / `HoldProgress` stay `0` and the
+  `holding` / `hold-*` triggers do not move. It is a hidden gesture — give feedback from `OnLongPress` (a sound, a toast,
+  the button's own look changing).
+- **Submit**: a focused long-press button does not click on the key's press; it charges while the key is down (Pressed the
+  whole time). Let go early → the click (with its `btn.click` cue); held to the end → the long press, and the key's
+  release clicks nothing; focus moved away → nothing. Without a readable Submit key (a custom input module and no
+  `UI.Navigation.SubmitHeldProbe`) the Submit clicks at once, as on a plain button, and a long press by Submit is not
+  available (warned once).
+- **With drag and drop / reorder**: same as a hold button — a press on it never lifts the source or row around it;
+  `longPress` and `drag=` on the same button is `PUI-HOLD-DRAG`.
+- **With `hold`**: the hold wins (it takes every press), the long press never fires — `PUI-LONGPRESS-HOLD`, warned once at
+  runtime.
+- **Not runtime-owned**: a ReSolve replays a `longPress` written in the XML (the button's one runtime-owned attribute is
+  `hold`). Drive it from the XML / a variant, or leave it out of the XML and set `Btn.LongPress` from C#.
+
+| Code | When | At runtime |
+|---|---|---|
+| `PUI-LONGPRESS-VALUE` | `longPress` is not `true` / `false` / `none` / a duration. Base and variants, through `class=` too | warns, keeps the previous value |
+| `PUI-LONGPRESS-HOLD` | `hold` and `longPress` both on (any configuration) on one `<Btn>` | the hold wins; warns once |
+
+C# side (`LongPress`, `OnLongPress`): scripting-promptugui-csharp → **Hold to confirm** → *Long press*.
+
 ## Not in v1
 
+A long press that repeats, an `on="long-press"` trigger, a long-press progress API, a long press on `<Toggle>` / `<Tab>`.
 A fill direction other than left to right; a hold on `<Toggle>` / `<Tab>` / list rows; a "hold to repeat" (auto-fire) mode; per-state `holdIntensity` (intensity is a material key — layer a brighter `<Show on="holding">` instead).

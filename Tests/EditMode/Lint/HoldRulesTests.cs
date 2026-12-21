@@ -36,6 +36,53 @@ namespace PromptUGUI.Tests.EditMode.Lint
             Assert.AreEqual(1, Count(HoldRules.ValueCode, "<Btn class='slow'/>", "<Style name='slow' hold='forever'/>"));
         }
 
+        // ───── longPress (spec 2026-12-22-btn-long-press §6) ─────
+
+        [Test]
+        public void longPress_good_values_pass()
+        {
+            Assert.AreEqual(0, Count(HoldRules.LongPressValueCode,
+                "<Btn longPress='true'/><Btn longPress='false'/><Btn longPress='none'/><Btn longPress='0'/>" +
+                "<Btn longPress='0.5'/><Btn longPress='1.2s'/><Btn longPress='600ms'/><Btn longPress.compact='true'/>"));
+        }
+
+        [Test]
+        public void longPress_bad_values_are_reported_base_variant_and_through_a_class()
+        {
+            Assert.AreEqual(1, Count(HoldRules.LongPressValueCode, "<Btn longPress='auto'/>"));
+            Assert.AreEqual(1, Count(HoldRules.LongPressValueCode, "<Btn longPress='-1'/>"));
+            Assert.AreEqual(1, Count(HoldRules.LongPressValueCode, "<Btn longPress.compact='long'/>"));
+            Assert.AreEqual(1, Count(HoldRules.LongPressValueCode, "<Btn class='lp'/>",
+                "<Style name='lp' longPress='forever'/>"));
+            Assert.AreEqual(0, Count(HoldRules.ValueCode, "<Btn longPress='auto'/>"), "its own code, not hold's");
+        }
+
+        [Test]
+        public void hold_and_longPress_on_one_button_is_reported()
+        {
+            Assert.AreEqual(1, Count(HoldRules.LongPressHoldCode, "<Btn hold='0.5' longPress='true'/>"));
+            Assert.AreEqual(1, Count(HoldRules.LongPressHoldCode, "<Btn class='lp' hold='true'/>",
+                "<Style name='lp' longPress='0.4'/>"));
+            Assert.AreEqual(0, Count(HoldRules.LongPressHoldCode, "<Btn hold='0' longPress='true'/>"));
+            Assert.AreEqual(0, Count(HoldRules.LongPressHoldCode, "<Btn hold='true' longPress='none'/>"));
+            Assert.AreEqual(0, Count(HoldRules.LongPressHoldCode, "<Btn longPress='true'/><Btn hold='true'/>"));
+        }
+
+        [Test]
+        public void longPress_and_drag_on_one_button_is_reported()
+        {
+            Assert.AreEqual(1, Count(HoldRules.DragCode, "<Btn longPress='true' drag='unit'/>"));
+            Assert.AreEqual(0, Count(HoldRules.DragCode,
+                "<Frame drag='unit'><Btn longPress='true'/></Frame>"), "around the button is fine");
+        }
+
+        [Test]
+        public void long_press_is_a_Btn_sound_action()
+        {
+            Assert.IsTrue(SfxRules.IsBuiltinAction(SfxRules.LongPress));
+            Assert.AreEqual(0, Count(SfxRules.ActionCode, "<Btn longPress='true' sfx='long-press:ui_switch'/>"));
+        }
+
         // ───── PUI-HOLD-FILL ─────
 
         [Test]

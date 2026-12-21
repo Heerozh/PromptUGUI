@@ -107,7 +107,7 @@ Pre-registered on `UI.Registry`. Use as XML tags by name. 速查目录如下；�
 | `<VStack>` | 纵向布局组 |
 | `<HStack>` | 横向布局组 |
 | `<Grid>` | 固定列网格布局组 |
-| `<Btn>` | Image+Button，`OnClick` / `OnState`，自适应尺寸；`hold` = hold to confirm (→ `reference/hold.md`) |
+| `<Btn>` | Image+Button，`OnClick` / `OnState`，自适应尺寸；`hold` = hold to confirm, `longPress` = a hidden second action on a long press (→ `reference/hold.md`) |
 | `<Icon>` | 项目 SpriteSet 按名取图（见本节末 **`<Icon>`** 小节） |
 | `<Toggle>` | Image+Toggle，`OnValueChanged:bool`，可互斥 |
 | `<Slider>` | Image+Slider，`OnValueChanged:float` |
@@ -416,9 +416,11 @@ TMP_Text。文本简写：`<Text>Hello</Text>` ≡ `<Text text="Hello"/>`。
 
 Image + Button + R3 `OnClick` / `OnState`。`<Btn>开始</Btn>` 简写生成内部 TMP label 子节点；可作 template root 或注册 prefab tag。不写 size 时按文字宽 + 左右 16 padding、上下 max(44, 文字高+12) 自适应；icon-only（无 text）回退 80×44。`interactable="false"` 同时驱动 `Button.interactable` → 进入 Disabled 态（`disabledColor` / `disabledModulate` 生效、`state-disabled` fire），叠加 CanvasGroup raycast block；无任何 `disabled*` 时整控件默认灰度（see reference/states.md）。状态化视觉见 [`reference/states.md`](reference/states.md)。
 
-**Sound:** a click / Submit raises the `btn.click` cue, a click while disabled (itself or an ancestor) `btn.deny`; `sfx="confirm"` re-keys, `sfx="none"` mutes (deny stays), `sfx="deny:locked"` → [`reference/sfx.md`](reference/sfx.md). A hold button raises `btn.hold` / `btn.hold-done` / `btn.hold-cancel` instead of `btn.click`.
+**Sound:** a click / Submit raises the `btn.click` cue, a click while disabled (itself or an ancestor) `btn.deny`; `sfx="confirm"` re-keys, `sfx="none"` mutes (deny stays), `sfx="deny:locked"` → [`reference/sfx.md`](reference/sfx.md). A hold button raises `btn.hold` / `btn.hold-done` / `btn.hold-cancel` instead of `btn.click`; a long press raises `btn.long-press` instead of that press's `btn.click`.
 
 **Hold to confirm:** `hold="0.6"` (or `true` = the project default) makes the button act only once it has been held that long — it fills from the left while held and clicks when full; an early release never clicks. Voided by a grey-out, a layer opening above, a closing Screen, a list push without keys…; works with Submit (held key). Recipes, phases, the triggers `holding` / `hold-idle` / `hold-done` / `hold-cancel` / `hold-short`, cues and lint: [`reference/hold.md`](reference/hold.md).
+
+**Long press:** `longPress="0.5"` (or `true` = the same project default) keeps the click and adds a second, hidden action: a press held that long raises `OnLongPress` (C#) instead of clicking — nothing shows or sounds while it charges. Same gesture rules as `hold`; `hold` wins when both are written. → [`reference/hold.md`](reference/hold.md) → *Long press*.
 
 | 属性 | 类型 / 取值 | 默认 | 说明 |
 |---|---|---|---|

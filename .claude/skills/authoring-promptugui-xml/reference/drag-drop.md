@@ -50,7 +50,7 @@ Any control can be picked up (`drag="kind"`) and put onto another (`drop="kinds"
   This is about drag and drop sessions: a `<ScrollList reorder>` row can be reordered with one finger while another
   finger drags a `drag=` source — the two do not exclude each other.
 - Not lifted by: a right / middle button, `interactable="false"` (on it or an ancestor), `drag="none"`.
-- **A hold button keeps its gesture.** A press on a `<Btn hold>` inside a source never lifts the source — the button charges as it would anywhere (a press elsewhere on the source lifts as before). `hold` and `drag=` on the **same** button: the hold wins and the button never lifts (`PUI-HOLD-DRAG`). → [`hold.md`](hold.md)
+- **A hold button keeps its gesture.** A press on a `<Btn hold>` inside a source never lifts the source — the button charges as it would anywhere (a press elsewhere on the source lifts as before). `hold` and `drag=` on the **same** button: the hold wins and the button never lifts (`PUI-HOLD-DRAG`). A `<Btn longPress>` keeps its gesture the same way (`longPress` + `drag=` on one button is `PUI-HOLD-DRAG` too). → [`hold.md`](hold.md)
 
 ## What moves
 
