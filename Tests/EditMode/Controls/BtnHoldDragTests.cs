@@ -47,6 +47,21 @@ namespace PromptUGUI.Tests.EditMode.Controls
         }
 
         [Test]
+        public void A_press_on_a_long_press_button_inside_a_drag_source_does_not_lift_it()
+        {
+            // spec 2026-12-22-btn-long-press LP-D11: the same courtesy as a hold button
+            var s = Open("<Frame id='a' anchor='top-left' size='100x100' drag='unit'>" +
+                         "<Btn id='b' longPress='0.5' anchor='stretch'>Go</Btn></Frame>");
+            var a = s.Get<Frame>("a");
+            var b = s.Get<Btn>("b");
+
+            var e = PressOn(SourceOf(a), ScreenOf(a), b.GameObject);
+            Begin(SourceOf(a), e);
+            Assert.IsFalse(UI.Drag.IsDragging, "the long-press button keeps its gesture");
+            End(SourceOf(a), e);
+        }
+
+        [Test]
         public void A_plain_button_inside_a_drag_source_still_lets_it_lift()
         {
             var s = Open("<Frame id='a' anchor='top-left' size='100x100' drag='unit'>" +

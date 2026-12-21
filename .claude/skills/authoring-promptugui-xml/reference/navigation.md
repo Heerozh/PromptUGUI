@@ -238,6 +238,10 @@ uGUI reports only the key's press, so the library reads its release from the cur
 UI module's `submit` action (with the host's bindings) or the legacy module's submit button. With a custom input module,
 set `UI.Navigation.SubmitHeldProbe` (C#) — without it a Submit on a hold button is ignored, with one warning. → [`hold.md`](hold.md)
 
+A **long-press** button (`<Btn longPress>`) takes Submit the same way, except that letting go early **clicks** (the
+key's release is the click) and holding to the end raises `OnLongPress`. Without a readable key it clicks at once, as a
+plain button does (warned once) — the click is never lost.
+
 ---
 
 ## Modal focus trap

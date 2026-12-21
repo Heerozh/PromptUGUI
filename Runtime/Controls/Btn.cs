@@ -365,13 +365,45 @@ namespace PromptUGUI.Controls
 
         private BtnHold _hold;
         private float _holdSeconds;
+        private float _longPressSeconds;
+        private bool _warnedHoldAndLongPress;
 
         private BtnHold EnsureHold()
         {
             if (_hold != null) return _hold;
-            _hold = new BtnHold(this, _btn) { Hold = _holdSeconds };
+            _hold = new BtnHold(this, _btn);
+            ConfigureHoldDriver();
             _btn.HoldSink = _hold;
             return _hold;
+        }
+
+        /// <summary>
+        /// One driver, two modes (spec 2026-12-22-btn-long-press §4): a <c>hold</c> confirms, else a <c>longPress</c> long-presses.
+        /// A hold wins when both are set (LP-D10).
+        /// </summary>
+        private void ConfigureHoldDriver()
+        {
+            if (_hold == null) return;
+            if (_holdSeconds > 0f)
+            {
+                _hold.Mode = HoldMode.Confirm;
+                _hold.Hold = _holdSeconds;
+                if (_longPressSeconds > 0f && !_warnedHoldAndLongPress)
+                {
+                    _warnedHoldAndLongPress = true;
+                    UILog.Warn(this, $"[{PromptUGUI.Lint.HoldRules.LongPressHoldCode}] hold and longPress on one button: the " +
+                                     "hold takes every press, so the long press never fires.");
+                }
+            }
+            else if (_longPressSeconds > 0f)
+            {
+                _hold.Mode = HoldMode.LongPress;
+                _hold.Hold = _longPressSeconds;
+            }
+            else
+            {
+                _hold.Hold = 0f;
+            }
         }
 
         /// <summary>
@@ -407,8 +439,8 @@ namespace PromptUGUI.Controls
             {
                 var v = float.IsNaN(value) || value < 0f ? 0f : value;
                 _holdSeconds = v;
-                if (v > 0f) EnsureHold().Hold = v;
-                else if (_hold != null) _hold.Hold = 0f;
+                if (v > 0f || _longPressSeconds > 0f) EnsureHold();
+                ConfigureHoldDriver();
                 // Inside a pass OnAfterApply does this, before the state visuals; from code, the layer a hold needs is
                 // built on the spot and joins the background's modulate and disabled look at once.
                 if (!InApplyPass && ReconcileHoldFill()) InstallStateVisuals();
@@ -614,6 +646,49 @@ namespace PromptUGUI.Controls
                 else effect.SetOffset(RectTransform, s);
             }
         }
+
+        // ───── long press (spec 2026-12-22-btn-long-press) ─────
+
+        /// <summary>
+        /// <c>longPress</c>: <c>true</c> (the settings' default, <see cref="DefaultHold"/>), a duration (<c>0.6</c> / <c>0.6s</c> /
+        /// <c>600ms</c>), or <c>false</c> / <c>none</c> / <c>0</c> for none (LP-D1). Not runtime-owned (LP-D2): a ReSolve replays
+        /// the value written in the XML.
+        /// </summary>
+        [UIAttr("longPress"), Preserve]
+        public string LongPressAttr
+        {
+            set
+            {
+                if (!PromptUGUI.Lint.HoldSyntax.TryParse(value, out var kind, out var seconds))
+                {
+                    UILog.Warn(this,
+                        $"[{PromptUGUI.Lint.HoldSyntax.LongPressValueCode}] longPress='{value}' is not true / false / none / a " +
+                        "duration (0.6 / 0.6s / 600ms); keeping the previous value.");
+                    return;
+                }
+                LongPress = kind == PromptUGUI.Lint.HoldValueKind.Default ? DefaultHold : seconds;
+            }
+        }
+
+        /// <summary>
+        /// Seconds a press must last to be a long press; 0 = none. A shorter press clicks as usual; a full one raises
+        /// <see cref="OnLongPress"/> and its release does not click (LP-D4, D5). Negative and NaN count as 0. A write affects
+        /// the next press; one made while a long press is charging ends it. A <see cref="Hold"/> on the same button wins.
+        /// </summary>
+        public float LongPress
+        {
+            get => _longPressSeconds;
+            set
+            {
+                var v = float.IsNaN(value) || value < 0f ? 0f : value;
+                _longPressSeconds = v;
+                if (v > 0f) EnsureHold();
+                ConfigureHoldDriver();
+            }
+        }
+
+        /// <summary>A press held for <see cref="LongPress"/> seconds: raised once, the pointer or the Submit key still down (LP-D5).</summary>
+        public Observable<Unit> OnLongPress => EnsureHold().OnLongPress;
 
         /// <summary><c>hold="true"</c>'s duration: <c>PromptUGUISettings.holdDuration</c> (at least 0.05 s), 0.6 s without a settings asset.</summary>
         public static float DefaultHold

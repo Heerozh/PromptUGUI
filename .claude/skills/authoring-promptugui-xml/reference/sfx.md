@@ -42,6 +42,7 @@ Theme / locale ReSolve, the state a Screen opens with, autoplay, a list re-bind,
 | | | `hold` | a `<Btn hold>` starts charging ([`hold.md`](hold.md)) | the Btn |
 | | | `hold-done` | it is full — in place of that press's `click` | the Btn |
 | | | `hold-cancel` | it ended before full, for any reason (short, released, slid off, voided, teardown) | the Btn |
+| | | `long-press` | a `<Btn longPress>` was held to the end — in place of that press's `click`; nothing before it, nothing paired after ([`hold.md`](hold.md) → *Long press*) | the Btn |
 | | | `deny` | a click / Submit on a disabled Btn (itself or through a disabled ancestor) | the Btn |
 | `<Toggle>` | `toggle` | `checked` · `unchecked` | the click turned it on · off | the Toggle |
 | | | `deny` | | the Toggle |

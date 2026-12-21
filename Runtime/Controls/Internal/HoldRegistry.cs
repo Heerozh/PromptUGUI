@@ -140,6 +140,7 @@ namespace PromptUGUI.Controls.Internal
         // ───── the Submit key (spec §7, HOLD-D21) ─────
 
         private static bool s_warnedSubmit;
+        private static bool s_warnedLongPressSubmit;
 
         /// <summary>
         /// Whether the Submit key is down, for a hold started by Submit: uGUI only reports the press, never the release. The
@@ -197,6 +198,19 @@ namespace PromptUGUI.Controls.Internal
         }
 
         /// <summary>
+        /// A Submit on a long-press button clicked at once: the key's release cannot be read, so no long press by Submit
+        /// (spec 2026-12-22-btn-long-press LP-D9). Once per run, like <see cref="WarnUnreadableSubmit"/>.
+        /// </summary>
+        internal static void WarnUnreadableLongPressSubmit(Control control)
+        {
+            if (s_warnedLongPressSubmit) return;
+            s_warnedLongPressSubmit = true;
+            PromptUGUI.Application.UILog.Warn(control,
+                "A Submit on a long-press button clicked at once: the current input module's Submit key cannot be read, so " +
+                "a long press by Submit is not available. Set UI.Navigation.SubmitHeldProbe for a custom input module.");
+        }
+
+        /// <summary>
         /// Drops every hold without a word — no cue, no event (test isolation). <c>UI.ResetForTests</c> calls it before it tears
         /// the Screens down, so their buttons find nothing to report.
         /// </summary>
@@ -208,6 +222,7 @@ namespace PromptUGUI.Controls.Internal
             s_active.Clear();
             s_walkDepth = 0;
             s_warnedSubmit = false;
+            s_warnedLongPressSubmit = false;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -217,6 +232,7 @@ namespace PromptUGUI.Controls.Internal
             s_scratch.Clear();
             s_walkDepth = 0;
             s_warnedSubmit = false;
+            s_warnedLongPressSubmit = false;
             // With domain reload off the static event keeps last session's handler.
             if (s_focusHooked) UnityEngine.Application.focusChanged -= OnFocusChanged;
             s_focusHooked = false;

@@ -513,6 +513,25 @@ confirm.Hold = needsConfirm ? Btn.DefaultHold : 0f;             // switch at run
   and restores it in one frame does not interrupt), hidden or destroyed, `Hold` changed, the Screen closing, a dialog /
   routed page opening above, its list row handed to another item, a `BindItems` push **without a key** to its list
   (push with a key: a row that keeps its item keeps its hold), the app losing focus. A ReSolve does not.
+
+### Long press (`Btn.LongPress` / `OnLongPress`)
+
+`<Btn longPress="0.5">` keeps its click and adds a hidden second action (XML side and rules: `reference/hold.md` →
+*Long press*):
+
+```csharp
+var go = screen.Get<Btn>("go");
+go.OnClick.Subscribe(_ => Run()).AddTo(screen);              // a shorter press: the ordinary click
+go.OnLongPress.Subscribe(_ => SwitchMode()).AddTo(screen);   // held to the end, finger still down; its release clicks nothing
+```
+
+| API | |
+|---|---|
+| `float LongPress { get; set; }` | Seconds a press must last to be a long press; `0` = none (negative / NaN count as 0). **Not runtime-owned**: a ReSolve replays a `longPress=` written in the XML. A write affects the next press; one made while a long press is charging ends it. A `Hold` on the same button wins |
+| `Observable<Unit> OnLongPress` | Raised once when a press (pointer or Submit) has lasted `LongPress` seconds, after the `btn.long-press` cue |
+
+- Nothing shows while it charges: `OnHold` / `HoldProgress` stay `0`. Give the feedback from `OnLongPress`.
+- `longPress="true"` is `Btn.DefaultHold`, the same project default as `hold="true"`.
 - **Greying the button in `OnClick`** (a "started" state) is fine: the hold is already done and waits for the release
   without a deny.
 
@@ -1722,6 +1741,7 @@ HOLD           btn.Hold = 0.6f / Btn.DefaultHold / 0f            <Btn hold>: cli
                btn.OnHold:float (0..1, replays) / btn.HoldProgress
                UI.Navigation.SubmitHeldProbe = () => …         custom input module only: is Submit down?
                cues btn.hold → btn.hold-done | btn.hold-cancel  (always paired; hold-cancel = stop the charge sound)
+               btn.LongPress = 0.5f / btn.OnLongPress            <Btn longPress>: tap clicks, held full = OnLongPress (cue btn.long-press)
 
 EVENTS (R3)    .OnClick                Btn
                .OnState                Btn/Tab/Toggle:InteractState (Normal/Hover/Pressed/Selected/Disabled/Focused; replays current)
