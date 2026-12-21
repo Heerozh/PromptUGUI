@@ -38,12 +38,27 @@ Icon name in XML = PNG path **relative to the SpriteSet's sourceFolder**, with `
 
 **Variant overrides on literal `<Icon>`**: `<Icon name="ui:sun" name.dark="ui:moon"/>` — the scanner reads both `name` and every `name.<variant>` value, so each candidate sprite is packed.
 
-**Template-Param-driven icon names**: the sync tool follows two recognized substitution shapes inside a `<Template>` body (also applies to `name.<variant>` overrides):
+**Template-Param-driven icon names**: the sync tool follows two recognized substitution shapes inside a `<Template>` body (also applies to `name.<variant>` overrides), without a warning:
 
 - Full placeholder — `<Icon name="{{iconName}}"/>`. Treats each invocation arg (`<MyIcon iconName="solar:Bell Bing"/>`) as a complete `set:icon` ref. Param `default=` also counts.
 - Partial placeholder — `<Icon name="solar:{{x}}"/>`. Treats each invocation arg as the icon-name half, paired with the literal `solar` set.
 
-Anything else inside a Template body (`{{a}}:{{b}}`, `solar:{{a}}-{{b}}`, multi-placeholder) is unanalyzable — the syncer logs a warning. Same for forwarded args (one Template's Param fed verbatim into another's). For unanalyzable cases, list final values in `SpriteSet.alwaysInclude`. Outside a `<Template>` (a literal `<Icon name="ui:{{x}}"/>` directly in a Screen) is always unanalyzable too.
+A Param written into several sprite attributes packs a sprite for each of them.
+
+**Forwarded Params** are followed too, through any number of Templates and across files: an outer Template that passes its own Param on — `<MyIcon iconName="{{icon}}"/>`, or `<MyIcon iconName="solar:{{name}}"/>` into a Param used as a whole `set:icon` — packs whatever its own invocations and `default=` pass in:
+
+```xml
+<Template name="Badge">
+  <Param name="icon" default="ui:star"/>
+  <Icon name="{{icon}}"/>
+</Template>
+<Template name="ItemRow">
+  <Param name="badge" default="ui:gem"/>   <!-- packed: it reaches <Icon> through Badge -->
+  <Badge icon="{{badge}}"/>
+</Template>
+```
+
+Anything else — `{{a}}:{{b}}`, `solar:{{a}}-{{b}}`, several placeholders, in a body or passed on, or `solar:{{x}}` passed to a Param the inner Template already puts after a set — is unanalyzable: the syncer logs one warning naming the attribute. Outside a `<Template>` (a literal `<Icon name="ui:{{x}}"/>` directly in a Screen) is always unanalyzable too. For unanalyzable cases, list final values in `SpriteSet.alwaysInclude`; do the same for sprites only C# picks (a `sprite="none"` filled in from code, a Param whose real values come from code rather than XML) — the syncer reads XML only and cannot warn about those.
 
 ## Runtime sprite sets (downloaded / UGC icons)
 

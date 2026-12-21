@@ -23,9 +23,10 @@ namespace PromptUGUI.Editor
         private const string ProgressTitle = "PromptUGUI Sprite Sync";
 
         /// <summary>(setName, iconName) pairs found across all .ui.xml in the project.
-        /// Two passes: (A) build Template Param-flow map across all docs, (B) walk each
-        /// doc collecting literal &lt;Icon&gt; refs plus refs derived from Template
-        /// invocations whose attributes feed an &lt;Icon name&gt; in the Template body.</summary>
+        /// Two passes: (A) build the Template Param-flow map across all docs — which Params
+        /// reach a sprite attribute, in the Template's own body or passed on through other
+        /// Templates — and (B) walk each doc collecting literal sprite refs plus the values that
+        /// Template invocations and Param defaults feed into those Params.</summary>
         /// <param name="showProgress">When true, drives a cancelable progress bar; throws
         /// <see cref="OperationCanceledException"/> if the user cancels.</param>
         public static HashSet<(string set, string name)> ScanXmlReferences(
@@ -79,46 +80,25 @@ namespace PromptUGUI.Editor
             // Templates may live in commons (one file) and be invoked in screens (another).
             // Key by Template local name only — Imports' `as` alias propagates only at
             // expansion time, but the Param-flow shape is identical regardless of alias.
-            var templateFlows = new Dictionary<string, TemplateFlow>(StringComparer.Ordinal);
+            var templates = new List<(string path, TemplateDef tpl)>();
             foreach (var (path, doc) in parsed)
-            {
                 foreach (var tpl in doc.Templates.Values)
-                {
-                    if (tpl.Body == null) continue;
-                    var flows = new Dictionary<string, IconParamFlow>(StringComparer.Ordinal);
-                    AnalyzeNode(tpl.Body, flows, path, tpl.Name, registry);
-                    if (flows.Count == 0) continue;
+                    if (tpl.Body != null) templates.Add((path, tpl));
+            var flows = new FlowMap();
+            foreach (var (path, tpl) in templates)
+                AnalyzeNode(tpl.Body, flows, path, tpl.Name, registry);
+            FollowForwardedParams(templates, flows);
 
-                    // Treat Param `default` values as effective invocation args so a
-                    // bare `<MyIcon/>` invocation (no explicit arg) still pre-packs.
-                    var defaults = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var p in tpl.Params)
-                        if (!string.IsNullOrEmpty(p.DefaultValue)) defaults[p.Name] = p.DefaultValue;
-
-                    templateFlows[tpl.Name] = new TemplateFlow(flows, defaults);
-                }
-            }
-
-            // Pass B: literal <Icon> + Template-Param-driven refs.
+            // Pass B: literal sprite refs + Template-Param-driven refs.
             foreach (var (path, doc) in parsed)
             {
                 foreach (var screen in doc.Screens)
-                    CollectFromNode(screen.Root, refs, templateFlows, path, registry);
+                    CollectFromNode(screen.Root, refs, flows, path, registry, inTemplate: false);
                 foreach (var tpl in doc.Templates.Values)
                 {
                     if (tpl.Body == null) continue;
-                    CollectFromNode(tpl.Body, refs, templateFlows, path, registry);
-                    // Also fold Param defaults into refs at definition site (covers the
-                    // case where a Template is defined but never invoked yet still ships
-                    // a sensible default icon).
-                    if (templateFlows.TryGetValue(tpl.Name, out var tf))
-                    {
-                        foreach (var (paramName, flow) in tf.Flows)
-                        {
-                            if (!tf.Defaults.TryGetValue(paramName, out var def)) continue;
-                            CollectFromTemplateArg(def, flow, refs, path, tpl.Name, paramName);
-                        }
-                    }
+                    CollectFromNode(tpl.Body, refs, flows, path, registry, inTemplate: true);
+                    CollectFromParamDefaults(tpl, refs, flows, path);
                 }
             }
             return refs;
@@ -159,22 +139,49 @@ namespace PromptUGUI.Editor
             catch (IOException) { /* unreadable — silently ignore */ }
         }
 
-        private readonly struct TemplateFlow
-        {
-            public readonly Dictionary<string, IconParamFlow> Flows;
-            public readonly Dictionary<string, string> Defaults;
-            public TemplateFlow(Dictionary<string, IconParamFlow> flows,
-                                Dictionary<string, string> defaults)
-            { Flows = flows; Defaults = defaults; }
-        }
-
-        // If LiteralSet is non-null, the body has `set:{{param}}` and the invocation
-        // arg is just the icon-name half. If null, the body has `{{param}}` and the
-        // invocation arg is the full `set:icon`.
-        private readonly struct IconParamFlow
+        // How a Param's value ends up in a sprite attribute. LiteralSet non-null: as the
+        // icon-name half after that literal set (`set:{{param}}`), so a value passed in is just
+        // the name. Null: as the whole attribute (`{{param}}`), so a value is a full `set:icon`.
+        private readonly struct IconParamFlow : IEquatable<IconParamFlow>
         {
             public readonly string LiteralSet;
             public IconParamFlow(string literalSet) { LiteralSet = literalSet; }
+
+            public bool Equals(IconParamFlow other) =>
+                string.Equals(LiteralSet, other.LiteralSet, StringComparison.Ordinal);
+            public override bool Equals(object obj) => obj is IconParamFlow other && Equals(other);
+            public override int GetHashCode() =>
+                LiteralSet == null ? 0 : StringComparer.Ordinal.GetHashCode(LiteralSet);
+        }
+
+        /// <summary>Template local name → Param name → every way that Param reaches a sprite
+        /// attribute. One Param can reach several (two sprite attributes, or two Templates it is
+        /// passed on to), so each Param keeps a set of flows rather than one.</summary>
+        private sealed class FlowMap
+        {
+            private readonly Dictionary<string, Dictionary<string, HashSet<IconParamFlow>>> _byTemplate =
+                new(StringComparer.Ordinal);
+
+            /// <summary>Records the flow; false when the Param had it already.</summary>
+            public bool Add(string template, string param, IconParamFlow flow)
+            {
+                if (!_byTemplate.TryGetValue(template, out var byParam))
+                {
+                    byParam = new Dictionary<string, HashSet<IconParamFlow>>(StringComparer.Ordinal);
+                    _byTemplate[template] = byParam;
+                }
+                if (!byParam.TryGetValue(param, out var set))
+                {
+                    set = new HashSet<IconParamFlow>();
+                    byParam[param] = set;
+                }
+                return set.Add(flow);
+            }
+
+            /// <summary>The flows of <paramref name="template"/>'s Params, or null when none of
+            /// them reaches a sprite.</summary>
+            public Dictionary<string, HashSet<IconParamFlow>> Of(string template) =>
+                _byTemplate.TryGetValue(template, out var byParam) ? byParam : null;
         }
 
         private static readonly Regex FullPlaceholder =
@@ -183,8 +190,7 @@ namespace PromptUGUI.Editor
             new(@"^([A-Za-z0-9_\-]+):\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$",
                 RegexOptions.Compiled);
 
-        private static void AnalyzeNode(ElementNode node,
-                                    Dictionary<string, IconParamFlow> flows,
+        private static void AnalyzeNode(ElementNode node, FlowMap flows,
                                     string path, string tplName,
                                     ControlRegistry registry)
         {
@@ -205,8 +211,7 @@ namespace PromptUGUI.Editor
             foreach (var c in node.Children) AnalyzeNode(c, flows, path, tplName, registry);
         }
 
-        private static void TryAddFlow(string value,
-                                Dictionary<string, IconParamFlow> flows,
+        private static void TryAddFlow(string value, FlowMap flows,
                                 string path, string tplName,
                                 string elementTag, string attrName)
         {
@@ -216,42 +221,125 @@ namespace PromptUGUI.Editor
             var m = FullPlaceholder.Match(value);
             if (m.Success)
             {
-                flows[m.Groups[1].Value] = new IconParamFlow(null);
+                flows.Add(tplName, m.Groups[1].Value, new IconParamFlow(null));
                 return;
             }
             m = PartialPlaceholder.Match(value);
             if (m.Success)
             {
-                flows[m.Groups[2].Value] = new IconParamFlow(m.Groups[1].Value);
+                flows.Add(tplName, m.Groups[2].Value, new IconParamFlow(m.Groups[1].Value));
                 return;
             }
             Debug.LogWarning(
                 $"[SpriteSync] {path}: <Template name='{tplName}'>: <{elementTag} {attrName}='{value}'> " +
-                $"uses a non-trivial substitution; only `{{x}}` and `set:{{x}}` are " +
-                $"statically analyzable. List candidates in SpriteSet.alwaysInclude.");
+                "uses a non-trivial substitution; only `{{x}}` and `set:{{x}}` are " +
+                "statically analyzable. List candidates in SpriteSet.alwaysInclude.");
         }
 
+        /// <summary>
+        /// Adds the flows a Template gets by passing its own Params on to another Template:
+        /// <c>&lt;Inner icon="{{x}}"/&gt;</c> gives <c>x</c> every flow of Inner's <c>icon</c>, and
+        /// <c>&lt;Inner icon="set:{{x}}"/&gt;</c> makes <c>x</c> the name half after <c>set</c>
+        /// where Inner uses <c>icon</c> as a whole <c>set:icon</c>. Repeated until nothing new
+        /// turns up, so a chain of any length resolves whatever order the Templates were read in.
+        /// Any other placeholder passed to a Param that reaches a sprite is warned about, once.
+        /// </summary>
+        private static void FollowForwardedParams(List<(string path, TemplateDef tpl)> templates,
+                                                  FlowMap flows)
+        {
+            var warnings = new List<string>();
+            var warned = new HashSet<string>(StringComparer.Ordinal);
+            bool grew;
+            do
+            {
+                grew = false;
+                foreach (var (path, tpl) in templates)
+                    grew |= ForwardFrom(tpl.Body, tpl.Name, path, flows, warnings, warned);
+            } while (grew);
+            foreach (var w in warnings) Debug.LogWarning(w);
+        }
+
+        private static bool ForwardFrom(ElementNode node, string tplName, string path,
+                                        FlowMap flows, List<string> warnings, HashSet<string> warned)
+        {
+            if (node == null) return false;
+            var grew = false;
+            var inner = flows.Of(node.Tag);
+            if (inner != null)
+            {
+                // Copies: a Template that invokes itself adds to the very sets read here.
+                foreach (var (param, innerFlows) in inner.ToArray())
+                {
+                    if (!node.Attributes.TryGetValue(param, out var arg) ||
+                        string.IsNullOrEmpty(arg) || !arg.Contains(DynamicMarker))
+                        continue;
+                    var whole = FullPlaceholder.Match(arg);
+                    var half = PartialPlaceholder.Match(arg);
+                    foreach (var flow in innerFlows.ToArray())
+                    {
+                        if (whole.Success)
+                        {
+                            grew |= flows.Add(tplName, whole.Groups[1].Value, flow);
+                        }
+                        else if (half.Success && flow.LiteralSet == null)
+                        {
+                            grew |= flows.Add(tplName, half.Groups[2].Value,
+                                              new IconParamFlow(half.Groups[1].Value));
+                        }
+                        else
+                        {
+                            var warning =
+                                $"[SpriteSync] {path}: <Template name='{tplName}'>: <{node.Tag} {param}='{arg}'> " +
+                                "passes a placeholder on in a form the syncer cannot follow; it follows " +
+                                "`{{x}}`, and `set:{{x}}` into a Param used as a whole `set:icon`. " +
+                                "List final values in SpriteSet.alwaysInclude.";
+                            if (warned.Add(warning)) warnings.Add(warning);
+                        }
+                    }
+                }
+            }
+            foreach (var c in node.Children)
+                grew |= ForwardFrom(c, tplName, path, flows, warnings, warned);
+            return grew;
+        }
+
+        /// <param name="inTemplate">The node is in a Template body. There every placeholder
+        /// is one of the Template's Params, which Pass A has followed to the values passed in
+        /// (or warned it cannot), so it is skipped without a word; anywhere else there is no
+        /// Param to follow, and it is warned about.</param>
         private static void CollectFromNode(ElementNode node,
                                     HashSet<(string, string)> refs,
-                                    IReadOnlyDictionary<string, TemplateFlow> templateFlows,
+                                    FlowMap flows,
                                     string path,
-                                    ControlRegistry registry)
+                                    ControlRegistry registry,
+                                    bool inTemplate)
         {
             if (node == null) return;
 
-            // Template invocations: resolve invocation args via Param flows. templateFlows
-            // is keyed by local name only, so namespaced invocations (<lib.Themed .../>)
-            // also resolve here. Both paths can fire — invocation args feed flow-driven
-            // refs, and a stray literal sprite= on the same node feeds the registry-driven
-            // path below; refs is a set so duplicates collapse.
-            if (templateFlows.TryGetValue(node.Tag, out var tf))
+            // Template invocations: resolve invocation args via Param flows. Flows are keyed
+            // by local name only, so namespaced invocations (<lib.Themed .../>) also resolve
+            // here. Both paths can fire — invocation args feed flow-driven refs, and a stray
+            // literal sprite= on the same node feeds the registry-driven path below; refs is
+            // a set so duplicates collapse.
+            var byParam = flows.Of(node.Tag);
+            if (byParam != null)
             {
-                foreach (var (paramName, flow) in tf.Flows)
+                foreach (var (paramName, paramFlows) in byParam)
                 {
                     if (!node.Attributes.TryGetValue(paramName, out var arg) ||
                         string.IsNullOrEmpty(arg))
                         continue;
-                    CollectFromTemplateArg(arg, flow, refs, path, node.Tag, paramName);
+                    if (arg.Contains(DynamicMarker))
+                    {
+                        if (!inTemplate)
+                            Debug.LogWarning(
+                                $"[SpriteSync] {path}: <{node.Tag} {paramName}='{arg}'>: arg is a " +
+                                "placeholder outside any Template; cannot analyze. List final " +
+                                "values in SpriteSet.alwaysInclude.");
+                        continue;
+                    }
+                    foreach (var flow in paramFlows)
+                        CollectFromTemplateArg(arg, flow, refs, path, node.Tag, paramName);
                 }
             }
 
@@ -265,13 +353,41 @@ namespace PromptUGUI.Editor
             foreach (var attrName in SpriteAttrsFor(node, registry))
             {
                 if (node.Attributes.TryGetValue(attrName, out var v))
-                    CollectFromAttr(v, refs, path, node.Tag, attrName);
+                    CollectFromAttr(v, refs, path, node.Tag, attrName, inTemplate);
                 if (node.VariantOverrides.TryGetValue(attrName, out var list))
                     foreach (var (_, vv) in list)
-                        CollectFromAttr(vv, refs, path, node.Tag, attrName);
+                        CollectFromAttr(vv, refs, path, node.Tag, attrName, inTemplate);
             }
 
-            foreach (var c in node.Children) CollectFromNode(c, refs, templateFlows, path, registry);
+            foreach (var c in node.Children)
+                CollectFromNode(c, refs, flows, path, registry, inTemplate);
+        }
+
+        // A Param default counts as an invocation arg at the definition site, so a bare
+        // `<MyIcon/>` invocation — or a Template defined but never invoked — still packs its
+        // default icon. Each Template uses its own defaults, even when another Template shares
+        // its local name (and so its flows).
+        private static void CollectFromParamDefaults(TemplateDef tpl,
+                                    HashSet<(string, string)> refs, FlowMap flows, string path)
+        {
+            var byParam = flows.Of(tpl.Name);
+            if (byParam == null) return;
+            foreach (var p in tpl.Params)
+            {
+                if (string.IsNullOrEmpty(p.DefaultValue) ||
+                    !byParam.TryGetValue(p.Name, out var paramFlows))
+                    continue;
+                if (p.DefaultValue.Contains(DynamicMarker))
+                {
+                    Debug.LogWarning(
+                        $"[SpriteSync] {path}: <Template name='{tpl.Name}'>: <Param name='{p.Name}' " +
+                        $"default='{p.DefaultValue}'>: the default is itself a placeholder; cannot " +
+                        "analyze. List final values in SpriteSet.alwaysInclude.");
+                    continue;
+                }
+                foreach (var flow in paramFlows)
+                    CollectFromTemplateArg(p.DefaultValue, flow, refs, path, tpl.Name, p.Name);
+            }
         }
 
         // Per-tag sprite attribute names, taken from [UIAttr(IsSprite = true)] via the
@@ -288,19 +404,12 @@ namespace PromptUGUI.Editor
             return FallbackSpriteAttrs;
         }
 
+        // `value` holds no placeholder: the callers deal with those, each in its own words.
         private static void CollectFromTemplateArg(string value, IconParamFlow flow,
                                             HashSet<(string, string)> refs, string path,
                                             string tplName, string paramName)
         {
             if (string.IsNullOrEmpty(value)) return;
-            if (value.Contains(DynamicMarker))
-            {
-                Debug.LogWarning(
-                    $"[SpriteSync] {path}: <{tplName} {paramName}='{value}'>: arg is " +
-                    $"itself a placeholder (forwarded from outer Param); cannot " +
-                    $"analyze further. List final values in SpriteSet.alwaysInclude.");
-                return;
-            }
             if (flow.LiteralSet == null)
             {
                 var colon = value.IndexOf(':');
@@ -321,11 +430,13 @@ namespace PromptUGUI.Editor
 
         private static void CollectFromAttr(string value,
                                     HashSet<(string, string)> refs, string path,
-                                    string elementTag, string attrName)
+                                    string elementTag, string attrName, bool inTemplate)
         {
             if (string.IsNullOrEmpty(value)) return;
             var colon = value.IndexOf(':');
             if (colon <= 0 || colon == value.Length - 1) return;
+            // A Template's Params: Pass A has followed them, or warned (see CollectFromNode).
+            if (inTemplate && value.Contains(DynamicMarker)) return;
             var ns = value.Substring(0, colon);
             var name = value.Substring(colon + 1);
             if (ns.Contains(DynamicMarker))

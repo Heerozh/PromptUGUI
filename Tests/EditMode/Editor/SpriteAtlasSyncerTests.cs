@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using PromptUGUI.Application;
 using PromptUGUI.Editor;
@@ -74,10 +75,37 @@ namespace PromptUGUI.Tests.Editor
             // Parser now accepts '{{...}}' (Template substitution placeholder).
             // Outside a <Template>, no Param flow exists; syncer skips with a warning
             // — caller must list candidates in SpriteSet.alwaysInclude.
+            HashSet<(string set, string name)> refs = null;
             LogAssert.ignoreFailingMessages = true;
-            var refs = SpriteAtlasSyncer.ScanXmlReferences();
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
             LogAssert.ignoreFailingMessages = false;
             foreach (var (ns, _) in refs) Assert.AreNotEqual("testdyn", ns);
+            Assert.That(warnings, Has.Count.EqualTo(1));
+            StringAssert.Contains("dynamic name", warnings[0]);
+        }
+
+        [Test]
+        public void Scan_warns_on_placeholder_arg_outside_template()
+        {
+            // A Screen has no Params, so a placeholder passed to a Template there has nothing
+            // to follow — unlike the same arg inside a Template body (Scan_follows_forwarded_*).
+            var path = $"{TestRoot}/screen_arg.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerLoneInner'>
+                      <Param name='i'/>
+                      <Icon name='{{i}}'/>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerLoneInner i='{{x}}'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            var warnings = SyncWarningsAbout(path, () => SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(warnings, Has.Count.EqualTo(1));
+            StringAssert.Contains("outside any Template", warnings[0]);
         }
 
         [Test]
@@ -240,10 +268,62 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
-        public void Scan_warns_on_forwarded_template_arg()
+        public void Scan_does_not_warn_on_partial_placeholder_in_template_body()
         {
-            // Outer Template forwards its own Param into inner Template's Param —
-            // syncer can't statically resolve the chain; warn and skip.
+            // 'set:{{x}}' in a Template body is a shape the syncer follows (default + each
+            // invocation arg), so it is no reason to warn.
+            var path = $"{TestRoot}/tpl_partial_quiet.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerQuietHalf'>
+                      <Param name='which' default='TestSyncer_QuietDefault'/>
+                      <Image sprite='testset:{{which}}'/>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerQuietHalf which='TestSyncer_QuietArg'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_QuietDefault")));
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_QuietArg")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_collects_every_sprite_a_param_reaches()
+        {
+            // One Param written into two sprite attributes, under two sets: both are packed.
+            var path = $"{TestRoot}/tpl_two_sets.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerTwoSets'>
+                      <Param name='k'/>
+                      <HStack>
+                        <Icon name='testset:{{k}}'/>
+                        <Image sprite='testset2:{{k}}'/>
+                      </HStack>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerTwoSets k='TestSyncer_Twice'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            var refs = SpriteAtlasSyncer.ScanXmlReferences();
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_Twice")));
+            Assert.That(refs, Does.Contain(("testset2", "TestSyncer_Twice")));
+        }
+
+        [Test]
+        public void Scan_follows_forwarded_template_arg()
+        {
+            // Outer Template passes its own Param on to the inner Template's Param verbatim:
+            // what the outer invocation passes is what the inner <Icon> shows.
             var path = $"{TestRoot}/tpl_forward.ui.xml";
             File.WriteAllText(path,
                 @"<?xml version='1.0'?><PromptUGUI version='1'>
@@ -262,18 +342,188 @@ namespace PromptUGUI.Tests.Editor
             AssetDatabase.ImportAsset(path);
             _toCleanup.Add(path);
 
-            LogAssert.ignoreFailingMessages = true;
-            var refs = SpriteAtlasSyncer.ScanXmlReferences();
-            LogAssert.ignoreFailingMessages = false;
-            // Forwarded form is unanalyzable — must NOT silently include.
-            Assert.IsFalse(refs.Contains(("testset", "TestSyncer_Forwarded")));
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_Forwarded")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_follows_forwarded_param_default()
+        {
+            // The outer Template is never invoked: its Param default still reaches the inner
+            // <Icon> through the forward, next to the inner Template's own default.
+            var path = $"{TestRoot}/tpl_forward_default.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerBadge'>
+                      <Param name='icon' default='testset:TestSyncer_BadgeDefault'/>
+                      <Icon name='{{icon}}'/>
+                    </Template>
+                    <Template name='TestSyncerRow'>
+                      <Param name='badge' default='testset:TestSyncer_RowDefault'/>
+                      <Frame>
+                        <TestSyncerBadge icon='{{badge}}'/>
+                      </Frame>
+                    </Template>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_RowDefault")));
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_BadgeDefault")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_follows_forwarded_arg_into_partial_placeholder()
+        {
+            // The inner Template writes the Param as the name half ('testset:{{which}}'), so the
+            // value passed through is a bare name and the set comes from the inner Template.
+            var path = $"{TestRoot}/tpl_forward_half.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerHalfInner'>
+                      <Param name='which'/>
+                      <Icon name='testset:{{which}}'/>
+                    </Template>
+                    <Template name='TestSyncerHalfOuter'>
+                      <Param name='w'/>
+                      <TestSyncerHalfInner which='{{w}}'/>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerHalfOuter w='TestSyncer_FwdKnife'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_FwdKnife")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_follows_name_half_forwarded_into_whole_placeholder()
+        {
+            // The outer Template supplies the set itself ('testset:{{n}}') to a Param the inner
+            // Template uses as a whole set:icon.
+            var path = $"{TestRoot}/tpl_forward_set.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerWholeInner'>
+                      <Param name='i'/>
+                      <Icon name='{{i}}'/>
+                    </Template>
+                    <Template name='TestSyncerSetOuter'>
+                      <Param name='n'/>
+                      <TestSyncerWholeInner i='testset:{{n}}'/>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerSetOuter n='TestSyncer_FwdSpoon'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_FwdSpoon")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_follows_forward_chain_across_files()
+        {
+            // Three Templates deep over two files, the outermost written first: whichever order
+            // the scan meets them in, the top Template only learns its flow after the middle one
+            // has learnt its own, so one sweep over the Templates is not enough.
+            var top = $"{TestRoot}/tpl_chain_top.ui.xml";
+            File.WriteAllText(top,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerChainTop'>
+                      <Param name='top'/>
+                      <TestSyncerChainMid mid='{{top}}'/>
+                    </Template>
+                    <Template name='TestSyncerChainMid'>
+                      <Param name='mid'/>
+                      <Frame>
+                        <TestSyncerChainLeaf leaf='{{mid}}'/>
+                      </Frame>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerChainTop top='testset:TestSyncer_Chained'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(top);
+            _toCleanup.Add(top);
+            var leaf = $"{TestRoot}/tpl_chain_leaf.ui.xml";
+            File.WriteAllText(leaf,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerChainLeaf'>
+                      <Param name='leaf'/>
+                      <Image sprite='{{leaf}}'/>
+                    </Template>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(leaf);
+            _toCleanup.Add(leaf);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(TestRoot, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            Assert.That(refs, Does.Contain(("testset", "TestSyncer_Chained")));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Scan_warns_once_on_forward_it_cannot_follow()
+        {
+            // Passed on as anything but '{{x}}' or 'set:{{x}}' — or 'set:{{x}}' into a Param that
+            // already has its set ('testset:{{which}}' in the inner body) — the final name cannot
+            // be worked out: one warning per such forward, nothing packed.
+            var path = $"{TestRoot}/tpl_forward_odd.ui.xml";
+            File.WriteAllText(path,
+                @"<?xml version='1.0'?><PromptUGUI version='1'>
+                    <Template name='TestSyncerOddWhole'>
+                      <Param name='i'/>
+                      <Icon name='{{i}}'/>
+                    </Template>
+                    <Template name='TestSyncerOddHalf'>
+                      <Param name='which'/>
+                      <Icon name='testset:{{which}}'/>
+                    </Template>
+                    <Template name='TestSyncerOddOuter'>
+                      <Param name='a'/>
+                      <Param name='b'/>
+                      <HStack>
+                        <TestSyncerOddWhole i='testset:{{a}}-{{b}}'/>
+                        <TestSyncerOddHalf which='testset:{{a}}'/>
+                      </HStack>
+                    </Template>
+                    <Screen name='S'>
+                      <TestSyncerOddOuter a='TestSyncer_OddA' b='TestSyncer_OddB'/>
+                    </Screen>
+                  </PromptUGUI>");
+            AssetDatabase.ImportAsset(path);
+            _toCleanup.Add(path);
+
+            HashSet<(string set, string name)> refs = null;
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
+            foreach (var (_, name) in refs) StringAssert.DoesNotContain("TestSyncer_Odd", name);
+            Assert.That(warnings, Has.Count.EqualTo(2), string.Join("\n", warnings));
+            Assert.That(warnings.Count(w => w.Contains("<TestSyncerOddWhole i=") && w.Contains("cannot follow")),
+                Is.EqualTo(1), string.Join("\n", warnings));
+            Assert.That(warnings.Count(w => w.Contains("<TestSyncerOddHalf which=") && w.Contains("cannot follow")),
+                Is.EqualTo(1), string.Join("\n", warnings));
         }
 
         [Test]
         public void Scan_warns_on_complex_substitution_in_template_body()
         {
             // Multi-placeholder body shapes (e.g. "solar:{{a}}-{{b}}") aren't
-            // covered by the simple full/partial recognizer — warn, no flow.
+            // covered by the simple full/partial recognizer — warn once, no flow.
             var path = $"{TestRoot}/tpl_complex.ui.xml";
             File.WriteAllText(path,
                 @"<?xml version='1.0'?><PromptUGUI version='1'>
@@ -289,10 +539,13 @@ namespace PromptUGUI.Tests.Editor
             AssetDatabase.ImportAsset(path);
             _toCleanup.Add(path);
 
+            HashSet<(string set, string name)> refs = null;
             LogAssert.ignoreFailingMessages = true;
-            var refs = SpriteAtlasSyncer.ScanXmlReferences();
+            var warnings = SyncWarningsAbout(path, () => refs = SpriteAtlasSyncer.ScanXmlReferences());
             LogAssert.ignoreFailingMessages = false;
             Assert.IsFalse(refs.Contains(("testset", "TestSyncer_X-TestSyncer_Y")));
+            Assert.That(warnings, Has.Count.EqualTo(1), string.Join("\n", warnings));
+            StringAssert.Contains("{{x}}", warnings[0]);   // the hint prints the shapes it follows
         }
 
         [Test]
@@ -1204,6 +1457,26 @@ namespace PromptUGUI.Tests.Editor
 
             var refs = SpriteAtlasSyncer.ScanXmlReferences();
             Assert.That(refs, Does.Contain(("ui", "fill-themed")));
+        }
+
+        /// <summary>The [SpriteSync] warnings naming <paramref name="pathPart"/> that are logged
+        /// while <paramref name="act"/> runs. A warning does not fail a test by itself, so its
+        /// absence has to be looked for; and the scan reads every .ui.xml of the host project, so
+        /// only warnings about this test's own files count.</summary>
+        private static List<string> SyncWarningsAbout(string pathPart, System.Action act)
+        {
+            var warnings = new List<string>();
+            void OnLog(string condition, string stackTrace, LogType type)
+            {
+                if (type == LogType.Warning
+                    && condition.StartsWith("[SpriteSync]", System.StringComparison.Ordinal)
+                    && condition.Contains(pathPart))
+                    warnings.Add(condition);
+            }
+            UnityEngine.Application.logMessageReceived += OnLog;
+            try { act(); }
+            finally { UnityEngine.Application.logMessageReceived -= OnLog; }
+            return warnings;
         }
 
         private byte[] MakeBlankPng()
