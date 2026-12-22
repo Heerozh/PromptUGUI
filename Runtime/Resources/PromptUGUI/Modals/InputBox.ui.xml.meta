@@ -5,8 +5,11 @@ importerOverride:
   scriptedImporterType:
     serializedVersion: 2
     Hash: e414a684a99476a84a1982c4d8665451
-TextScriptImporter:
+ScriptedImporter:
+  internalIDToNameTable: []
   externalObjects: {}
+  serializedVersion: 2
   userData: 
   assetBundleName: 
   assetBundleVariant: 
+  script: {fileID: 11500000, guid: 69c082083674f5e4087fd2ef0d8e88a3, type: 3}

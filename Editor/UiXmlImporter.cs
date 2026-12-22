@@ -71,7 +71,7 @@ namespace PromptUGUI.Editor
                 var wanted = path.EndsWith(".ui.xml", StringComparison.Ordinal);
                 var ours = AssetDatabase.GetImporterOverride(path) == typeof(UiXmlImporter);
                 if (wanted == ours || !IsWritable(path)) continue;
-                if (wanted) AssetDatabase.SetImporterOverride<UiXmlImporter>(path);
+                if (wanted) ImporterOverride.Set<UiXmlImporter>(path);
                 else AssetDatabase.ClearImporterOverride(path);   // Foo.ui.xml renamed to Foo.xml
             }
         }

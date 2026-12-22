@@ -31,7 +31,7 @@ namespace PromptUGUI.Editor
                 if (!path.EndsWith(".po", System.StringComparison.OrdinalIgnoreCase)) continue;
                 var current = UnityEditor.AssetDatabase.GetImporterOverride(path);
                 if (current == typeof(PoFileImporter)) continue;
-                UnityEditor.AssetDatabase.SetImporterOverride<PoFileImporter>(path);
+                ImporterOverride.Set<PoFileImporter>(path);
             }
         }
     }

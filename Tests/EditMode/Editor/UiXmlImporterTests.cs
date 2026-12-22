@@ -47,6 +47,10 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void A_new_ui_xml_gets_its_meta_rewritten_for_the_override() =>
+            ImporterMetaAssert.IsWrittenForAScriptedImporter(Write("a.ui.xml"));
+
+        [Test]
         public void A_plain_xml_stays_with_the_native_importer()
         {
             var path = Write("b.xml");
