@@ -55,6 +55,31 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void Scan_InputField_ExtractsThePlaceholder_NotTheValue()
+        {
+            // The hint is the field's only label; its text is what the user edits.
+            var xml = "<PromptUGUI version='1'><Screen name='X'>" +
+                      "<InputField id='find' ctx='map' placeholder='搜索星系' text='初始值'/>" +
+                      "<InputField tr='false' placeholder='搜 id'/>" +
+                      "<InputField placeholder=''/></Screen></PromptUGUI>";
+            var found = XmlStringScanner.Scan(xml, "screens/X").ToList();
+            Assert.AreEqual(1, found.Count);
+            Assert.AreEqual("搜索星系", found[0].Msgid);
+            Assert.AreEqual("map", found[0].Msgctxt);
+            Assert.Contains("X screen, InputField#find placeholder", found[0].ExtractedComments);
+        }
+
+        [Test]
+        public void Scan_InputFieldPlaceholder_FromTemplateArgument()
+        {
+            var xml = "<PromptUGUI version='1'>" +
+                      "<Template name='Field'><Param name='hint'/><InputField placeholder='{{hint}}'/></Template>" +
+                      "<Screen name='X'><Field hint='好友码'/></Screen></PromptUGUI>";
+            var msgids = XmlStringScanner.Scan(xml, "screens/X").Select(e => e.Msgid).ToList();
+            CollectionAssert.AreEqual(new[] { "好友码" }, msgids);
+        }
+
+        [Test]
         public void Scan_TabTextAttribute_ExtractsMsgid()
         {
             // <Tab text='...'> is the tab's visible label (defaultTextAttr "text").

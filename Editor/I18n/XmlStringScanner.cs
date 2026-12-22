@@ -10,7 +10,7 @@ namespace PromptUGUI.Editor.I18n
 {
     /// <summary>
     /// Walks a parsed UIDocument and yields one ExtractedString per translatable string found
-    /// in Text/Btn element content or "text" attributes.
+    /// in Text/Btn element content or "text" attributes, or an InputField's "placeholder".
     /// </summary>
     [NoAutoStaticsCleanup]
     internal static class XmlStringScanner
@@ -18,8 +18,8 @@ namespace PromptUGUI.Editor.I18n
         // Tags whose textContent and "text" attr are translatable: built-ins that render
         // their element content / "text" attr as a static, user-facing label (defaultTextAttr
         // "text"). Deliberately NOT every control with a default-text attr — InputField's
-        // "text" is the editable value (its i18n target is the "placeholder" attr) and
-        // Markdown's "text" is dynamic source content, so neither is harvested here.
+        // "text" is the editable value (its i18n target is the "placeholder" attr, harvested
+        // separately in WalkNode) and Markdown's "text" is dynamic source content.
         private static readonly HashSet<string> TextHostingTags = new() { "Text", "Btn", "Toggle", "Tab", "Column" };
 
         /// <summary>A single self-contained document: no Import closure, no common libraries.</summary>
@@ -218,10 +218,20 @@ namespace PromptUGUI.Editor.I18n
                     yield return Build(bodyMsgid, ctx, screenOrTemplateName, node, parentSiblings, "text",
                                        localePartition, bodyFromArgs ? scope : null, callSiteNodes);
 
-                var attrMsgid = PickTextAttrMsgid(node, out var attrFromArgs);
+                var attrMsgid = PickAttrMsgid(node, "text", out var attrFromArgs);
                 if (!string.IsNullOrEmpty(attrMsgid))
                     yield return Build(attrMsgid, ctx, screenOrTemplateName, node, parentSiblings, "text-attr",
                                        localePartition, attrFromArgs ? scope : null, callSiteNodes);
+            }
+
+            // The hint in an empty field: the one user-facing string an InputField carries.
+            if (node.Tag == "InputField" && !IsTrFalse(node))
+            {
+                node.Attributes.TryGetValue("ctx", out var ctx);
+                var hintMsgid = PickAttrMsgid(node, "placeholder", out var hintFromArgs);
+                if (!string.IsNullOrEmpty(hintMsgid))
+                    yield return Build(hintMsgid, ctx, screenOrTemplateName, node, parentSiblings, "placeholder",
+                                       localePartition, hintFromArgs ? scope : null, callSiteNodes);
             }
 
             // Recurse into children, passing childSiblings as the sibling context.
@@ -266,16 +276,16 @@ namespace PromptUGUI.Editor.I18n
         private static string PickMsgid(ElementNode node) => PickMsgid(node, out _);
 
         /// <summary>
-        /// Same rules as <see cref="PickMsgid(ElementNode, out bool)"/> but for the "text" attribute.
+        /// Same rules as <see cref="PickMsgid(ElementNode, out bool)"/> but for an attribute.
         /// AttributesRaw holds the pre-substitution form when present.
         /// </summary>
-        private static string PickTextAttrMsgid(ElementNode node, out bool fromArgs)
+        private static string PickAttrMsgid(ElementNode node, string attr, out bool fromArgs)
         {
             fromArgs = false;
             string raw = null;
-            if (node.AttributesRaw != null && node.AttributesRaw.TryGetValue("text", out var ra))
+            if (node.AttributesRaw != null && node.AttributesRaw.TryGetValue(attr, out var ra))
                 raw = ra;
-            else if (node.Attributes.TryGetValue("text", out var v))
+            else if (node.Attributes.TryGetValue(attr, out var v))
                 raw = v;
             if (string.IsNullOrEmpty(raw)) return null;
             var fromTemplate = node.TextArgs != null && node.TextArgs.Count > 0;
@@ -283,7 +293,7 @@ namespace PromptUGUI.Editor.I18n
             {
                 if (!fromTemplate) return null;
                 fromArgs = true;
-                return node.Attributes.TryGetValue("text", out var substituted) ? substituted : null;
+                return node.Attributes.TryGetValue(attr, out var substituted) ? substituted : null;
             }
             return fromTemplate ? null : raw;
         }

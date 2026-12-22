@@ -679,7 +679,7 @@ TMP_InputField；R3 `OnValueChanged` / `OnInput` / `OnEndEdit` / `OnSubmit: stri
 |---|---|---|---|
 | `radius` · `borderWidth` · `glass` … | 同 `<Frame>` | — | **程序化表面**（背景）→ 见 **程序化表面** 一节 |
 | `text` | string | — | |
-| `placeholder` | string | — | |
+| `placeholder` | string | — | The hint in the empty field. Translated like a label: it is a msgid (`tr` / `ctx` below) |
 | `contentType` | `standard` / `autocorrected` / `integer-number` / `decimal-number` / `alphanumeric` / `name` / `email` / `password` / `pin` / `custom` | — | |
 | `lineType` | `single` / `multi-newline` / `multi-submit` | — | |
 | `characterLimit` | int | — | |
@@ -695,7 +695,7 @@ TMP_InputField；R3 `OnValueChanged` / `OnInput` / `OnEndEdit` / `OnSubmit: stri
 | `sprite` | sprite key | — | |
 | `padding` | `T,R,B,L`（`_`=0） | 自动 | 字段边到文字的内距。**不设=自动跟随边框**：有 border sprite 时给默认内距、`sprite=""` / `"none"` 时为 0（无边框文字铺满、短字段不负高）；显式值优先 |
 | `font` | string | `default` | |
-| `tr` · `ctx` | bool · string | `true` · — | placeholder 的 i18n |
+| `tr` · `ctx` | bool · string | `true` · — | i18n of `placeholder` (extracted and translated; the initial `text` is not extracted) |
 | `tint` | `multiply` / `linear` | — | 见 **Tint blend modes** |
 | `submitIcon` | sprite key | — | A submit button at the field's right end, same as Enter (with a `<Suggestions>` highlight it chooses that row). Not built unless written; `""` / `none` removes it. Not a Selectable — pressing it keeps the field editing until the click submits |
 | `submitIconSize` | px | `24` | The icon's side. The click area is a square as tall as the field; the text's right padding grows by it (on top of `padding=`) |
@@ -1603,6 +1603,9 @@ Source text goes directly inside `<Text>` / `<Btn>` and serves as the msgid for 
 <Btn ctx="door">Open</Btn>
 <Btn ctx="file-menu">Open</Btn>
 
+<!-- An input field's hint is a msgid too -->
+<InputField placeholder="Search"/>
+
 <!-- Font type comes from Settings; default is "default" -->
 <Text font="title">Settings</Text>
 <Text font="damage" fontSize="96">9999!</Text>
@@ -2232,6 +2235,7 @@ I18N XML      <Text>...</Text>                 extract + translate
               <Text tr="false">...</Text>      skip
               <Text font="title">...</Text>    font type
               <Text ctx="door">Open</Text>     msgctxt disambiguation
+              <InputField placeholder="…"/>    the placeholder is a msgid too
 
 GAMEPAD NAV   UI.UseGamepadNavigation()        enable once at startup (new Input System only, idempotent)
               <FocusCursor side="left" offset="-4,0">  Screen-level cursor overlay (direct <Screen> child)

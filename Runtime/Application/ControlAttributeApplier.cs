@@ -92,13 +92,17 @@ namespace PromptUGUI.Application
                 if (attrName == entry.RuntimeStateAttr && RuntimeStateLockedByRuntime()) continue;
                 var v = VariantResolver.ResolveAttribute(node, attrName, variants);
                 if (v == null) continue;
-                // Translate string-valued attrs that are commonly text-bearing.
-                // Default: only "text" attr goes through Tr (others like "color", "sprite" don't translate).
-                if (tr && attrName == "text")
+                // Only the attributes the user reads go through Tr: a label's "text" and an <InputField>'s
+                // "placeholder" (others like "color", "sprite" don't translate).
+                if (tr && attrName is ("text" or "placeholder"))
                 {
-                    // Use raw value if available so we Tr the un-substituted template.
-                    var raw = (node.AttributesRaw != null &&
-                                  node.AttributesRaw.TryGetValue("text", out var r)) ? r : v;
+                    // Use raw value if available so we Tr the un-substituted template — the raw form is the
+                    // base value's, so not when a variant's value is the one in effect.
+                    var raw = node.AttributesRaw != null
+                              && node.AttributesRaw.TryGetValue(attrName, out var r)
+                              && node.Attributes.TryGetValue(attrName, out var declared) && declared == v
+                        ? r
+                        : v;
                     v = TrResolver.Resolve(raw, node.TextArgs, ctx);
                 }
                 ApplyOne(entry.Meta, control, node, attrName, v);
