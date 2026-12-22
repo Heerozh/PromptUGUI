@@ -10,6 +10,13 @@ namespace PromptUGUI.Editor.I18n
     {
         public string endpoint = "https://api.deepseek.com/chat/completions";
         public string model = "deepseek-v4-flash";
+
+        /// <summary>
+        /// Project-relative text file holding the system prompt; empty = use
+        /// <see cref="systemPrompt"/>. Read through <see cref="TranslationPrompt"/>.
+        /// </summary>
+        public string systemPromptFile = "";
+
         [TextArea(6, 20)]
         public string systemPrompt =
 @"You are translating a game's UI strings into {{targetLocale}}.

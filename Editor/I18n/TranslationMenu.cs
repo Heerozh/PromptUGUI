@@ -167,6 +167,15 @@ namespace PromptUGUI.Editor.I18n
                     "OK");
                 return;
             }
+            if (!TranslationPrompt.TryResolve(provider, out var systemPrompt, out var promptError))
+            {
+                EditorUtility.DisplayDialog(
+                    "PromptUGUI",
+                    promptError + "\n\nFix the file, or change it at " +
+                    "Project Settings → PromptUGUI → Translation.",
+                    "OK");
+                return;
+            }
             var searchDirs = ResolveSearchDirs(locale);
             var poFiles = CollectPoFiles(searchDirs);
             if (poFiles.Length == 0)
@@ -194,7 +203,6 @@ namespace PromptUGUI.Editor.I18n
             var endpoint = provider.endpoint;
             var model = provider.model;
             var apiKey = auth.apiKey;
-            var systemPrompt = provider.systemPrompt;
 
             lock (_lock)
             {

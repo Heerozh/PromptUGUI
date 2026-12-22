@@ -127,6 +127,8 @@ Project window → right-click → Create → PromptUGUI → Settings. Configure
 
 Once configured, one-click translation will auto-extract UI text and any `UI.Tr()`-wrapped string in your code.
 
+The model, endpoint and system prompt are under Project Settings → PromptUGUI → Translation. Click **Move to File...** there to keep the system prompt in its own text file (by default `ProjectSettings/PromptUGUI.TranslationPrompt.md`), so every change to it is a readable line-by-line diff in git. `{{targetLocale}}` in the prompt becomes the target language.
+
 **Recommended**: use Addressables. Click the menu item `Setup Addressable for Locale ...` and the i18n folder can move out of Resources to any directory. After `UI.Locale.UseAddressableResolver();`, `UI.Locale.SetToSystemDefault("en");` will download the chosen language in the background and refresh the UI when it finishes.
 
 The same asset has a **Common Libraries** list: the shared `<Template>` / `<Style>` / `<Theme>` files every Screen can use without an `<Import>`. Add one row per library (`src` = the same key you would write in `<Import src>`, plus an optional namespace) — the library loads them on the first `LoadDocumentAsync`, and the lint tools read the same list, so there is no code-side registration.

@@ -1516,6 +1516,8 @@ Here `Hand` gets the note above it, `Head` its trailing note, and `Feet` none.
 - A trailing comment belongs to the `UI.Tr` calls that end on its line, and to nothing else. It never reaches the next line. On a line with no `UI.Tr` (`case X: // note`, `Foo(); // note`) it reaches nothing.
 - `/* … */` is ignored.
 
+**Rules for the whole game go in the system prompt, not in notes**: glossary, tone, names to keep. It is set under Project Settings → PromptUGUI → Translation, either as text stored in `ProjectSettings/PromptUGUI.asset` or, when `systemPromptFile` there names one, as a project-relative text file (**Move to File...** creates `ProjectSettings/PromptUGUI.TranslationPrompt.md` by default). When a file is named, edit that file: the text in the asset is not used. Keep the `{{targetLocale}}` placeholder.
+
 Locale switching rides the Variant pipeline — already-open Screens auto-ReSolve. `UI.Locale.Set("zh-Hans")` internally registers `zh-Hans` as an active Variant; don't reuse that name for non-locale state.
 
 **A switch commits once the new locale has loaded.** `Set(x)` first loads x's `.po` and every runtime catalog; until all of it is in, the current locale stays fully in effect — text, fonts, the locale Variant, `UI.Locale.Current` — so nothing re-rendered meanwhile shows a msgid. Then it switches in one step: table, `Current`, both locale Variants (one re-solve per open Screen), old table unloaded, `Locale.Changed`. `UI.Locale.Pending` names the locale still loading (`null` when none).

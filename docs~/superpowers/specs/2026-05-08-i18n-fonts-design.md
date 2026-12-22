@@ -518,6 +518,10 @@ Assets/Resources/PromptUGUI/
   - `endpoint`（默认 `https://api.deepseek.com/chat/completions`）
   - `model`（默认 `deepseek-v4-flash`）
   - `systemPrompt`（默认含游戏 UI 翻译指南的中文 prompt；可改）
+  - `systemPromptFile`（2026-12-23 增补；工程相对路径，默认空 = 用上面的 `systemPrompt`）：prompt 改从这个文本文件读，
+    git 里能逐行 diff（写在 asset 里是一整条转义过的 YAML 字符串）。面板上的 `Move to File...` 把现有 prompt 搬到文件
+    （默认 `ProjectSettings/PromptUGUI.TranslationPrompt.md`）并清空 asset 里那份；之后清空路径，文件内容会抄回 asset（文件保留）。
+    文件缺失或为空时翻译直接报错中止，**不**退回 `systemPrompt`。读取时换行归一成 LF、去掉尾部空白
   - 持久化到 `ProjectSettings/PromptUGUI.asset`（进 git，团队共享）
 - API key：`UserSettings/PromptUGUI/Auth.asset`（单字段 ScriptableObject，Unity 默认 .gitignore）
   - 同一 SettingsProvider 面板里编辑，落盘到 UserSettings 路径

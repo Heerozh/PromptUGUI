@@ -269,6 +269,8 @@ Project 右键 → Create → PromptUGUI → Settings，设置有哪些语言和
 var label = string.Format(c, UI.Tr("Total: {0:C}"), price);   // 代码里的字符串也进 .po
 ```
 
+**翻译用的 System Prompt 放进文件。** 术语表、语气、命名规则都写在 System Prompt 里，会跟着游戏一直改。在 Project Settings → PromptUGUI → Translation 点 **Move to File...**，prompt 就搬到一个文本文件里（默认 `ProjectSettings/PromptUGUI.TranslationPrompt.md`），git 里能逐行看修改历史。
+
 **字体走 Settings 注册的 font type，不是文件路径。** 切语言时也会自动切换 `TMP_FontAsset`：
 
 ```xml
