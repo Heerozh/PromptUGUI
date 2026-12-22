@@ -15,6 +15,12 @@ namespace PromptUGUI.Controls
         private PuiButton _btn;
         private TMP_Text _autoLabel;
         private string _fontType = "default";
+        // Label fit. Held, because a style shared with icon buttons may set these on a <Btn> that has no
+        // label (yet) — writing them must not create one. _labelSize is the authored size: the TMP's own
+        // fontSize is where the last fit landed (see TextFit).
+        private float _labelSize = DefaultLabelSize;
+        private bool _labelWrap = true;
+        private bool _labelAutosize;
         private readonly Subject<Unit> _click = new();
         private PointerEventRelay _pointerRelay;
         private Sprite _pressedSprite;
@@ -42,6 +48,10 @@ namespace PromptUGUI.Controls
         private const float VerticalPadding = 6f;
         private const float MinTapHeight = 44f;
         private const float DefaultIconBtnWidth = 80f;
+        private const float DefaultLabelSize = 24f;  // 默认 prefab Button label 字号；AddText 默认 14 是 Toggle/Dropdown 字号
+        // The label's rect is the whole button, so a fitted text would run from border to border; this
+        // keeps it off both, in em of the authored size.
+        private const float FitInset = 0.3f;
 
         private PointerEventRelay EnsureRelay()
             => _pointerRelay ??= GameObject.AddComponent<PointerEventRelay>();
@@ -169,10 +179,27 @@ namespace PromptUGUI.Controls
             PromptUGUI.Controls.Internal.TmpPrimer.Prime(_autoLabel);
             _autoLabel.alignment = TextAlignmentOptions.Center;
             _autoLabel.raycastTarget = false;
-            _autoLabel.fontSize = 24;  // 默认 prefab Button label 字号；AddText 默认 14 是 Toggle/Dropdown 字号
+            _autoLabel.fontSize = _labelSize;
             _autoLabel.color = PromptUGUI.Controls.Internal.ProceduralBuilders.DefaultLabelColor;
             ApplyFont();
+            ApplyLabelFit();
             return _autoLabel;
+        }
+
+        private void ApplyLabelFit()
+        {
+            if (_autoLabel == null) return;
+#if UNITY_2023_1_OR_NEWER
+            _autoLabel.textWrappingMode = _labelWrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+#else
+            _autoLabel.enableWordWrapping = _labelWrap;
+#endif
+            if (_labelAutosize) TextFit.On(_autoLabel, _labelSize);
+            else TextFit.Off(_autoLabel, _labelSize);
+            _autoLabel.overflowMode = _labelAutosize ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
+            var margin = _labelAutosize && !_labelWrap ? TextFit.Slack(_autoLabel, _labelSize) : Vector4.zero;
+            if (_labelAutosize) margin.x = margin.z = _labelSize * FitInset;
+            _autoLabel.margin = margin;
         }
 
         internal override void ApplyLocaleFont() => ApplyFont();
@@ -207,7 +234,37 @@ namespace PromptUGUI.Controls
         [UIAttr("fontSize"), Preserve]
         public float FontSize
         {
-            set => EnsureLabel().fontSize = value;
+            set
+            {
+                _labelSize = value;
+                EnsureLabel();
+                ApplyLabelFit();
+            }
+        }
+
+        /// <summary>Whether the label may break into lines. Default true; a label with its own
+        /// <c>&lt;Text&gt;</c> child is that text's business.</summary>
+        [UIAttr, Preserve]
+        public bool Wrap
+        {
+            set
+            {
+                _labelWrap = value;
+                ApplyLabelFit();
+            }
+        }
+
+        /// <summary>Fit a label that is too long for the button, the way <c>&lt;Text autosize&gt;</c>
+        /// does: a little narrower, a little smaller, then an ellipsis (spec 2026-12-23-text-fit). Pair it
+        /// with <c>wrap="false"</c>, or the label breaks into lines first.</summary>
+        [UIAttr, Preserve]
+        public bool Autosize
+        {
+            set
+            {
+                _labelAutosize = value;
+                ApplyLabelFit();
+            }
         }
 
         /// <summary>Label text color (theme token / hex / CSS / gradient / <c>/alpha</c>).
@@ -349,7 +406,10 @@ namespace PromptUGUI.Controls
                 // the live label-rect width. On a ReSolve that width is the previous solve's value, so
                 // a grown label would wrap and inflate the height. Mirrors Text.GetNativeSize.
                 var pref = _autoLabel.GetPreferredValues(_autoLabel.text);
-                var w = pref.x + HorizontalPadding * 2f;
+                // TMP counts a positive margin into the preferred size; the fit inset is a limit for a
+                // button whose width is given, not extra width for one that hugs its text.
+                var margin = _autoLabel.margin;
+                var w = pref.x - margin.x - margin.z + HorizontalPadding * 2f;
                 var h = Mathf.Max(MinTapHeight, pref.y + VerticalPadding * 2f);
                 return new Vector2(w, h);
             }

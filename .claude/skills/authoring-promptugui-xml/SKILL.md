@@ -381,11 +381,11 @@ TMP_Text。文本简写：`<Text>Hello</Text>` ≡ `<Text text="Hello"/>`。
 | `overflow` | `overflow` / `ellipsis` / `truncate` | `overflow` | 文字塞不下框后的收尾：`overflow`=溢出框外（TMP 默认）、`ellipsis`=尾部 `…`、`truncate`=硬裁切无 `…`；未知值 = parse error |
 | `raycastTarget` | bool | `false` | Click-through by default (TMP's own default is true; the library always documented `<Text>` as `false` and now it really is). Only turn it on for text that must be hit in its own right — inside a `<Btn>` / `<Tab>` it is never needed, the control's own hit layer is under the label. Clickable `<link>`s need nothing here: a C# `OnLinkClicked` subscriber makes the links alone hit (the rest stays click-through); `true` = the whole text is hit; an explicit `false` wins over the subscriber and warns once. See **Pointer hit-testing** |
 | `font` | string | `default` | Settings 里的 font type |
-| `autosize` | bool | `false` | 开 TMP auto-size（仅 WD% 形式——字宽最多压 50%，字号不变） |
+| `autosize` | bool | `false` | Fit a text that is too long for its box: glyphs up to 10 % narrower, then the font down to 80 %, then an ellipsis (unless `overflow` is written). Takes in a text about 1.39× too long. With `wrap="false"` only the width counts; a text that wraps is fitted to the height too, so a one-line label in a box shorter than its line needs `wrap="false"` |
 | `tr` | bool | `true` | `false`=跳过 i18n 提取 |
 | `ctx` | string | — | msgctxt 消歧同 msgid |
 
-**`autosize` / `overflow` 是两层，会叠加（不是二选一）**：TMP 先用 `autosize`「努力塞进去」（压字宽），塞不下再由 `overflow` 决定怎么收尾。单行省略号的标准写法：`<Text wrap="false" overflow="ellipsis"/>`；想先压扁再省略：`<Text wrap="false" autosize="true" overflow="ellipsis"/>`。**坑**：`ellipsis` / `truncate` 只在文本框「定宽」时才触发——若这个 `<Text>` 靠 native-size 撑开（框跟着文字变宽，如 Frame 里不写 `width`、或挂了 ContentSizeFitter），就永远不溢出、省略号也不出现；用 `anchor="stretch"`+`margin` 或显式 `width` 把宽度钉死。
+**`autosize` / `overflow` 是两层，会叠加（不是二选一）**：TMP 先用 `autosize`「努力塞进去」（压一点字宽、缩一点字号），塞不下再由 `overflow` 决定怎么收尾（写了 `autosize` 时缺省就是 `ellipsis`）。单行省略号的标准写法：`<Text wrap="false" overflow="ellipsis"/>`；想先适配再省略：`<Text wrap="false" autosize="true"/>`。Longer than 1.39× is a wording problem: shorten the translation, or give that language a smaller size (`fontSize.en="6"`).**坑**：`ellipsis` / `truncate` 只在文本框「定宽」时才触发——若这个 `<Text>` 靠 native-size 撑开（框跟着文字变宽，如 Frame 里不写 `width`、或挂了 ContentSizeFitter），就永远不溢出、省略号也不出现；用 `anchor="stretch"`+`margin` 或显式 `width` 把宽度钉死。
 
 ### `<VStack>`
 
@@ -435,7 +435,9 @@ Image + Button + R3 `OnClick` / `OnState`。`<Btn>开始</Btn>` 简写生成内�
 | `pressedOffset` | `x,y` px | — | 按下时子内容整体位移（content-holder 平移；**Unity 符号 负 y=下**）；瞬移不补间；与 `<Animation>`/`*Color`/`*Sprite` 叠加；`""`/`none`=不动；见 states.md |
 | `hoverColor` · `pressedColor` · `disabledColor` | hex / CSS / token | — | **绝对**单态 bg 色（仅 targetGraphic，不扩散） |
 | `hoverModulate` · `pressedModulate` · `disabledModulate` | hex / CSS / token | white | **相对**乘子，扩散到 bg + 所有子 Graphic |
-| `fontSize` | float | — | 仅作用于自动 label；其它 Text 属性（`align` / `wrap`）需显式 `<Text>` 子节点 |
+| `fontSize` | float | `24` | 仅作用于自动 label；`align` / `overflow` 等其它 Text 属性需显式 `<Text>` 子节点 |
+| `wrap` | bool | `true` | Auto label only. `false` = one line |
+| `autosize` | bool | `false` | Auto label only. Fits a label too long for the button, as on `<Text>`, and keeps it 0.3 em off both borders. On a one-line button write both: `wrap="false" autosize="true"` — put the pair in the button's `<Style>` so every language is covered (an icon button sharing the style gets no label from it) |
 | `font` | string | `default` | Settings 里的 font type |
 | `textColor` | hex / CSS / token | — | **label 文字色**（区别于 `color`=背景）；支持渐变 / `/alpha`；空=默认 ink |
 | `tr` | bool | `true` | `false`=跳过 i18n |
