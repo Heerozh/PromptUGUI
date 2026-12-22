@@ -311,13 +311,15 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Object.DestroyImmediate(_tex);
         }
 
-        // A card whose icon is the picture, and a slot that takes it.
+        // A card whose icon is the picture, and a slot that takes it. The slot is placed from the bottom: how far the
+        // picture goes above a finger is capped by the finger's own height above that edge, and a slot placed from the top
+        // comes too close to it when the Game view is a short one.
         private const string Board =
             "<Frame id='card' anchor='top-left' size='100x100' margin='20,_,_,20' drag='item' dragGhost='icon'>" +
             "  <Show on='lift'><Frame id='ring' anchor='stretch' color='#ffffff'/></Show>" +
             "  <Image id='icon' anchor='top-left' size='40x40' margin='10,_,_,10'/>" +
             "</Frame>" +
-            "<Frame id='slot' anchor='top-left' size='100x100' margin='20,_,_,300' drop='item'/>";
+            "<Frame id='slot' anchor='bottom-left' size='100x100' margin='_,_,150,300' drop='item'/>";
 
         /// <summary>Geometric hits, remembering the point each one was asked about.</summary>
         private void UseRecordedHits()

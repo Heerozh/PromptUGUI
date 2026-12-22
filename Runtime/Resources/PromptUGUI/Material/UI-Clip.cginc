@@ -58,8 +58,10 @@ half PuguiClipCoverage(float4 mask, float4 clipRect)
         // UnityGet2DSoftClipping, spelled out because an older engine's UnityUI.cginc does not have it. A
         // soft side ramps from half a pixel outside it to half its softness plus half a pixel inside; a side
         // without softness cuts at the pixel centre, keeping a centre on the left / bottom side and dropping
-        // one on the right / top side. Dropping it takes the same allowance for rounding as the path below:
-        // this quad's position there can come out a hair inside where UI/Default's comes out on the side.
+        // one on the right / top side. Dropping it takes the same allowance for rounding as the path below,
+        // since the interpolated position can come out a hair inside. Unity 7's UI/Default has no such
+        // allowance, so there a plain Image keeps or drops that one pixel by its rounding; the library always
+        // drops it, and can differ from a plain Image by that pixel.
         float4 r = clamp(clipRect, -2e10, 2e10);
         float4 distance = float4(mask.xy - r.xy, r.zw - mask.xy);
         float4 pixelSize = mask.zwzw;
