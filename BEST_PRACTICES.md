@@ -268,6 +268,8 @@ Project right-click → Create → PromptUGUI → Settings, then configure which
 var label = string.Format(c, UI.Tr("Total: {0:C}"), price);   // strings in code go into the .po too
 ```
 
+**Keep the translation prompt in a file.** Glossary, tone and naming rules belong in the system prompt, and they change with the game. In Project Settings → PromptUGUI → Translation click **Move to File...**: the prompt moves to a text file (by default `ProjectSettings/PromptUGUI.TranslationPrompt.md`) that git can diff line by line.
+
 **Fonts go through the font types registered in Settings, not file paths.** When switching languages, font switch to its corresponding `TMP_FontAsset` automatically:
 
 ```xml
