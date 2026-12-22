@@ -175,7 +175,13 @@ namespace PromptUGUI.Tests.EditMode.Controls
 
         private float Luma(int x, int y) => Mathf.LinearToGammaSpace(_shot.GetPixel(x, y).r);
 
-        private void AssertRowsClipLikeUIDefault(PromptUGUI.Application.Screen s, int reach)
+        // sharpEdge: the right side has no softness. Unity 7's UI/Default cuts such a side at `distance > 0`
+        // with no allowance for rounding, so whether it draws a column centred exactly on the edge is up to the
+        // last bits of the interpolated position: it changes with the picture's size and between machines, and two
+        // plain Images can disagree. That column has no UI/Default answer to compare with; the library always
+        // drops it, and that is what is checked there. Earlier engines carry an allowance of their own and
+        // always drop it too, so on them every column is compared.
+        private void AssertRowsClipLikeUIDefault(PromptUGUI.Application.Screen s, int reach, bool sharpEdge)
         {
             var edge = MaskRightEdgePx(s);
             var plainY = RowY(s, "plain");
@@ -184,12 +190,24 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assume.That(Luma(x0 - 4, plainY), Is.GreaterThan(0.95f), "guard: the rows are drawn inside the mask");
             Assume.That(Luma(x1 + 4, plainY), Is.LessThan(0.05f), "guard: and clipped outside it");
 
+            var roundingColumn = -1;
+#if UNITY_7000_0_OR_NEWER
+            var edgeColumn = Mathf.FloorToInt(edge);
+            if (sharpEdge && Mathf.Abs(edge - (edgeColumn + 0.5f)) < 0.01f) roundingColumn = edgeColumn;
+#endif
+
             foreach (var row in Rows)
             {
                 var y = RowY(s, row);
                 for (var x = x0; x <= x1; x++)
-                    Assert.AreEqual(Luma(x, plainY), Luma(x, y), 3f / 255f,
-                        $"<{row}> column {x} (mask edge at {edge:F2}px) is clipped like UI/Default");
+                {
+                    if (x == roundingColumn)
+                        Assert.AreEqual(0f, Luma(x, y), 3f / 255f,
+                            $"<{row}> column {x}, centred on the sharp mask edge at {edge:F2}px, is dropped");
+                    else
+                        Assert.AreEqual(Luma(x, plainY), Luma(x, y), 3f / 255f,
+                            $"<{row}> column {x} (mask edge at {edge:F2}px) is clipped like UI/Default");
+                }
             }
         }
 
@@ -205,7 +223,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         public void Every_shader_clips_its_edge_like_UI_Default(float maskWidth, Projection projection)
         {
             var s = Render(maskWidth, softness: 0, projection, $"cliprect_{projection}_{maskWidth:F2}.png");
-            AssertRowsClipLikeUIDefault(s, reach: 3);
+            AssertRowsClipLikeUIDefault(s, reach: 3, sharpEdge: true);
         }
 
         [TestCase(Projection.Perspective)]
@@ -218,7 +236,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
             Assume.That(Luma(Mathf.RoundToInt(edge) - 6, plainY), Is.InRange(0.1f, 0.9f),
                 "guard: UI/Default fades over the softness band");
 
-            AssertRowsClipLikeUIDefault(s, reach: 26);
+            AssertRowsClipLikeUIDefault(s, reach: 26, sharpEdge: false);
         }
 
 #if UNITY_7000_0_OR_NEWER
@@ -233,7 +251,7 @@ namespace PromptUGUI.Tests.EditMode.Controls
         {
             var s = Render(101f, new Vector4(left, 0, right, 0), projection,
                 $"cliprect_{projection}_sides_{left}_{right}.png");
-            AssertRowsClipLikeUIDefault(s, reach: 26);
+            AssertRowsClipLikeUIDefault(s, reach: 26, sharpEdge: right == 0);
         }
 #endif
     }
