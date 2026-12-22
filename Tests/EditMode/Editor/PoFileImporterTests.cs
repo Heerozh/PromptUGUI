@@ -42,6 +42,18 @@ namespace PromptUGUI.Tests.Editor
         }
 
         [Test]
+        public void A_new_po_gets_its_meta_rewritten_for_the_override()
+        {
+            LogAssert.ignoreFailingMessages = true;   // the native .po importer may complain first, see below
+            File.WriteAllText(TmpPath, "msgid \"a\"\nmsgstr \"b\"\n");
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            LogAssert.ignoreFailingMessages = false;
+
+            Assert.AreEqual(typeof(PoFileImporter), AssetDatabase.GetImporterOverride(TmpPath));
+            ImporterMetaAssert.IsWrittenForAScriptedImporter(TmpPath);
+        }
+
+        [Test]
         public void Import_PoFile_LoadsAsTextAsset()
         {
             // Write via absolute path (File.WriteAllText uses CWD which may not be project root)
