@@ -270,6 +270,8 @@ var label = string.Format(c, UI.Tr("Total: {0:C}"), price);   // strings in code
 
 **Keep the translation prompt in a file.** Glossary, tone and naming rules belong in the system prompt, and they change with the game. In Project Settings → PromptUGUI → Translation click **Move to File...**: the prompt moves to a text file (by default `ProjectSettings/PromptUGUI.TranslationPrompt.md`) that git can diff line by line.
 
+**Leave room for translations.** Two Chinese characters often become 8–12 English letters. Do three things, in this order: keep the wording short (put a length limit and a list of allowed abbreviations in the system prompt); write `wrap="false" autosize="true"` in your button styles and on one-line `<Text>`s, so a slightly long text shrinks and a far too long one ends in an ellipsis; and for the few spots that still don't fit, use a locale variant (`fontSize.en="6"`, `width.en="60"`), which leaves the other languages alone.
+
 **Fonts go through the font types registered in Settings, not file paths.** When switching languages, font switch to its corresponding `TMP_FontAsset` automatically:
 
 ```xml

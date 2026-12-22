@@ -17,6 +17,12 @@ namespace PromptUGUI.Controls
         private TMP_Text _tmp;
         private string _fontType = "default";
         private bool _autosize;
+        // The authored size. _tmp.fontSize is where the last fit landed — see TextFit.
+        private float _size;
+        // The margin the TMP came with (a prefab's; zero for ours) — autosize adds its slack to it.
+        private Vector4 _margin;
+        // `overflow` was written (declared or from code), so autosize's ellipsis default stays out.
+        private bool _overflowWritten;
         private RaycastIntent _raycast;
 
         // drag= / drop= fold into the same decision (spec 2026-11-16-drag-drop, 7.3).
@@ -48,6 +54,8 @@ namespace PromptUGUI.Controls
             // click-through unless the author writes raycastTarget="true" (spec 2026-09-15 §3), or
             // something subscribes to its links.
             _raycast = new RaycastIntent(_tmp, this, LinkContradiction);
+            _size = _tmp.fontSize;
+            _margin = _tmp.margin;
             ApplyFont();
             Internal.LocaleFonts.Add(this);
         }
@@ -102,36 +110,44 @@ namespace PromptUGUI.Controls
         {
             set
             {
-                _tmp.fontSize = value;
-                if (_autosize) ApplyAutosize();
+                _size = value;
+                if (_autosize) ApplyFit();
+                else _tmp.fontSize = value;
             }
         }
 
+        /// <summary>
+        /// Fit a text that is too long for its box: glyphs up to 10 % narrower, then the font down to
+        /// 80 %, then — unless <c>overflow</c> is written — an ellipsis (spec 2026-12-23-text-fit). With
+        /// <c>wrap="false"</c> only the width counts; a text that wraps is fitted to the height as well.
+        /// </summary>
         [UIAttr, Preserve]
         public bool Autosize
         {
             set
             {
+                if (_tmp == null || value == _autosize) return;
                 _autosize = value;
-                ApplyAutosize();
+                if (_autosize)
+                {
+                    ApplyFit();
+                }
+                else
+                {
+                    TextFit.Off(_tmp, _size);
+                    _tmp.margin = _margin;
+                }
+                if (!_overflowWritten)
+                    _tmp.overflowMode = _autosize ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
             }
         }
 
-        private void ApplyAutosize()
+        // `fontSize`, `wrap` and `align` all feed the fit and may be applied in any order, so each re-runs it.
+        private void ApplyFit()
         {
-            if (_tmp == null) return;
-            if (_autosize)
-            {
-                var size = _tmp.fontSize;
-                _tmp.fontSizeMin = size;
-                _tmp.fontSizeMax = size;
-                _tmp.characterWidthAdjustment = 50f;
-                _tmp.enableAutoSizing = true;
-            }
-            else
-            {
-                _tmp.enableAutoSizing = false;
-            }
+            if (!_autosize) return;
+            TextFit.On(_tmp, _size);
+            _tmp.margin = TextFit.Wraps(_tmp) ? _margin : _margin + TextFit.Slack(_tmp, _size);
         }
 
         // The last value written (`color` is runtime-owned — the RuntimeStateAttr, compared by what was
@@ -184,6 +200,7 @@ namespace PromptUGUI.Controls
                 var (h, v) = ParseAlign(value);
                 _tmp.horizontalAlignment = h;
                 _tmp.verticalAlignment = v;
+                ApplyFit();
             }
         }
 
@@ -230,20 +247,28 @@ namespace PromptUGUI.Controls
         [UIAttr, Preserve]
         public bool Wrap
         {
+            set
+            {
 #if UNITY_2023_1_OR_NEWER
-            set => _tmp.textWrappingMode = value ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+                _tmp.textWrappingMode = value ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
 #else
-            set => _tmp.enableWordWrapping = value;
+                _tmp.enableWordWrapping = value;
 #endif
+                ApplyFit();
+            }
         }
 
         // What to do once auto-sizing (if any) has done its best and the text still doesn't fit the
-        // rect. Orthogonal to `wrap` and `autosize`. Omitting the attribute leaves TMP's default
-        // (Overflow) untouched, so existing UIs are unaffected.
+        // rect. Orthogonal to `wrap`. Omitting the attribute leaves TMP's default (Overflow) untouched,
+        // except under `autosize`, which ends in an ellipsis unless told otherwise.
         [UIAttr, Preserve]
         public string Overflow
         {
-            set => _tmp.overflowMode = ParseOverflow(value);
+            set
+            {
+                _tmp.overflowMode = ParseOverflow(value);
+                _overflowWritten = true;
+            }
         }
 
         internal static TextOverflowModes ParseOverflow(string value)

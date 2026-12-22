@@ -45,7 +45,7 @@ namespace PromptUGUI.Tests.Controls
         }
 
         [UnityTest]
-        public IEnumerator Autosize_true_enables_TMP_autosize_wd_only()
+        public IEnumerator Autosize_true_enables_TMP_autosize_within_bounds()
         {
             var t = new Text();
             var go = new GameObject("text", typeof(RectTransform));
@@ -55,8 +55,8 @@ namespace PromptUGUI.Tests.Controls
             var tmp = go.GetComponent<TMP_Text>();
             Assert.IsTrue(tmp.enableAutoSizing, "enableAutoSizing should be on");
             Assert.AreEqual(24f, tmp.fontSize, "fontSize unchanged");
-            Assert.AreEqual(24f, tmp.fontSizeMin, "fontSizeMin locked to current size");
-            Assert.AreEqual(24f, tmp.fontSizeMax, "fontSizeMax locked to current size");
+            Assert.AreEqual(19.2f, tmp.fontSizeMin, 0.001f, "may shrink to four fifths");
+            Assert.AreEqual(24f, tmp.fontSizeMax, "never larger than authored");
             Assert.Greater(tmp.characterWidthAdjustment, 0f, "WD% squish enabled");
             Object.Destroy(go);
             yield return null;
@@ -78,7 +78,7 @@ namespace PromptUGUI.Tests.Controls
         }
 
         [UnityTest]
-        public IEnumerator Autosize_then_resize_relocks_min_max()
+        public IEnumerator Autosize_then_resize_moves_the_bounds()
         {
             var t = new Text();
             var go = new GameObject("text", typeof(RectTransform));
@@ -88,8 +88,8 @@ namespace PromptUGUI.Tests.Controls
             var tmp = go.GetComponent<TMP_Text>();
             Assert.IsTrue(tmp.enableAutoSizing);
             Assert.AreEqual(48f, tmp.fontSize);
-            Assert.AreEqual(48f, tmp.fontSizeMin, "Min re-locks after Size change");
-            Assert.AreEqual(48f, tmp.fontSizeMax, "Max re-locks after Size change");
+            Assert.AreEqual(38.4f, tmp.fontSizeMin, 0.001f, "Min follows the Size change");
+            Assert.AreEqual(48f, tmp.fontSizeMax, "Max follows the Size change");
             Object.Destroy(go);
             yield return null;
         }
