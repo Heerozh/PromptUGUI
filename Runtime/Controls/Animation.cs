@@ -325,7 +325,11 @@ namespace PromptUGUI.Controls
             return null;
         }
 
-        private void CancelCurrent()
+        /// <summary>
+        /// Stops the motions of the last fire. <see cref="Dispose"/> calls it, and so does a Screen whose root
+        /// was destroyed without a Close: no control is disposed there (<c>Screen.OnRootDestroyedExternally</c>).
+        /// </summary>
+        internal void CancelCurrent()
         {
             if (_current == null) return;
             foreach (var h in _current) if (h.IsActive()) h.TryCancel();
