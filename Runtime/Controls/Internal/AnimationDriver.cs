@@ -91,8 +91,13 @@ namespace PromptUGUI.Controls.Internal
                         // path (async scene load aborted, scene unload, editor stop). Without it the
                         // handle keeps ticking in the global MotionDispatcher and writes to a
                         // destroyed component → MissingReferenceException.
+                        // Unity sends no OnDestroy to a GameObject that was never active, so the link
+                        // misses an animation that was never shown; Screen.OnRootDestroyedExternally
+                        // cancels those. WithCancelOnError is for what neither reaches (a never-shown
+                        // node destroyed on its own): one error, not one per frame.
                         handles.Add(LMotion.Create(from, to, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .Bind(ctx.Proxy, (v, rt) => rt.anchoredPosition = v)
                             .AddTo(ctx.Proxy.gameObject));
                     }
@@ -104,6 +109,7 @@ namespace PromptUGUI.Controls.Internal
                         var to = reverse ? specFrom : specTo;
                         handles.Add(LMotion.Create(from, to, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .Bind(ctx.Proxy, (v, rt) => rt.localScale = v)
                             .AddTo(ctx.Proxy.gameObject));
                     }
@@ -115,6 +121,7 @@ namespace PromptUGUI.Controls.Internal
                         var to = reverse ? spec.RotateFrom : spec.RotateTo;
                         handles.Add(LMotion.Create(from, to, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .Bind(ctx.Proxy, (v, rt) => rt.localEulerAngles = new Vector3(0, 0, v))
                             .AddTo(ctx.Proxy.gameObject));
                     }
@@ -124,6 +131,7 @@ namespace PromptUGUI.Controls.Internal
                         var to = reverse ? spec.FadeFrom : spec.FadeTo;
                         handles.Add(LMotion.Create(from, to, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .Bind(ctx.Cg, (v, cg) => cg.alpha = v)
                             .AddTo(ctx.Cg.gameObject));
                     }
@@ -138,6 +146,7 @@ namespace PromptUGUI.Controls.Internal
                         reveal.SetRevealClip(true);
                         var handle = LMotion.Create(from, target, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .Bind(v => reveal.SetRevealBox(v))
                             .AddTo(ctx.Proxy.gameObject);
                         var captured = reverse;
@@ -154,6 +163,7 @@ namespace PromptUGUI.Controls.Internal
                                 "<Animation count=...> requires a Text target (in subtree or via target=\"@id\")");
                         handles.Add(LMotion.Create(spec.CountFrom, spec.CountTo, spec.Duration)
                             .WithScheduler(Clock).WithEase(ease).WithDelay(spec.Delay).WithLoops(loops, loopType)
+                            .WithCancelOnError()
                             .BindToText(ctx.Text, spec.Format)
                             .AddTo(ctx.Text.gameObject));
                     }
@@ -171,6 +181,7 @@ namespace PromptUGUI.Controls.Internal
                             var perCharDelay = spec.Delay + spec.CharStaggerSec * i;
                             handles.Add(LMotion.Create(spec.CharColorFrom, spec.CharColorTo, spec.Duration)
                                 .WithScheduler(Clock).WithEase(ease).WithDelay(perCharDelay).WithLoops(loops, loopType)
+                                .WithCancelOnError()
                                 .BindToTMPCharColor(ctx.Text, charIdx)
                                 .AddTo(ctx.Text.gameObject));
                         }

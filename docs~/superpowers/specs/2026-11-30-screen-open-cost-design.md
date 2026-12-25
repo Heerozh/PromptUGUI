@@ -56,6 +56,11 @@
   `OnAttached` 记）不受影响。
 - **焊接组按块自己的开关数成员。** `GlassGroupPanel` 打包时跳过 `!isActiveAndEnabled` 的成员，本意是去掉被 Variant 隐藏的块；应用属性时整屏
   未激活，一个都打包不上（画布重建时才补上，打开后材质不就绪）。成员都是组的兄弟节点，改看 `activeSelf && enabled`：组在画时与原判断等价。
+- **没显示过的动画由 Screen 停（2026-12-25 补）。** 首次 Fire 挪到激活之后，隐藏子树（没显示过的 `<Show>` 块、`hidden` 的祖先）里的
+  `<Animation on="loop">` 就在从未激活过的节点上启动了。Unity 不给这种 GameObject 发 `OnDestroy`，LitMotion 的 `.AddTo(go)` 却正是靠它取消。
+  正常关闭走 `Dispose`，不受影响；场景卸载这类外部销毁没有 `Dispose`，动画便一直跑，每帧写一次已销毁的组件、报一次错。`hidden` 写在动画
+  自己身上时，旧顺序也漏。`Screen.OnRootDestroyedExternally` 现在先取消整屏（静态树与运行期子树）`<Animation>` 的 motion；`AnimationDriver`
+  的补间一律 `WithCancelOnError()`，单独销毁一个没显示过的节点最多报一次（`AnimationDestroyedWithoutClosePlayTests`）。
 
 ### 3.2 颜色解析缓存（D2）
 

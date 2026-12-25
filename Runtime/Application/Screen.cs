@@ -829,17 +829,18 @@ namespace PromptUGUI.Application
         // relay(RectDimensionsRelay)的 OnDestroy 回调:RootGameObject 被外部销毁(场景重载 / 手动
         // Destroy,未走 Close)时触发。CloseImmediate 自身销毁 GO 也会触发,但那条路径 _destroyed==true
         // 直接返回——它已负责注销与清理,且此处再改 _open 可能撞正在迭代 _open.Values 的清理循环。
-        // 退场进行中(IsClosing)被外部销毁也走这里:只弃引用,然后放行 CloseAsync 的等待者。
+        // 退场进行中(IsClosing)被外部销毁也走这里:停掉动画、弃引用,然后放行 CloseAsync 的等待者。
         private void OnRootDestroyedExternally()
         {
             if (_destroyed) return;
             _destroyed = true;
+            CancelAnimations();
             DetachGlobals();
             ReleaseSubscriptions();
             RootGameObject = null;
             LeaveOpen(rootDestroyed: true);   // 让 UI 把本 Screen 从 _open 注销
-            // GO 已随场景销毁,子 control 的 motion 由 .AddTo(go) 链在各自 OnDestroy 取消;这里只弃掉
-            // C# 侧引用让整棵树可被 GC——不调 Destroy/Dispose(GO 正在销毁中,解引用会再次抛异常)。
+            // GO 已随场景销毁,这里只弃掉 C# 侧引用让整棵树可被 GC——不调 Destroy/Dispose
+            // (GO 正在销毁中,解引用会再次抛异常)。
             _byId.Clear();
             _nodeMap.Clear();
             _addInstances.Clear();
@@ -847,6 +848,18 @@ namespace PromptUGUI.Application
             ToggleGroups = null;
             CollapsibleGroups = null;
             CompleteClosed();
+        }
+
+        // 这条路径不 Dispose,<Animation> 的 motion 得由 Screen 来停。节点上的 .AddTo(go) 链靠 OnDestroy 取消,
+        // 而 Unity 不给从未激活过的 GameObject 发 OnDestroy:没显示过的 <Show> 块、hidden 子树里的 on="loop"
+        // 会一直跑,每帧写一次已销毁的组件。在清空 _nodeMap / _dynamicSubtrees 之前调用。
+        private void CancelAnimations()
+        {
+            foreach (var c in _nodeMap.Values)
+                if (c is Controls.Animation animation) animation.CancelCurrent();
+            foreach (var subtree in _dynamicSubtrees)
+                foreach (var c in subtree.Nodes.Values)
+                    if (c is Controls.Animation animation) animation.CancelCurrent();
         }
 
         // ── two-phase Close (spec 2026-09-16-close-transition-design §5) ─────────────────────────
